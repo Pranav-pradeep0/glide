@@ -1,0 +1,37 @@
+{
+ "streams": [
+  {
+   "name": "YouTube",
+   "title": "Rent, Buy",
+   "externalUrl": "https://www.youtube.com/results?search_query=The+Shawshank+Redemption%2Bmovie",
+   "rokuUrl": null,
+   "androidUrl": "https://www.youtube.com/results?search_query=The+Shawshank+Redemption%2Bmovie",
+   "androidTvUrl": "intent://www.youtube.com/results?search_query=The+Shawshank+Redemption%2Bmovie#Intent;launchFlags=0x00800000;scheme=https;end",
+   "tizenUrl": null,
+   "webosUrl": null,
+   "iosUrl": "https://www.youtube.com/results?search_query=The+Shawshank+Redemption%2Bmovie",
+   "tvOsUrl": null,
+   "fireTvUrl": "intent://www.youtube.com/results?search_query=The+Shawshank+Redemption%2Bmovie#Intent;launchFlags=0x00800000;scheme=https;end",
+   "xboxUrl": null,
+   "titanOsUrl": "youtube",
+   "vidaaOsUrl": "YOUTUBE"
+  },
+  {
+   "name": "Amazon Video",
+   "title": "Rent",
+   "externalUrl": "https://app.primevideo.com/detail?gti=amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8",
+   "rokuUrl": "launch/13?contentID=amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8&MediaType=movie",
+   "androidUrl": "https://app.primevideo.com/detail?gti=amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8",
+   "androidTvUrl": "intent://app.primevideo.com/watch?asin=amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8&time=0&territory=IN#Intent;package=com.amazon.amazonvideo.livingroom;scheme=https;end",
+   "tizenUrl": "{\"id\":\"org.tizen.primevideo\",\"action_data\":\"amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8\"}",
+   "webosUrl": "{ \"id\": \"amazon\", \"params\": { \"contentTarget\": \"amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8\" }}",
+   "iosUrl": "https://app.primevideo.com/detail?gti=amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8",
+   "tvOsUrl": "aiv://aiv/watch?gti=amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8&territory=IN&time=auto",
+   "fireTvUrl": "intent://com.amazon.tv.launcher/detail?provider=aiv&providerId=amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8#Intent;package=com.amazon.tv.launcher;scheme=amzn;end",
+   "xboxUrl": "https://app.primevideo.com/detail?gti=amzn1.dv.gti.20b4c3cf-b703-aebb-41bd-0dc683f8c0c8",
+   "titanOsUrl": "prime_video",
+   "vidaaOsUrl": "PRIMEVIDEO"
+  }
+ ],
+ "copyright": "For use only by clients authorized in writing by Stremio. Authors and users of unauthorized clients accept full legal exposure/liability for their actions."
+}

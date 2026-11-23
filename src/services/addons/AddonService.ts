@@ -1,0 +1,201 @@
+// The addon engine (docs/addons.md 5): add, rows, pages, title details, sources, subtitles.
+import { activeAddons, useAddonStore } from '@/store/addonStore';
+import { AddonError, getJson, TIMEOUTS } from './http';
+import { cacheMs, parseManifest, parseMeta, parseMetas, parseStreams, parseSubtitles } from './parse';
+import { discoverRows, handles, needsSetup, nextSkip, searchRows, takePage, targets } from './route';
+import type { ActiveAddon, Manifest, Meta, MetaPreview, Row, Stream, Subtitle, Video } from './types';
+import { baseOf, hostOf, normalizeLink, resourceUrl } from './url';
+
+export type Preview =
+    | {
+          /** ok: Install. needsSetup: S2c. adultBlocked: S2d. already: nothing to do. replace: same addon, new link. */
+          status: 'ok' | 'needsSetup' | 'adultBlocked' | 'already' | 'replace';
+          url: string;
+          host: string;
+          manifest: Manifest;
+      }
+    | { status: 'invalid' | 'legacy' | 'notManifest' | 'unreachable' };
+
+const DAY = 24 * 60 * 60_000;
+const MAX_MANIFEST = 1024 * 1024;
+
+// Catalogue pages and metas, in memory (5.6). Streams are never cached: debrid links expire.
+const cache = new Map<string, { until: number; value: unknown }>();
+const CACHE_ENTRIES = 300;
+
+async function cachedJson(url: string, base: string, timeoutMs: number, signal?: AbortSignal) {
+    const hit = cache.get(url);
+    if (hit && hit.until > Date.now()) { return hit.value; }
+    const value = await getJson(url, { timeoutMs, signal, base });
+    cache.delete(url);
+    cache.set(url, { until: Date.now() + cacheMs(value), value });
+    if (cache.size > CACHE_ENTRIES) { cache.delete(cache.keys().next().value!); }
+    return value;
+}
+
+async function active(): Promise<ActiveAddon[]> {
+    await useAddonStore.getState().unlock();
+    return activeAddons();
+}
+
+const addonById = async (id: string) => (await active()).find(a => a.id === id);
+
+async function fetchManifest(url: string, signal?: AbortSignal): Promise<Manifest | 'notManifest' | 'unreachable'> {
+    try {
+        const json = await getJson(url, { timeoutMs: TIMEOUTS.manifest, signal, base: baseOf(url), maxBytes: MAX_MANIFEST });
+        return parseManifest(json, baseOf(url)) ?? 'notManifest';
+    } catch (e) {
+        if (!(e instanceof AddonError)) { throw e; }
+        return e.kind === 'notJson' || e.kind === 'tooBig' ? 'notManifest' : 'unreachable';
+    }
+}
+
+export interface PageExtra {
+    skip?: number;
+    genre?: string;
+    search?: string;
+}
+
+export interface Pager {
+    /** The next page's new items; null once the row has ended. */
+    next(signal?: AbortSignal): Promise<MetaPreview[] | null>;
+}
+
+export const AddonService = {
+    /** Reads a pasted/shared link and says what Add should show (5.1). */
+    async preview(input: string, signal?: AbortSignal): Promise<Preview> {
+        const link = normalizeLink(input);
+        if ('error' in link) { return { status: link.error }; }
+        const manifest = await fetchManifest(link.url, signal);
+        if (typeof manifest === 'string') { return { status: manifest }; }
+        const store = useAddonStore.getState();
+        await store.unlock();
+        const installed = store.addons.find(a => a.id === manifest.id);
+        const status = manifest.adult && !useAddonStore.getState().allowAdult ? 'adultBlocked'
+            : needsSetup(manifest) ? 'needsSetup'
+            : !installed ? 'ok'
+            : useAddonStore.getState().urls[installed.id] === link.url ? 'already'
+            : 'replace';
+        return { status, url: link.url, host: hostOf(link.url), manifest };
+    },
+
+    /** Installs a preview the user accepted (ok or replace). */
+    async install(p: Preview): Promise<void> {
+        if (p.status !== 'ok' && p.status !== 'replace') { throw new Error(`can't install: ${p.status}`); }
+        await useAddonStore.getState().add(p.url, p.manifest);
+    },
+
+    /** Refetches manifests older than a day (all with `force`); a failed fetch keeps the old copy. */
+    async refreshManifests(force = false): Promise<void> {
+        const store = useAddonStore.getState();
+        await store.unlock();
+        const { addons, urls } = useAddonStore.getState();
+        await Promise.all(addons
+            .filter(a => urls[a.id] && (force || Date.now() - a.fetchedAt > DAY))
+            .map(async a => {
+                const m = await fetchManifest(urls[a.id]).catch(() => null);
+                if (m && typeof m !== 'string' && m.id === a.id) { store.updateManifest(a.id, m); }
+            }));
+    },
+
+    async rows(): Promise<Row[]> {
+        return discoverRows(await active());
+    },
+
+    async page(row: Row, extra: PageExtra = {}, signal?: AbortSignal): Promise<MetaPreview[]> {
+        const addon = await addonById(row.addonId);
+        if (!addon) { return []; }
+        const url = resourceUrl(addon.base, 'catalog', row.catalog.type, row.catalog.id, { ...extra });
+        return parseMetas(await cachedJson(url, addon.base, TIMEOUTS.catalog, signal));
+    },
+
+    /** Endless paging for a row or See all (5.4); `genre` picks one of the catalogue's genres. */
+    pager(row: Row, genre?: string): Pager {
+        const seen = new Set<string>();
+        let pages = 0;
+        let received = 0;
+        let ended = false;
+        return {
+            async next(signal) {
+                const skip = nextSkip(row.catalog, pages, received);
+                if (ended || skip === null) { return null; }
+                const items = await AddonService.page(row, { genre, skip }, signal);
+                pages += 1;
+                received += items.length;
+                const { fresh, end } = takePage(seen, items);
+                ended = end;
+                return end ? null : fresh;
+            },
+        };
+    },
+
+    /** One result per searchable catalogue, in order, as each answers (S4c). */
+    async search(
+        query: string,
+        onRow: (r: { row: Row; items: MetaPreview[] } | { row: Row; error: true }) => void,
+        signal?: AbortSignal,
+    ): Promise<void> {
+        const rows = searchRows(await active());
+        await Promise.all(rows.map(row => AddonService.page(row, { search: query }, signal).then(
+            items => onRow({ row, items }),
+            e => { if (signal?.aborted) { throw e; } onRow({ row, error: true }); })));
+    },
+
+    /** Title details: the first addon (user order) with an answer wins; null if none (5.3). */
+    async meta(type: string, id: string, signal?: AbortSignal): Promise<{ meta: Meta; addonId: string } | null> {
+        for (const addon of (await active()).filter(a => handles(a.manifest, 'meta', type, id))) {
+            try {
+                const json = await cachedJson(resourceUrl(addon.base, 'meta', type, id), addon.base, TIMEOUTS.meta, signal);
+                const meta = parseMeta(json);
+                if (meta) { return { meta, addonId: addon.id }; }
+            } catch (e) {
+                if (signal?.aborted) { throw e; }
+            }
+        }
+        return null;
+    },
+
+    /**
+     * Sources from every addon at once; `onAddon` per addon as it answers (S6). A video that
+     * carries its own sources asks no addon.
+     */
+    async streams(
+        type: string,
+        videoId: string,
+        o: { meta?: Meta | MetaPreview; video?: Video; metaAddonId?: string },
+        onAddon: (r: { addonId: string; addonName: string; streams: Stream[] } | { addonId: string; addonName: string; error: true }) => void,
+        signal?: AbortSignal,
+    ): Promise<void> {
+        const addons = await active();
+        if (o.video?.streams?.length) {
+            const owner = addons.find(a => a.id === o.metaAddonId);
+            onAddon({ addonId: owner?.id ?? '', addonName: owner?.manifest.name ?? '', streams: o.video.streams });
+            return;
+        }
+        await Promise.all(targets(addons, 'stream', type, videoId, o.meta, o.video).map(({ addon, id }) =>
+            getJson(resourceUrl(addon.base, 'stream', type, id), { timeoutMs: TIMEOUTS.stream, signal, base: addon.base }).then(
+                json => onAddon({ addonId: addon.id, addonName: addon.manifest.name, streams: parseStreams(json) }),
+                e => {
+                    if (signal?.aborted) { throw e; }
+                    onAddon({ addonId: addon.id, addonName: addon.manifest.name, error: true });
+                })));
+    },
+
+    /** Subtitles from every subtitles addon, merged; addons that fail are left out (8.3). */
+    async subtitles(
+        type: string,
+        videoId: string,
+        o: { meta?: Meta | MetaPreview; video?: Video; filename?: string; videoSize?: number; videoHash?: string } = {},
+        signal?: AbortSignal,
+    ): Promise<(Subtitle & { addonId: string; addonName: string })[]> {
+        const extra = { videoHash: o.videoHash, videoSize: o.videoSize, filename: o.filename };
+        const lists = await Promise.all(targets(await active(), 'subtitles', type, videoId, o.meta, o.video).map(({ addon, id }) =>
+            getJson(resourceUrl(addon.base, 'subtitles', type, id, extra), { timeoutMs: TIMEOUTS.subtitles, signal, base: addon.base })
+                .then(json => parseSubtitles(json).map(s => ({ ...s, addonId: addon.id, addonName: addon.manifest.name })))
+                .catch(e => { if (signal?.aborted) { throw e; } return []; })));
+        return lists.flat();
+    },
+};
+
+/** Tests only. */
+export const clearAddonCache = () => cache.clear();

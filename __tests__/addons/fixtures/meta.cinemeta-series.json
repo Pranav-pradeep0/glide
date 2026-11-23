@@ -1,0 +1,175 @@
+{
+ "meta": {
+  "awards": "Won 6 Primetime Emmys. 79 wins & 231 nominations total",
+  "cast": [
+   "Jennifer Aniston",
+   "Courteney Cox"
+  ],
+  "country": "United States",
+  "description": "The personal and professional lives of six friends living in the Manhattan borough of New York City.",
+  "director": null,
+  "dvdRelease": "2005-11-22T00:00:00.000Z",
+  "genre": [
+   "Comedy",
+   "Romance"
+  ],
+  "imdbRating": "8.8",
+  "imdb_id": "tt0108778",
+  "name": "Friends",
+  "popularity": 5.843286666666667,
+  "poster": "https://images.metahub.space/poster/small/tt0108778/img",
+  "released": "1994-09-22T00:00:00.000Z",
+  "runtime": "22 min",
+  "status": "Ended",
+  "tvdb_id": "79168",
+  "type": "series",
+  "writer": [
+   "David Crane",
+   "Marta Kauffman"
+  ],
+  "year": "1994–2004",
+  "background": "https://images.metahub.space/background/medium/tt0108778/img",
+  "logo": "https://images.metahub.space/logo/medium/tt0108778/img",
+  "popularities": {
+   "PXS_TEST": 0,
+   "PXS": 27,
+   "SCM": 38.5,
+   "EXMD": 0,
+   "ALLIANCE": 54,
+   "EJD": 76.5,
+   "moviedb": 175.2986,
+   "trakt": 1006,
+   "stremio": 5.843286666666667,
+   "stremio_lib": 0
+  },
+  "moviedb_id": 1668,
+  "slug": "series/friends-0108778",
+  "trailers": [
+   {
+    "source": "H29XSxoKp80",
+    "type": "Trailer"
+   },
+   {
+    "source": "7BLgQ-vRcjs",
+    "type": "Trailer"
+   }
+  ],
+  "id": "tt0108778",
+  "genres": [
+   "Comedy",
+   "Romance"
+  ],
+  "releaseInfo": "1994–2004",
+  "videos": [
+   {
+    "name": "Friends: The Stuff You've Never Seen",
+    "season": 0,
+    "number": 1,
+    "firstAired": "2001-02-15T00:00:00.000Z",
+    "tvdb_id": 303991,
+    "rating": "7.4",
+    "thumbnail": "https://episodes.metahub.space/tt0108778/0/1/w780.jpg",
+    "id": "tt0108778:0:1",
+    "released": "2001-02-15T00:00:00.000Z",
+    "episode": 1
+   },
+   {
+    "name": "The One Where Monica Gets A Roommate",
+    "season": 1,
+    "number": 1,
+    "firstAired": "1994-09-22T00:00:00.000Z",
+    "tvdb_id": 303821,
+    "rating": "7.5",
+    "thumbnail": "https://episodes.metahub.space/tt0108778/1/1/w780.jpg",
+    "id": "tt0108778:1:1",
+    "released": "1994-09-22T00:00:00.000Z",
+    "episode": 1
+   },
+   {
+    "name": "The One With The Sonogram At The End",
+    "season": 1,
+    "number": 2,
+    "firstAired": "1994-09-29T00:00:00.000Z",
+    "tvdb_id": 303822,
+    "rating": "7.3",
+    "thumbnail": "https://episodes.metahub.space/tt0108778/1/2/w780.jpg",
+    "id": "tt0108778:1:2",
+    "released": "1994-09-29T00:00:00.000Z",
+    "episode": 2
+   },
+   {
+    "name": "The One With Ross's New Girlfriend",
+    "season": 2,
+    "number": 1,
+    "firstAired": "1995-09-21T00:00:00.000Z",
+    "tvdb_id": 303845,
+    "rating": "7.7",
+    "thumbnail": "https://episodes.metahub.space/tt0108778/2/1/w780.jpg",
+    "id": "tt0108778:2:1",
+    "released": "1995-09-21T00:00:00.000Z",
+    "episode": 1
+   }
+  ],
+  "trailerStreams": [
+   {
+    "title": "Friends",
+    "ytId": "H29XSxoKp80"
+   },
+   {
+    "title": "Friends",
+    "ytId": "7BLgQ-vRcjs"
+   }
+  ],
+  "links": [
+   {
+    "name": "8.8",
+    "category": "imdb",
+    "url": "https://imdb.com/title/tt0108778"
+   },
+   {
+    "name": "Friends",
+    "category": "share",
+    "url": "https://www.strem.io/s/series/friends-0108778"
+   },
+   {
+    "name": "Comedy",
+    "category": "Genres",
+    "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/series/top?genre=Comedy"
+   },
+   {
+    "name": "Romance",
+    "category": "Genres",
+    "url": "stremio:///discover/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/series/top?genre=Romance"
+   },
+   {
+    "name": "Jennifer Aniston",
+    "category": "Cast",
+    "url": "stremio:///search?search=Jennifer%20Aniston"
+   },
+   {
+    "name": "Courteney Cox",
+    "category": "Cast",
+    "url": "stremio:///search?search=Courteney%20Cox"
+   },
+   {
+    "name": "Lisa Kudrow",
+    "category": "Cast",
+    "url": "stremio:///search?search=Lisa%20Kudrow"
+   },
+   {
+    "name": "David Crane",
+    "category": "Writers",
+    "url": "stremio:///search?search=David%20Crane"
+   },
+   {
+    "name": "Marta Kauffman",
+    "category": "Writers",
+    "url": "stremio:///search?search=Marta%20Kauffman"
+   }
+  ],
+  "behaviorHints": {
+   "defaultVideoId": null,
+   "hasScheduledVideos": true
+  }
+ }
+}

@@ -1,0 +1,157 @@
+// Installed addons (docs/addons.md 5.2). The link is a secret: stored only sealed by the Android
+// Keystore, opened into memory for the session, never logged.
+import { NativeModules } from 'react-native';
+import { createMMKV } from 'react-native-mmkv';
+import { create } from 'zustand';
+import { keepCorrupt } from '@/storage/keepCorrupt';
+import type { ActiveAddon, Manifest } from '@/services/addons/types';
+import { baseOf, hostOf } from '@/services/addons/url';
+
+export interface InstalledAddon {
+    id: string;
+    /** GlideSecrets.encrypt(manifest link): the only place the link lives. */
+    sealedUrl: string;
+    host: string;
+    manifest: Manifest;
+    fetchedAt: number;
+    enabled: boolean;
+    /** `${type}/${catalogId}` rows the user switched off. */
+    hiddenRows: string[];
+}
+
+/** Native AndroidKeyStore AES-GCM (shared with SMB passwords). */
+const secrets = NativeModules.GlideSecrets as
+    | { encrypt(plain: string): Promise<string>; decrypt(sealed: string): Promise<string> }
+    | undefined;
+
+const mmkv = createMMKV({ id: 'glide_addons' });
+const KEY = 'state';
+
+interface Saved {
+    addons: InstalledAddon[];
+    allowAdult: boolean;
+}
+
+function load(): Saved {
+    try {
+        const raw = mmkv.getString(KEY);
+        if (raw) {
+            const saved = JSON.parse(raw);
+            if (Array.isArray(saved?.addons)) {
+                return { addons: saved.addons, allowAdult: saved.allowAdult === true };
+            }
+        }
+    } catch {
+        keepCorrupt(mmkv, KEY);
+    }
+    return { addons: [], allowAdult: false };
+}
+
+interface AddonState extends Saved {
+    /** Opened links by addon id, memory only. */
+    urls: Record<string, string>;
+    /** Links that couldn't be opened (data restored onto another phone): "Add it again", stays off. */
+    broken: string[];
+    /** Opens every sealed link once per session. */
+    unlock(): Promise<void>;
+    /** Installs, or replaces the addon with the same id in place (new link, same position). */
+    add(manifestUrl: string, manifest: Manifest): Promise<void>;
+    remove(id: string): void;
+    move(id: string, toIndex: number): void;
+    setEnabled(id: string, enabled: boolean): void;
+    setRowHidden(id: string, rowKey: string, hidden: boolean): void;
+    /** Off: adult addons are hidden everywhere but kept; on: back as they were (decision 8). */
+    setAllowAdult(allow: boolean): void;
+    updateManifest(id: string, manifest: Manifest): void;
+}
+
+export const useAddonStore = create<AddonState>((set, get) => {
+    const save = (patch: Partial<Saved>) => {
+        set(patch);
+        const { addons, allowAdult } = get();
+        mmkv.set(KEY, JSON.stringify({ addons, allowAdult }));
+    };
+    const patchAddon = (id: string, patch: Partial<InstalledAddon>) =>
+        save({ addons: get().addons.map(a => (a.id === id ? { ...a, ...patch } : a)) });
+    let unlocking: Promise<void> | null = null;
+
+    return {
+        ...load(),
+        urls: {},
+        broken: [],
+
+        unlock() {
+            const run = async () => {
+                if (!secrets) { return; }
+                const { addons, urls } = get();
+                const opened = { ...urls };
+                const broken: string[] = [];
+                await Promise.all(addons.filter(a => !opened[a.id]).map(async a => {
+                    try {
+                        opened[a.id] = await secrets.decrypt(a.sealedUrl);
+                    } catch {
+                        broken.push(a.id);
+                    }
+                }));
+                set({ urls: opened, broken });
+            };
+            unlocking ??= run().finally(() => { unlocking = null; });
+            return unlocking;
+        },
+
+        async add(manifestUrl, manifest) {
+            if (!secrets) { throw new Error('GlideSecrets unavailable'); }
+            const entry: InstalledAddon = {
+                id: manifest.id,
+                sealedUrl: await secrets.encrypt(manifestUrl),
+                host: hostOf(manifestUrl),
+                manifest,
+                fetchedAt: Date.now(),
+                enabled: true,
+                hiddenRows: get().addons.find(a => a.id === manifest.id)?.hiddenRows ?? [],
+            };
+            const { addons, urls, broken } = get();
+            const at = addons.findIndex(a => a.id === entry.id);
+            set({ urls: { ...urls, [entry.id]: manifestUrl }, broken: broken.filter(b => b !== entry.id) });
+            save({ addons: at < 0 ? [...addons, entry] : addons.map((a, i) => (i === at ? entry : a)) });
+        },
+
+        remove(id) {
+            const urls = { ...get().urls };
+            delete urls[id];
+            set({ urls, broken: get().broken.filter(b => b !== id) });
+            save({ addons: get().addons.filter(a => a.id !== id) });
+        },
+
+        move(id, toIndex) {
+            const addons = [...get().addons];
+            const from = addons.findIndex(a => a.id === id);
+            if (from < 0) { return; }
+            const [item] = addons.splice(from, 1);
+            addons.splice(Math.max(0, Math.min(toIndex, addons.length)), 0, item);
+            save({ addons });
+        },
+
+        setEnabled: (id, enabled) => patchAddon(id, { enabled }),
+
+        setRowHidden(id, rowKey, hidden) {
+            const addon = get().addons.find(a => a.id === id);
+            if (!addon) { return; }
+            const rest = addon.hiddenRows.filter(k => k !== rowKey);
+            patchAddon(id, { hiddenRows: hidden ? [...rest, rowKey] : rest });
+        },
+
+        setAllowAdult: allowAdult => save({ allowAdult }),
+
+        updateManifest: (id, manifest) => patchAddon(id, { manifest, fetchedAt: Date.now() }),
+    };
+});
+
+/** Addons to ask right now: on, allowed, link opened. User order. */
+export function activeAddons(s: Pick<AddonState, 'addons' | 'urls' | 'allowAdult'> = useAddonStore.getState()): ActiveAddon[] {
+    return s.addons.flatMap(a => {
+        const url = s.urls[a.id];
+        if (!a.enabled || !url || (a.manifest.adult && !s.allowAdult)) { return []; }
+        return [{ id: a.id, base: baseOf(url), manifest: a.manifest, hiddenRows: a.hiddenRows }];
+    });
+}

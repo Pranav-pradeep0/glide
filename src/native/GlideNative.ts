@@ -14,6 +14,9 @@ const native = NativeModules.GlideNative as
 /** The APK's native API level, shown in Settings > Version. */
 export const NATIVE_API_LEVEL: number = native?.apiLevel ?? 1;
 
+/** The APK's version name (`3.2.1`). */
+export const APP_VERSION: string = native?.versionName ?? '';
+
 /**
  * Build-time strings from .env (API keys, endpoints), baked into the APK by
  * android/app/build.gradle.

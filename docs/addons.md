@@ -396,6 +396,9 @@ by someone who knows Play policy is worth it.
   … the Services on Stremio", 5.4.1 no automated extracting). We never preinstall or call them;
   a user may add them, as they do in other apps (Nuvio). Not a ban, not our action.
 - **Private API** (`api.strem.io`, login, addon sync): not used (section 1).
+- **Stremio's own hosted addons say so in their answers**: WatchHub's stream answer carries
+  `"copyright": "For use only by clients authorized in writing by Stremio…"` (seen 2026-11-23).
+  Same stance as above: we never add or suggest them; the user's choice.
 - **Format drift**: Stremio can add fields; we ignore unknown ones. Keep the parser lenient.
 
 ### 7.3 Addons themselves
@@ -578,7 +581,7 @@ Each session ends with: `npx tsc --noEmit`, `npx jest`, `./gradlew assembleDebug
 changed). Device checks are batched into the device sessions. Commit per session on `main`
 (AGENTS.md format, no Claude trailer).
 
-- [ ] **Session 1 — engine (no UI).** 9.1 types/parse/url/route/streams/http/AddonService/
+- [x] **Session 1 — engine (no UI).** 9.1 types/parse/url/route/streams/http/AddonService/
   addonStore; fixtures + tests; `scripts/mock-addon.js`. Check: jest covers every row of section
   4's table and 5.1–5.5's rules.
 - [ ] **Session 2 — native bits.** Shared `Secrets` + `GlideSecrets`; player timeouts flag and
@@ -633,8 +636,9 @@ Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
 1. Check in Session 6b: what the player does with a live HLS today (8.6).
 2. Check in Session 3: the adult-addon wording in the content rating questionnaire (Session 9
    needs it; read the questionnaire's current questions).
-3. Check in Session 1: does Stremio keep `:` unencoded in ids in paths (it does in docs examples);
-   the mock and fixtures decide.
+3. ~~Does Stremio keep `:` unencoded in ids in paths~~ Answered in Session 1: Glide keeps `:` as
+   is (`tt0108778:1:1`), as the docs write it; `:` is legal in a path and SDK servers decode
+   either form. Everything else is percent-encoded.
 4. Check in Session 4: what `SubtitleParser`/`SubtitlePickerService` already do about charsets.
 5. Check in Session 6: how Up Next/auto-play is built today, to reuse it for addon episodes.
 
@@ -661,6 +665,28 @@ together with other features (was: alone; `ADDONS_ENABLED` flag added). Confirme
 accounts, Data safety declared, Discover as its own tab, phone→TV QR, subtitles for local films.
 Design now 17 screens (added S2d adult, S5b live channel; S1 gained the switch and help line).
 Next: Session 1.
+
+**2026-11-23: Session 1 done (engine, no UI).** Files: `src/services/addons/` (`types`, `parse`,
+`url`, `route`, `streams`, `http`, `AddonService`), `src/store/addonStore.ts`,
+`scripts/mock-addon.js`, `__tests__/addons/` (46 tests; fixtures are real answers captured
+today, trimmed). Checks: tsc, eslint, jest (47 suites) pass; the mock answered over a real socket.
+Learned from real answers, now handled:
+- Cinemeta episodes give `number` beside `episode`; older addons only `number`.
+- Kitsu episodes carry their own `imdb_id`, `imdbSeason`, `imdbEpisode`: used to ask `tt`-only
+  addons for anime episodes. Kitsu's `imdb` link points at kitsu.io, so links alone aren't enough.
+- Cinemeta catalogues send both `extra` and the old `extraRequired`; both are read.
+Choices made:
+- Id bridging is per addon: an addon that knows the title's own id gets it, the others get the
+  IMDb form. (Plan said: bridge only when no addon knows the id. This asks more addons, never fewer.)
+- `streams()` and `search()` report each addon by callback as it answers, not by async iterator.
+- Not-JSON answers (Cloudflare checks, a website's own `manifest.json`) count as "didn't answer"
+  or "not an addon".
+- Added `APP_VERSION` to `src/native/GlideNative.ts` for the `Glide/<version> (Android)` header.
+Limits until Session 2: the store uses a native `GlideSecrets` module that doesn't exist yet, so
+installing an addon on a device fails with a clear error; tests use a fake. The mock's films
+now come from archive.org and download.blender.org (Google's old sample videos are gone).
+Run the mock: `node scripts/mock-addon.js`, then add `http://<pc-ip>:7000/films/manifest.json`.
+Next: Session 2.
 
 ---
 

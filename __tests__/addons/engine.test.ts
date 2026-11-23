@@ -1,0 +1,220 @@
+import { beforeAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+// The engine against scripts/mock-addon.js (no socket: fetch is routed to its `handle`).
+const mockSaved = new Map<string, string>();
+jest.mock('react-native-mmkv', () => ({
+    createMMKV: () => ({
+        set: (k: string, v: string) => mockSaved.set(k, v),
+        getString: (k: string) => mockSaved.get(k),
+        remove: (k: string) => mockSaved.delete(k),
+    }),
+}));
+
+const { handle } = require('../../scripts/mock-addon.js');
+const { NativeModules } = require('react-native');
+NativeModules.GlideSecrets = {
+    encrypt: async (plain: string) => `sealed:${Buffer.from(plain).toString('base64')}`,
+    decrypt: async (sealed: string) => {
+        if (!sealed.startsWith('sealed:')) { throw new Error('bad key'); }
+        return Buffer.from(sealed.slice(7), 'base64').toString();
+    },
+};
+
+const { AddonService, clearAddonCache } = require('../../src/services/addons/AddonService');
+const { TIMEOUTS, USER_AGENT } = require('../../src/services/addons/http');
+const { activeAddons, useAddonStore } = require('../../src/store/addonStore');
+const { buildSources } = require('../../src/services/addons/streams');
+
+const HOST = 'mock.lan:7000';
+const link = (variant: string) => `http://${HOST}/${variant}/manifest.json`;
+const requests: { path: string; headers: Record<string, string> }[] = [];
+const STALL = 1000; // the mock's 25 s, scaled down
+
+const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+beforeAll(() => {
+    (global as any).fetch = (url: string, init: RequestInit = {}) => new Promise((resolve, reject) => {
+        const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+        const path = url.replace(/^https?:\/\/[^/]+/, '');
+        requests.push({ path, headers });
+        const a = handle('GET', path, { ...headers, host: HOST });
+        const answer = () => resolve(new Response(a.status === 302 ? null : a.body, { status: a.status, headers: a.headers }));
+        const timer = a.delayMs ? setTimeout(answer, STALL) : (answer(), undefined);
+        init.signal?.addEventListener('abort', () => { clearTimeout(timer); reject(init.signal!.reason); });
+    });
+});
+
+const store = () => useAddonStore.getState();
+async function add(variant: string) {
+    const p = await AddonService.preview(link(variant));
+    await AddonService.install(p);
+    return p;
+}
+
+beforeEach(() => {
+    requests.length = 0;
+    clearAddonCache();
+    for (const a of store().addons) { store().remove(a.id); }
+    store().setAllowAdult(false);
+});
+
+describe('adding addons (5.1)', () => {
+    it('previews a full addon and installs it; the link is stored sealed only', async () => {
+        const p = await AddonService.preview(`  http://${HOST}/films  `);
+        expect(p).toMatchObject({ status: 'ok', host: HOST, url: link('films') });
+        expect(p.manifest.logo).toBe(`http://${HOST}/logo.png`);
+        await AddonService.install(p);
+        expect(store().addons.map((a: any) => a.host)).toEqual([HOST]);
+        expect([...mockSaved.values()].join()).not.toContain(link('films'));
+        expect(requests[0].headers['user-agent']).toBe(USER_AGENT);
+        expect(USER_AGENT).toMatch(/^Glide\/\S+ \(Android\)$/);
+        expect(requests[0].headers.accept).toBe('application/json');
+    });
+
+    it('already added, replace on a new link, needs setup, not a manifest, unreachable, legacy', async () => {
+        await add('films');
+        expect((await AddonService.preview(link('films'))).status).toBe('already');
+        expect((await AddonService.preview(`http://${HOST}/films/`)).status).toBe('already');
+        // Same addon id behind another link (another config): offer Replace.
+        const other = await AddonService.preview(`http://${HOST.toUpperCase()}/films/manifest.json`);
+        expect(other.status).toBe('replace');
+        expect((await AddonService.preview(link('setup'))).status).toBe('needsSetup');
+        expect((await AddonService.preview(link('pwa'))).status).toBe('notManifest');
+        expect((await AddonService.preview(`http://${HOST}/nope/manifest.json`)).status).toBe('unreachable');
+        expect((await AddonService.preview('https://x.example/stremio/v1')).status).toBe('legacy');
+        expect((await AddonService.preview('hello')).status).toBe('invalid');
+    });
+
+    it('a 4xx is not retried; a 5xx is retried once', async () => {
+        await AddonService.preview(`http://${HOST}/nope/manifest.json`);
+        expect(requests).toHaveLength(1);
+        requests.length = 0;
+        await add('fail');
+        requests.length = 0;
+        const rows = await AddonService.rows();
+        await expect(AddonService.page(rows[0])).rejects.toMatchObject({ kind: 'http', status: 500 });
+        expect(requests).toHaveLength(2);
+        expect(warn).toHaveBeenLastCalledWith(`[Addons] ${HOST}/…/catalog/movie/broken.json addon http 500`);
+    });
+
+    it('adult: blocked while the switch is off; hidden, kept and back when switched', async () => {
+        expect((await AddonService.preview(link('adult'))).status).toBe('adultBlocked');
+        store().setAllowAdult(true);
+        await add('adult');
+        expect((await AddonService.rows()).map((r: any) => r.key)).toEqual(['movie/adult']);
+        store().setAllowAdult(false);
+        expect(await AddonService.rows()).toEqual([]);
+        expect(store().addons).toHaveLength(1);
+        store().setAllowAdult(true);
+        expect(await AddonService.rows()).toHaveLength(1);
+    });
+
+    it('a link that cannot be opened (restored on another phone) stays off', async () => {
+        await add('films');
+        useAddonStore.setState({ urls: {}, addons: store().addons.map((a: any) => ({ ...a, sealedUrl: 'other-phone' })) });
+        expect(await AddonService.rows()).toEqual([]);
+        expect(store().broken).toEqual(['glide.mock.films']);
+    });
+
+    it('order, switches and hidden rows', async () => {
+        await add('films');
+        await add('fail');
+        store().move('glide.mock.fail', 0);
+        expect((await AddonService.rows()).map((r: any) => r.addonId)[0]).toBe('glide.mock.fail');
+        store().setEnabled('glide.mock.fail', false);
+        store().setRowHidden('glide.mock.films', 'series/shows', true);
+        expect((await AddonService.rows()).map((r: any) => r.key)).toEqual(['movie/blender']);
+        expect(activeAddons()).toHaveLength(1);
+    });
+});
+
+describe('rows, search, titles, sources, subtitles', () => {
+    beforeEach(async () => { await add('films'); });
+
+    it('pages a row until it ends; genre filters', async () => {
+        const [row] = await AddonService.rows();
+        const pager = AddonService.pager(row);
+        const pages: string[][] = [];
+        for (let p = await pager.next(); p; p = await pager.next()) { pages.push(p.map((m: any) => m.id)); }
+        expect(pages).toEqual([['gm:bbb', 'gm:sintel'], ['gm:ed', 'gm:tos']]);
+        expect(requests.map(r => r.path).filter(p => p.includes('/catalog/'))).toEqual([
+            '/films/catalog/movie/blender.json',
+            '/films/catalog/movie/blender/skip=2.json',
+            '/films/catalog/movie/blender/skip=4.json',
+        ]);
+        const live = AddonService.pager(row, 'Live action');
+        expect((await live.next())!.map((m: any) => m.id)).toEqual(['gm:tos']);
+    });
+
+    it('a row without skip support is one page', async () => {
+        const rows = await AddonService.rows();
+        const pager = AddonService.pager(rows.find((r: any) => r.key === 'series/shows'));
+        expect(await pager.next()).toHaveLength(1);
+        expect(await pager.next()).toBeNull();
+    });
+
+    it('search asks each searchable catalogue, search-only ones included', async () => {
+        const got: [string, string[]][] = [];
+        await AddonService.search('steel', (r: any) => got.push([r.row.key, r.items.map((m: any) => m.name)]));
+        expect(got.sort()).toEqual([['movie/blender', ['Tears of Steel']], ['movie/find', ['Tears of Steel']]]);
+    });
+
+    it('title page: episodes with unencoded ids; caching; not found', async () => {
+        const { meta, addonId } = (await AddonService.meta('series', 'gm:show'))!;
+        expect(addonId).toBe('glide.mock.films');
+        expect(meta.videos.map((v: any) => v.id)).toEqual(['gm:show:0:1', 'gm:show:1:1', 'gm:show:1:2', 'gm:show:2:1']);
+        await AddonService.meta('series', 'gm:show');
+        expect(requests.filter(r => r.path.includes('/meta/'))).toHaveLength(1);
+        expect(await AddonService.meta('movie', 'gm:nothing')).toBeNull();
+        expect(await AddonService.meta('movie', 'tt1')).toBeNull(); // nobody handles tt
+    });
+
+    it('sources: playable only, with headers; slow, failing and HTML addons fail alone', async () => {
+        await add('slow');
+        await add('fail');
+        await add('html');
+        TIMEOUTS.stream = STALL / 4;
+        const answers: any[] = [];
+        await AddonService.streams('series', 'gm:show:1:1', {}, (r: any) => answers.push(r));
+        TIMEOUTS.stream = 20_000;
+        const byId = Object.fromEntries(answers.map(a => [a.addonId, a]));
+        expect(byId['glide.mock.slow'].error).toBe(true);
+        expect(byId['glide.mock.fail'].error).toBe(true);
+        expect(byId['glide.mock.html'].error).toBe(true);
+        const { play, external } = buildSources([byId['glide.mock.films']]);
+        expect(play.map((s: any) => s.quality)).toEqual(['1080p', '720p', 'SD', '4K']);
+        expect(play[0]).toMatchObject({ size: '1.2 GB', tags: ['HEVC', '5.1'] });
+        expect(play[2].stream.headers).toEqual({ 'X-Glide-Mock': 'yes', Referer: `http://${HOST}/` });
+        expect(external).toHaveLength(1);
+        expect(requests.some(r => r.path === '/films/stream/series/gm:show:1:1.json')).toBe(true);
+        // Streams are never cached.
+        await AddonService.streams('series', 'gm:show:1:1', {}, () => {});
+        expect(requests.filter(r => r.path === '/films/stream/series/gm:show:1:1.json')).toHaveLength(2);
+    });
+
+    it('a video that carries its own sources asks no addon', async () => {
+        const video = { id: 'v', title: 'V', streams: [{ kind: 'url', url: 'https://x/v.mp4', subtitles: [] }] };
+        const answers: any[] = [];
+        await AddonService.streams('movie', 'v', { video, metaAddonId: 'glide.mock.films' }, (r: any) => answers.push(r));
+        expect(answers).toEqual([{ addonId: 'glide.mock.films', addonName: 'Mock films', streams: video.streams }]);
+        expect(requests.some(r => r.path.includes('/stream/'))).toBe(false);
+    });
+
+    it('subtitles with file details; the mock serves cp1251 and ASS files', async () => {
+        await add('subs');
+        const subs = await AddonService.subtitles('movie', 'gm:bbb', { filename: 'Big Buck Bunny.mp4', videoSize: 1000 });
+        expect(subs.map((s: any) => [s.lang, s.addonName])).toEqual([['eng', 'Mock subtitles'], ['rus', 'Mock subtitles'], ['eng', 'Mock subtitles']]);
+        expect(requests.at(-1)!.path).toBe('/subs/subtitles/movie/gm:bbb/videoSize=1000&filename=Big%20Buck%20Bunny.mp4.json');
+        const ru = handle('GET', '/subs/file/ru-cp1251.srt', {}).body as Buffer;
+        expect(ru.includes(Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]))).toBe(true); // "Привет"
+    });
+});
+
+describe('mock sources behave as the plan says', () => {
+    it('redirect, header-guarded, placeholder', () => {
+        expect(handle('GET', '/films/go/gm:bbb', {})).toMatchObject({ status: 302 });
+        expect(handle('GET', '/films/guarded/gm:bbb', {}).status).toBe(403);
+        expect(handle('GET', '/films/guarded/gm:bbb', { 'x-glide-mock': 'yes' }).status).toBe(302);
+        expect(handle('GET', '/films/resolve/gm:bbb', { host: 'h' }).headers.Location).toMatch(/\/videos\/downloading_v3\.mp4$/);
+    });
+});
