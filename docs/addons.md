@@ -272,8 +272,8 @@ interface InstalledAddon {
   A link that can't be decrypted (data restored onto another phone) → the addon shows "Add it
   again" and stays off.
 - Decrypted links live in memory only, for the session.
-- Exclude `glide_addons` from Android backup like the Telegram session (check
-  `android/app/src/main/res/xml` backup rules).
+- Excluded from backup and phone-to-phone transfer with the Telegram session
+  (`res/xml/data_extraction_rules.xml`, Session 2).
 - Manifest refresh: at most once a day, in the background, when Discover opens. If an update
   changes `resources`/`catalogs`, apply it; if it fails, keep the old copy.
 
@@ -584,7 +584,7 @@ changed). Device checks are batched into the device sessions. Commit per session
 - [x] **Session 1 — engine (no UI).** 9.1 types/parse/url/route/streams/http/AddonService/
   addonStore; fixtures + tests; `scripts/mock-addon.js`. Check: jest covers every row of section
   4's table and 5.1–5.5's rules.
-- [ ] **Session 2 — native bits.** Shared `Secrets` + `GlideSecrets`; player timeouts flag and
+- [x] **Session 2 — native bits.** Shared `Secrets` + `GlideSecrets`; player timeouts flag and
   placeholder detection + `addon_not_ready`; `ACTION_SEND text/plain`; backup exclusion;
   `API_LEVEL` bump. Unit test for the placeholder URL matcher (Gradle).
 - [ ] **Session 3 — Settings › Addons.** S1 (with the Stremio help line and the adult switch),
@@ -687,6 +687,33 @@ installing an addon on a device fails with a clear error; tests use a fake. The 
 now come from archive.org and download.blender.org (Google's old sample videos are gone).
 Run the mock: `node scripts/mock-addon.js`, then add `http://<pc-ip>:7000/films/manifest.json`.
 Next: Session 2.
+
+**2026-11-23: Session 2 done (native parts). Native API level 27.** Built:
+- `com.glide.app.Secrets` (moved out of `smb/Smb.kt`, same Keystore key alias `glide_smb`, so
+  saved SMB passwords open as before) and the `GlideSecrets` JS module (`encrypt`/`decrypt`,
+  promises; decrypt rejects when the key is gone). Installing an addon now works on a device.
+- Player: source prop `addon: true` (from the route param `addon: AddonPlayContext`, type in
+  `services/addons/types.ts`) → 60 s connect/read timeouts and `player/AddonSource.kt`, which
+  checks the address after redirects and stops with error `addon_not_ready` on a placeholder
+  clip on the same host. The error card says "This source isn't ready yet" until Session 6 adds
+  "Choose another source". Gradle test `AddonSourceTest`.
+- Share to Glide: `ACTION_SEND text/plain` on the main activity. `onSharedAddonLink(handle)` in
+  `src/native/GlideNative.ts` gives the link that started the app and each one shared later;
+  `sharedAddonLink()` in `url.ts` keeps only `…/manifest.json` / `stremio://` links (tested).
+  Nothing calls `onSharedAddonLink` yet: Session 3 subscribes to it and opens the Add sheet.
+- Backup: new `res/xml/data_extraction_rules.xml`.
+Learned: `allowBackup="false"` doesn't stop phone-to-phone transfer on Android 12+ (Glide targets
+36), so the Telegram session was never kept out of it as `Td.kt` said. The new rules keep
+`tdlib/` and `mmkv/glide_addons` out of both cloud backup and device transfer.
+Choices made:
+- The placeholder check wraps the HTTP data source only for addon plays; its exception is a
+  `FileNotFoundException`, so media3 doesn't retry (each retry would fetch the clip again) and
+  Glide's own retry policy is skipped.
+- Shared text goes to JS through `GlideNative` (`takeSharedText` once + a `GlideSharedText`
+  event for new intents), not React Native's `Linking`, which only sees `VIEW` links.
+- SMB keeps calling its own `GlideSmb.encrypt`; both use the same `Secrets`.
+Left: until Session 3, Glide shows in the share sheet for any text and ignores it.
+Next: Session 3.
 
 ---
 

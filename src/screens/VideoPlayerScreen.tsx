@@ -89,6 +89,7 @@ import { useSubtitleCueStore } from '@/store/subtitleCueStore';
 
 // Types
 import { ExternalOpen, VideoFile, VideoSort } from '@/types';
+import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { carriedAudio, carriedSubtitle } from '@/hooks/video-player/types';
 import { type HapticMark } from '@/native/HapticModule';
@@ -116,6 +117,8 @@ type RouteParams = {
     playAll?: boolean;
     /** The folder screen's order: Next, Previous and the playlist follow it. */
     videoSort?: VideoSort;
+    /** Played from an addon source (docs/addons.md 8.1). */
+    addon?: AddonPlayContext;
     /** Opened by next/previous while in PiP, where the resume prompt can't be answered. */
     fromPip?: boolean;
     /** Opened by Previous: the screen slides in from the left. */
@@ -154,6 +157,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         playAll,
         videoSort,
         fromPip,
+        addon,
     } = route.params;
 
     // "The.Boys.S05E04.1080p" → "The Boys" + "S5 E4", as in the library.
@@ -246,7 +250,8 @@ export default function VideoPlayerScreen({ route }: Props) {
 
     const source = useMemo(() => {
         if (NavigationService.isNetworkStream(videoPath)) {
-            return { uri: videoPath, isNetwork: true, headers: external?.headers };
+            // `addon`: native waits up to 60 s for a debrid link and refuses its placeholder clip.
+            return { uri: videoPath, isNetwork: true, headers: external?.headers, addon: !!addon };
         }
         if (videoPath.startsWith('content://')) {
             return { uri: videoPath, isNetwork: false };
@@ -259,7 +264,7 @@ export default function VideoPlayerScreen({ route }: Props) {
             finalUri = `/${finalUri}`;
         }
         return { uri: finalUri, isNetwork: false };
-    }, [videoPath, external?.headers]);
+    }, [videoPath, external?.headers, addon]);
 
     const isLandscape = useMemo(() => width > height, [width, height]);
     const isNetworkStream = useMemo(() => NavigationService.isNetworkStream(videoPath), [videoPath]);

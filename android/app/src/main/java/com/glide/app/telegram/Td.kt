@@ -151,7 +151,7 @@ object Td {
     }
 
     private fun parameters() = TdApi.SetTdlibParameters().apply {
-        // The session lives here; allowBackup="false" keeps it off backups.
+        // The session lives here; data_extraction_rules.xml keeps it off backups and transfers.
         databaseDirectory = app.filesDir.resolve("tdlib").path
         filesDirectory = app.cacheDir.resolve("tdlib").path
         useFileDatabase = true

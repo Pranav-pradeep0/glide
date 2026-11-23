@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { parseManifest, parseMeta } from '../../src/services/addons/parse';
 import { discoverRows, handles, imdbVideoId, nextSkip, searchRows, takePage, targets } from '../../src/services/addons/route';
 import type { ActiveAddon, Catalog, MetaPreview } from '../../src/services/addons/types';
-import { baseOf, encodePart, hostOf, normalizeLink, redact, resolveAsset, resourceUrl } from '../../src/services/addons/url';
+import { baseOf, encodePart, hostOf, normalizeLink, redact, resolveAsset, resourceUrl, sharedAddonLink } from '../../src/services/addons/url';
 
 const fx = (name: string) => require(`./fixtures/${name}.json`);
 const addon = (name: string, hiddenRows: string[] = []): ActiveAddon => {
@@ -11,6 +11,14 @@ const addon = (name: string, hiddenRows: string[] = []): ActiveAddon => {
 };
 
 describe('links (3.1, 5.1)', () => {
+    it('picks the addon link out of shared text (9.2a)', () => {
+        expect(sharedAddonLink('https://a.example/cfg/manifest.json')).toBe('https://a.example/cfg/manifest.json');
+        expect(sharedAddonLink('Try this: https://a.example/x%7Cy/manifest.json.')).toBe('https://a.example/x%7Cy/manifest.json');
+        expect(sharedAddonLink('stremio://a.example/manifest.json')).toBe('stremio://a.example/manifest.json');
+        expect(sharedAddonLink('see https://a.example/page then stremio://b.example/cfg')).toBe('stremio://b.example/cfg');
+        expect(sharedAddonLink('https://news.example/article')).toBeUndefined();
+        expect(sharedAddonLink('just some words')).toBeUndefined();
+    });
     it('reads pasted links', () => {
         expect(normalizeLink('  https://a.example/cfg/manifest.json ')).toEqual({ url: 'https://a.example/cfg/manifest.json' });
         expect(normalizeLink('stremio://a.example/manifest.json')).toEqual({ url: 'https://a.example/manifest.json' });

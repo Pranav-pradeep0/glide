@@ -20,6 +20,14 @@ export function normalizeLink(input: string): LinkResult {
     return { url: link };
 }
 
+/**
+ * The addon link in text shared to Glide (9.2a): the first `…/manifest.json` or `stremio://` link.
+ * Other text → undefined, and Glide ignores it.
+ */
+export function sharedAddonLink(text: string): string | undefined {
+    return /(?:https?|stremio):\/\/[^\s"'<>]*?\/manifest\.json|stremio:\/\/[^\s"'<>]+/i.exec(text)?.[0];
+}
+
 /** The manifest link minus `/manifest.json`; every request goes under it. */
 export function baseOf(manifestUrl: string): string {
     return manifestUrl.replace(/\/manifest\.json$/i, '');

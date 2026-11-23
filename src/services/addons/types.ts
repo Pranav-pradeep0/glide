@@ -113,6 +113,20 @@ export interface Subtitle {
     label?: string;
 }
 
+/** What the player gets for an addon play (8.1): history, next episode and subtitles use it. */
+export interface AddonPlayContext {
+    addonId: string;
+    type: string;
+    metaId: string;
+    videoId: string;
+    title: string;
+    poster?: string;
+    season?: number;
+    episode?: number;
+    bingeGroup?: string;
+    quality?: string;
+}
+
 /** A row on Discover: one catalogue of one addon. */
 export interface Row {
     addonId: string;

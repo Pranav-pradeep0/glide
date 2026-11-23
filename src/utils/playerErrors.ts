@@ -3,6 +3,9 @@
  * for a video on a network share.
  */
 export function describePlayerError(code: string, server?: string): { title: string; body: string } {
+    if (code === 'addon_not_ready') {
+        return { title: "This source isn't ready yet", body: 'Its service is still preparing the video. Choose another source or try again later.' };
+    }
     if (/LOCAL_NETWORK_DENIED/.test(code)) {
         return { title: 'Allow nearby devices', body: 'Glide needs it to reach computers on your network. Turn it on in app settings.' };
     }

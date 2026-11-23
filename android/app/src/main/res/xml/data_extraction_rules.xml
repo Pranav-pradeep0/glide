@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+. allowBackup="false" turns cloud backup off, but no longer stops a phone-to-phone
+     transfer, which copies the app's files. Kept off both: the Telegram session (Td.kt) and the
+     addon list (MMKV glide_addons, whose links are sealed under a key that stays on this
+     device anyway). -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="tdlib/" />
+        <exclude domain="file" path="mmkv/glide_addons" />
+        <exclude domain="file" path="mmkv/glide_addons.crc" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="tdlib/" />
+        <exclude domain="file" path="mmkv/glide_addons" />
+        <exclude domain="file" path="mmkv/glide_addons.crc" />
+    </device-transfer>
+</data-extraction-rules>

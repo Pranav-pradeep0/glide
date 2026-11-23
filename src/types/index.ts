@@ -1,6 +1,7 @@
 // src/types/index.ts
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { PlayerResizeMode } from '../components/VideoPlayer/GlidePlayer';
+import type { AddonPlayContext } from '../services/addons/types';
 
 
 /**
@@ -172,6 +173,8 @@ export type RootStackParamList = {
         videoSort?: VideoSort;
         // Opened by Previous: the screen slides in from the left
         previous?: boolean;
+        // Played from an addon source: long timeouts, placeholder clips refused (docs/addons.md 8.1)
+        addon?: AddonPlayContext;
     };
     AlbumVideos: {
         albumTitle: string;

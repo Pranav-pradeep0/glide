@@ -47,6 +47,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import com.glide.app.smb.SmbAwareDataSource
@@ -101,6 +102,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     private var sourceUri: String? = null
     private var startPositionMs: Long = C.TIME_UNSET
     private var requestHeaders: Map<String, String> = emptyMap()
+    /** From an addon: long timeouts and placeholder detection ([AddonSource]). */
+    private var addonSource = false
     private var pausedProp = false
     private var rateProp = 1.0f
     private var mutedProp = false
@@ -398,10 +401,13 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         val headers = src.takeIf { it.hasKey("headers") && !it.isNull("headers") }?.getMap("headers")
             ?.toHashMap()?.mapValues { it.value.toString() }.orEmpty()
 
-        if (uri == sourceUri && startMs == startPositionMs && headers == requestHeaders && player != null) {
+        val addon = src.hasKey("addon") && !src.isNull("addon") && src.getBoolean("addon")
+
+        if (uri == sourceUri && startMs == startPositionMs && headers == requestHeaders && addon == addonSource && player != null) {
             return
         }
         requestHeaders = headers
+        addonSource = addon
         if (uri != sourceUri) {
             // Track ids index this media's tracks; they mean nothing for another file.
             chosenAudioTrack = null
@@ -953,8 +959,14 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
         // Cross-protocol redirects are off by default, so an http link answered with a
         // redirect to https failed to open.
-        val httpSource = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(requestHeaders)
+        val httpSource: DataSource.Factory = if (addonSource) {
+            http.setConnectTimeoutMs(AddonSource.TIMEOUT_MS).setReadTimeoutMs(AddonSource.TIMEOUT_MS)
+            DataSource.Factory { AddonSource.Checked(http.createDataSource()) }
+        } else {
+            http
+        }
 
         val p = ExoPlayer.Builder(context, renderers)
             // smb:// to the network-share reader, tg:// to Telegram, everything else as before.
@@ -1301,6 +1313,17 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "player error ${error.errorCodeName}", error)
+
+            // An addon's "still downloading" clip: no retry brings the file sooner. JS offers
+            // another source.
+            if (generateSequence<Throwable>(error) { it.cause }.any { it is AddonSource.NotReady }) {
+                keepScreenOn = false
+                emit(EVENT_ERROR, eventMap().apply {
+                    putString("type", "Error")
+                    putString("error", "addon_not_ready")
+                })
+                return
+            }
 
             // A source/IO failure leaves ExoPlayer in STATE_IDLE permanently: playback is
             // simply dead until something calls prepare() again. LibVLC papered over this

@@ -1,23 +1,16 @@
 package com.glide.app.smb
 
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
+import com.glide.app.Secrets
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
 import java.io.IOException
-import java.security.KeyStore
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Sessions to SMB servers: one per host, kept open between files, reopened after [drop].
@@ -115,38 +108,5 @@ object Smb {
             client?.close()
             client = null
         }
-    }
-}
-
-/** AES-GCM under an AndroidKeyStore key. Ciphertext is base64 of the 12-byte IV and the sealed bytes. */
-object Secrets {
-    private const val ALIAS = "glide_smb"
-
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as SecretKey?)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .setKeySize(256)
-                    .build()
-            )
-        }.generateKey()
-    }
-
-    fun encrypt(plain: String): String {
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        return Base64.encodeToString(c.iv + c.doFinal(plain.toByteArray()), Base64.NO_WRAP)
-    }
-
-    /** Throws when the key is gone (app data restored onto another device): sign in again. */
-    fun decrypt(sealed: String): String {
-        val b = Base64.decode(sealed, Base64.NO_WRAP)
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12))
-        }
-        return String(c.doFinal(b, 12, b.size - 12))
     }
 }
