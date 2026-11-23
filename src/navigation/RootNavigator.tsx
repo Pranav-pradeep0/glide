@@ -33,6 +33,9 @@ import { useAudioStore } from '@/store/audioStore';
 import { AudioMediaService } from '@/services/AudioMediaService';
 import { PermissionService } from '@/services/PermissionService';
 import { TELEGRAM_AVAILABLE } from '@/services/TelegramService';
+import { ADDONS_ENABLED } from '@/utils/constants';
+import { onSharedAddonLink } from '@/native/GlideNative';
+import { linkHandoff } from '@/services/addons/handoff';
 
 /**
  * The player gets its own error boundary.
@@ -446,19 +449,38 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
         return DeepLinkService.addUrlListener(playOpenedFile);
     }, [openNowPlaying]);
 
+    // An addon link shared to Glide opens the Add sheet with it filled in (docs/addons.md 9.2a).
+    // Held until there is an Addons screen to open: navigation ready, onboarding done.
+    const addonLinks = useRef<ReturnType<typeof linkHandoff> | null>(null);
+    useEffect(() => {
+        if (!ADDONS_ENABLED) { return; }
+        const handoff = linkHandoff((link) => {
+            const nav = navigationRef.current;
+            if (!nav?.isReady() || !nav.getRootState()?.routeNames.includes('Addons')) { return false; }
+            nav.navigate('Addons', { link });
+            return true;
+        });
+        addonLinks.current = handoff;
+        return onSharedAddonLink(handoff.offer);
+    }, []);
+    const flushAddonLink = useCallback(() => addonLinks.current?.flush(), []);
+
     const onNavigationReady = useCallback(() => {
         if (__DEV__) { console.log('[RootNavigator] Navigation ready'); }
         if (pendingNowPlaying.current) { openNowPlaying(); }
+        flushAddonLink();
         // Wait for one frame to ensure paint has started
         requestAnimationFrame(() => {
             onReady?.();
         });
-    }, [onReady, openNowPlaying]);
+    }, [onReady, openNowPlaying, flushAddonLink]);
 
     return (
         <BaseNavigationContainer
             ref={navigationRef}
             onReady={onNavigationReady}
+            // Onboarding finishing (Addons appears) is a state change too.
+            onStateChange={flushAddonLink}
             theme={{
                 ...DefaultTheme,
                 dark: theme.dark,
@@ -608,6 +630,20 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                         animation: 'slide_from_right',
                                         freezeOnBlur: true,
                                     }}
+                                />
+                            </>
+                        )}
+                        {ADDONS_ENABLED && (
+                            <>
+                                <Stack.Screen
+                                    name="Addons"
+                                    getComponent={() => require('@/screens/addons/AddonsScreen').default}
+                                    options={{ freezeOnBlur: true }}
+                                />
+                                <Stack.Screen
+                                    name="AddonDetail"
+                                    getComponent={() => require('@/screens/addons/AddonDetailScreen').default}
+                                    options={{ freezeOnBlur: true }}
                                 />
                             </>
                         )}

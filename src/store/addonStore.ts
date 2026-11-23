@@ -57,6 +57,7 @@ interface AddonState extends Saved {
     /** Installs, or replaces the addon with the same id in place (new link, same position). */
     add(manifestUrl: string, manifest: Manifest): Promise<void>;
     remove(id: string): void;
+    /** `toIndex` is a place in the list Settings shows (`shownAddons`); hidden addons keep their place. */
     move(id: string, toIndex: number): void;
     setEnabled(id: string, enabled: boolean): void;
     setRowHidden(id: string, rowKey: string, hidden: boolean): void;
@@ -124,12 +125,9 @@ export const useAddonStore = create<AddonState>((set, get) => {
         },
 
         move(id, toIndex) {
-            const addons = [...get().addons];
-            const from = addons.findIndex(a => a.id === id);
-            if (from < 0) { return; }
-            const [item] = addons.splice(from, 1);
-            addons.splice(Math.max(0, Math.min(toIndex, addons.length)), 0, item);
-            save({ addons });
+            const { addons } = get();
+            const moved = moveAmong(addons, shownAddons(get()), id, toIndex);
+            if (moved !== addons) { save({ addons: moved }); }
         },
 
         setEnabled: (id, enabled) => patchAddon(id, { enabled }),
@@ -146,6 +144,26 @@ export const useAddonStore = create<AddonState>((set, get) => {
         updateManifest: (id, manifest) => patchAddon(id, { manifest, fetchedAt: Date.now() }),
     };
 });
+
+/** The addons Settings lists: adult ones are hidden (kept) while adult addons aren't allowed. */
+export function shownAddons(s: Pick<AddonState, 'addons' | 'allowAdult'>): InstalledAddon[] {
+    return s.allowAdult ? s.addons : s.addons.filter(a => !a.manifest.adult);
+}
+
+/**
+ * `list` with `id` moved to `toIndex` of `shown` (a subset of it, same order): it lands next to
+ * the shown addon now at that place, so hidden ones keep their place among the rest.
+ * Returns `list` itself when nothing moves.
+ */
+export function moveAmong<T extends { id: string }>(list: T[], shown: T[], id: string, toIndex: number): T[] {
+    const from = shown.findIndex(a => a.id === id);
+    const to = Math.max(0, Math.min(toIndex, shown.length - 1));
+    if (from < 0 || from === to) { return list; }
+    const item = shown[from];
+    const rest = list.filter(a => a.id !== id);
+    rest.splice(rest.findIndex(a => a.id === shown[to].id) + (to > from ? 1 : 0), 0, item);
+    return rest;
+}
 
 /** Addons to ask right now: on, allowed, link opened. User order. */
 export function activeAddons(s: Pick<AddonState, 'addons' | 'urls' | 'allowAdult'> = useAddonStore.getState()): ActiveAddon[] {

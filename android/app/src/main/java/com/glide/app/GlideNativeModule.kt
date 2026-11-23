@@ -1,5 +1,6 @@
 package com.glide.app
 
+import android.content.ClipboardManager
 import android.content.Intent
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.BaseActivityEventListener
@@ -14,7 +15,8 @@ import com.facebook.react.uimanager.ViewManager
 /**
  * Build info for JS: [API_LEVEL] (shown in Settings > Version), version and the .env strings.
  * Also text shared to Glide (an addon link from the share sheet): [takeSharedText] for the
- * text that started the app, [EVENT_SHARED_TEXT] for text shared while it runs.
+ * text that started the app, [EVENT_SHARED_TEXT] for text shared while it runs. And the
+ * clipboard's text, for the Add addon sheet's Paste button and copied-link offer.
  */
 class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -47,6 +49,13 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
         promise.resolve(reactApplicationContext.currentActivity?.intent?.let(::take))
     }
 
+    /** The clipboard's text, or null. Android 10+ lets only the app on screen read it. */
+    @ReactMethod
+    fun readClipboard(promise: Promise) {
+        val clip = reactApplicationContext.getSystemService(ClipboardManager::class.java)?.primaryClip
+        promise.resolve(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(reactApplicationContext)?.toString())
+    }
+
     // Required by NativeEventEmitter.
     @ReactMethod fun addListener(eventName: String) = Unit
     @ReactMethod fun removeListeners(count: Double) = Unit
@@ -59,7 +68,7 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
 
     companion object {
         const val NAME = "GlideNative"
-        const val API_LEVEL = 27
+        const val API_LEVEL = 28
         const val EVENT_SHARED_TEXT = "GlideSharedText"
     }
 

@@ -587,7 +587,7 @@ changed). Device checks are batched into the device sessions. Commit per session
 - [x] **Session 2 — native bits.** Shared `Secrets` + `GlideSecrets`; player timeouts flag and
   placeholder detection + `addon_not_ready`; `ACTION_SEND text/plain`; backup exclusion;
   `API_LEVEL` bump. Unit test for the placeholder URL matcher (Gradle).
-- [ ] **Session 3 — Settings › Addons.** S1 (with the Stremio help line and the adult switch),
+- [x] **Session 3 — Settings › Addons.** S1 (with the Stremio help line and the adult switch),
   S2/S2b/S2c/S2d, S3, share-to-Glide, clipboard offer, remove/replace/reorder, refresh, adult
   switch behaviour (decision 8), `ADDONS_ENABLED` flag. TV: reorder buttons.
 - [ ] **Session 4 — Subtitles from addons** (useful on its own: works for local films).
@@ -634,8 +634,23 @@ never (needs a YouTube extractor; against YouTube terms).
 Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
 
 1. Check in Session 6b: what the player does with a live HLS today (8.6).
-2. Check in Session 3: the adult-addon wording in the content rating questionnaire (Session 9
-   needs it; read the questionnaire's current questions).
+2. ~~Adult-addon wording in the content rating questionnaire~~ Answered in Session 3
+   (**unverified live**: the questionnaire is inside the Play Console, behind the owner's sign-in;
+   Session 9 reads the real questions and adjusts). The IARC questionnaire has no free text: it
+   asks yes/no questions per kind of content (violence, sexuality, language, drugs, gambling …)
+   about **the app's own content**, then about interactive features. Answers for Glide:
+   - Category: keep the one Glide has now (a media player: "Utility, productivity,
+     communication or other", or "Entertainment" if that's what is set).
+   - Sexual content / nudity in the app itself: **No**. Glide ships no content and lists no
+     addons (decision 1).
+   - "Does the app give access to content from the internet that you don't control" (worded as
+     unrestricted internet / browsing / users can find content): **Yes**. This is where addons,
+     and the adult opt-in behind them, belong. Expected result: the "Unrestricted internet"
+     interactive element on the rating; the age rating may or may not go up.
+   - Users interact / share content with each other: **No** (no accounts, nothing is shared).
+   - If any question asks about content behind an age gate or a setting: say adult addons are
+     off by default and need "Allow adult addons", which asks the user to confirm 18 or over.
+   Keep the same honesty in the listing: no adult wording there.
 3. ~~Does Stremio keep `:` unencoded in ids in paths~~ Answered in Session 1: Glide keeps `:` as
    is (`tt0108778:1:1`), as the docs write it; `:` is legal in a path and SDK servers decode
    either form. Everything else is percent-encoded.
@@ -714,6 +729,54 @@ Choices made:
 - SMB keeps calling its own `GlideSmb.encrypt`; both use the same `Secrets`.
 Left: until Session 3, Glide shows in the share sheet for any text and ignores it.
 Next: Session 3.
+
+**2026-11-23: Session 3 done (Settings › Addons). Native API level 28.** Built:
+- `ADDONS_ENABLED` in `src/utils/constants.ts`: off removes the Settings section, both screens
+  and the shared-link handling.
+- Settings: new "Addons" section above "Storage", one row with the count (adult ones counted
+  only while allowed).
+- S1 `src/screens/addons/AddonsScreen.tsx`: explainer card (the one "Addons made for Stremio work
+  here." line), installed list (logo or first letter, name, "what it adds" line, switch, drag
+  handle on phones), "Add addon", order footnote, "Allow adult addons" (off by default).
+- S2/S2b/S2c/S2d `src/components/addons/AddAddonSheet.tsx`: link field + Paste, a "Use the copied
+  link" offer read once each time the sheet opens and again on coming back to Glide (after the
+  addon's website), preview card with chips and rows, Already added, Replace, sources-only note,
+  setup steps + Open website (`{base}/configure` in the browser), adult blocked + "Go to
+  setting" (closes the sheet, scrolls to the switch, TV focus on it), adult warning when allowed.
+- S3 `src/screens/addons/AddonDetailScreen.tsx`: header, description, "Set up on its website"
+  (if configurable), Remove with a confirm dialog, "Rows in Discover" switches, "What it does",
+  TV-only Move up / Move down. A link that can't be opened says "Add it again" (red line in S1,
+  a card with the button in S3, which opens the Add sheet); re-adding it turns it back on.
+- Share to Glide: `RootNavigator` subscribes to `onSharedAddonLink`; `services/addons/handoff.ts`
+  holds the newest link until navigation is ready and onboarding is done, then opens S1 with the
+  sheet and the link filled in.
+- Manifest refresh: `refreshManifests()` (at most once a day per addon) each time S1 is shown.
+  Session 5 should call it when Discover opens too.
+- Native: `GlideNative.readClipboard` (React Native no longer has a clipboard; one Kotlin method
+  instead of a new library). API level 27 → 28.
+- Store: `shownAddons()` (the list S1 shows) and `move()` now counts places among shown addons
+  (`moveAmong`), so an adult addon hidden by the switch keeps its place. `route.ts`:
+  `offerLabels`/`offersLine` for the chips and the S1 line.
+- Tests (engine.test.ts, 7 new): adult hide/show in list and use, reorder with a hidden addon,
+  `moveAmong` edge cases, replace keeps place and row choices, re-adding a broken link, the
+  "what it adds" words, shared-link handoff.
+Choices made:
+- Turning "Allow adult addons" on asks for confirmation ("Only for people 18 or over"); off is
+  instant. Not in decision 8's text; added because it makes the opt-in an explicit one for the
+  content rating (question 2).
+- The design's "Catalogue/Streams" chips and the "ends in manifest.json" hint broke the copy
+  rules: the app says Rows, Search, Sources, Subtitles and "Copy the addon's link."
+- Preview runs on Paste, on the copied-link offer, on the keyboard's Go and on "Check link";
+  not while typing (half-typed hosts would be fetched).
+- TV Move up/down buttons are never disabled at the ends (a disabled button drops the D-pad
+  focus); `move()` stops at the ends instead.
+- Drag has no auto-scroll (a handful of addons fits on a screen; `QueueList` has it if needed).
+Learned: the React Compiler lint flags `sv.value = …` on shared values passed as props; Reanimated
+4's `sv.set()`/`sv.get()` pass it. Android 12+ shows its own "Glide pasted from your clipboard"
+note when the sheet reads the clipboard; that is expected.
+Left: not run on a device yet (Session 8). Glide still appears in the share sheet for any text
+and ignores what isn't an addon link.
+Next: Session 4.
 
 ---
 

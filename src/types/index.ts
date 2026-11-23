@@ -201,6 +201,9 @@ export type RootStackParamList = {
         artistName: string;
     };
     HapticsLab: undefined;
+    /** Settings › Addons. `link` (shared to Glide) or `add` opens the Add sheet. */
+    Addons: { link?: string; add?: boolean } | undefined;
+    AddonDetail: { id: string };
 };
 
 export interface AudioTrack {

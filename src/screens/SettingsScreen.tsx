@@ -13,7 +13,8 @@ import Slider from '@react-native-community/slider';
 import { DEFAULT_APP_SETTINGS, HAPTIC_PRESETS, HAPTIC_STRENGTH_MIN, hapticPresetAt, SUBTITLE_FONT_FAMILY, useAppStore } from '../store/appStore';
 import { useVideoHistoryStore } from '../store/videoHistoryStore';
 import { useTheme } from '../hooks/useTheme';
-import { PRIVACY_POLICY_URL, SUBTITLE_COLORS } from '../utils/constants';
+import { ADDONS_ENABLED, PRIVACY_POLICY_URL, SUBTITLE_COLORS } from '../utils/constants';
+import { shownAddons, useAddonStore } from '@/store/addonStore';
 import { FileService } from '@/services/FileService';
 import { LANGUAGES } from '@/utils/languages';
 import HapticModule from '../native/HapticModule';
@@ -643,6 +644,13 @@ export default function SettingsScreen() {
                 </ListGroup>
                 </>}
 
+                {ADDONS_ENABLED && <>
+                <SectionLabel title="Addons" />
+                <ListGroup>
+                    <AddonsRow onPress={() => navigation.navigate('Addons')} />
+                </ListGroup>
+                </>}
+
                 <SectionLabel title="Storage" />
                 <ListGroup>
                     <ListRow icon="trash-2" title="Clear subtitle cache" destructive onPress={handleClearCache} />
@@ -747,6 +755,12 @@ export default function SettingsScreen() {
 }
 
 const Gap = () => <View style={styles.languageGap} />;
+
+/** Settings › Addons, with how many are installed (adult ones count only while allowed). */
+function AddonsRow({ onPress }: { onPress: () => void }) {
+    const count = useAddonStore(s => shownAddons(s).length);
+    return <ListRow icon="package" title="Addons" value={count ? String(count) : undefined} chevron onPress={onPress} />;
+}
 
 /**
  * "Folders on Home", with how many show. Its own component: the library loading in (cached, Home

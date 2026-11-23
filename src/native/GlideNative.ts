@@ -10,8 +10,14 @@ const native = NativeModules.GlideNative as
           env?: string;
           setCrashReportsEnabled: (enabled: boolean) => void;
           takeSharedText?: () => Promise<string | null>;
+          readClipboard?: () => Promise<string | null>;
       }
     | undefined;
+
+/** The clipboard's text, or null. Android only lets the app on screen read it. */
+export function readClipboard(): Promise<string | null> {
+    return native?.readClipboard?.().catch(() => null) ?? Promise.resolve(null);
+}
 
 /** The APK's native API level, shown in Settings > Version. */
 export const NATIVE_API_LEVEL: number = native?.apiLevel ?? 1;

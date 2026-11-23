@@ -1,4 +1,5 @@
 // Which addon is asked what (docs/addons.md 5.3, 5.4), the same rules as Stremio's own client. Pure.
+import { typeLabel } from './parse';
 import type { ActiveAddon, Catalog, Manifest, Meta, MetaPreview, Resource, Row, Video } from './types';
 
 /** Never shown: YouTube channels need an extractor (decision 3). */
@@ -39,6 +40,24 @@ export function capabilities(m: Manifest) {
         subtitles: has(m, 'subtitles'),
         types: [...new Set([...m.types, ...m.catalogs.map(c => c.type)])].filter(t => !HIDDEN_TYPES.includes(t)),
     };
+}
+
+/** "It adds" (S2 chips, S1's line): what it gives Glide, then the kinds of titles, in plain words. */
+export function offerLabels(m: Manifest): { adds: string[]; types: string[] } {
+    const c = capabilities(m);
+    const adds = [
+        c.rows.length > 0 && 'Rows',
+        c.search && 'Search',
+        c.sources && 'Sources',
+        c.subtitles && 'Subtitles',
+    ].filter((s): s is string => !!s);
+    return { adds, types: c.types.map(typeLabel) };
+}
+
+/** S1's "what it adds" line: `Rows · Sources · Movies, Series`. */
+export function offersLine(m: Manifest): string {
+    const { adds, types } = offerLabels(m);
+    return [...adds, types.join(', ')].filter(Boolean).join(' · ');
 }
 
 function rowsOf(addons: ActiveAddon[], pick: (c: Catalog) => boolean): Row[] {

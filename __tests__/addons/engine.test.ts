@@ -218,3 +218,98 @@ describe('mock sources behave as the plan says', () => {
         expect(handle('GET', '/films/resolve/gm:bbb', { host: 'h' }).headers.Location).toMatch(/\/videos\/downloading_v3\.mp4$/);
     });
 });
+
+describe('Settings › Addons (Session 3)', () => {
+    const { moveAmong, shownAddons } = require('../../src/store/addonStore');
+    const { offersLine } = require('../../src/services/addons/route');
+    const { linkHandoff } = require('../../src/services/addons/handoff');
+    const ids = () => store().addons.map((a: any) => a.id);
+
+    it('adult switch off hides adult addons from the list and from use, kept and unchanged; on brings them back', async () => {
+        store().setAllowAdult(true);
+        await add('films');
+        await add('adult');
+        store().setAllowAdult(false);
+        expect(shownAddons(store()).map((a: any) => a.id)).toEqual(['glide.mock.films']);
+        expect(activeAddons().map((a: any) => a.id)).toEqual(['glide.mock.films']);
+        expect(store().addons.find((a: any) => a.id === 'glide.mock.adult').enabled).toBe(true);
+        store().setAllowAdult(true);
+        expect(activeAddons().map((a: any) => a.id)).toEqual(['glide.mock.films', 'glide.mock.adult']);
+    });
+
+    it('reorder counts only shown addons; a hidden one keeps its place among the rest', async () => {
+        store().setAllowAdult(true);
+        await add('films');
+        await add('adult');
+        await add('fail');
+        store().setAllowAdult(false);
+        store().move('glide.mock.fail', 0);
+        expect(ids()).toEqual(['glide.mock.fail', 'glide.mock.films', 'glide.mock.adult']);
+        // Lands right after the shown addon it passed; the hidden one stays behind films.
+        store().move('glide.mock.fail', 1);
+        expect(ids()).toEqual(['glide.mock.films', 'glide.mock.fail', 'glide.mock.adult']);
+        store().move('glide.mock.fail', 9); // past the end: already last of the shown ones
+        expect(ids()).toEqual(['glide.mock.films', 'glide.mock.fail', 'glide.mock.adult']);
+    });
+
+    it('moveAmong: up, down, ends, unknown id', () => {
+        const list = ['a', 'h', 'b', 'c'].map(id => ({ id }));
+        const shown = list.filter(x => x.id !== 'h');
+        const order = (l: { id: string }[]) => l.map(x => x.id).join('');
+        expect(order(moveAmong(list, shown, 'c', 0))).toBe('cahb');
+        expect(order(moveAmong(list, shown, 'a', 1))).toBe('hbac');
+        expect(order(moveAmong(list, shown, 'a', 2))).toBe('hbca');
+        expect(moveAmong(list, shown, 'b', 1)).toBe(list);
+        expect(moveAmong(list, shown, 'zz', 0)).toBe(list);
+    });
+
+    it('replace: new link, same place, row choices kept', async () => {
+        await add('films');
+        await add('fail');
+        store().setRowHidden('glide.mock.films', 'series/shows', true);
+        const other = `http://${HOST.toUpperCase()}/films/manifest.json`;
+        const p = await AddonService.preview(other);
+        expect(p.status).toBe('replace');
+        await AddonService.install(p);
+        expect(ids()).toEqual(['glide.mock.films', 'glide.mock.fail']);
+        expect(store().addons[0].hiddenRows).toEqual(['series/shows']);
+        expect(store().urls['glide.mock.films']).toBe(other);
+        expect((await AddonService.preview(other)).status).toBe('already');
+    });
+
+    it('re-adding a link that could not be opened turns it back on', async () => {
+        await add('films');
+        store().setEnabled('glide.mock.films', false);
+        useAddonStore.setState({ urls: {}, addons: store().addons.map((a: any) => ({ ...a, sealedUrl: 'other-phone' })) });
+        await store().unlock();
+        expect(store().broken).toEqual(['glide.mock.films']);
+        await add('films');
+        expect(store().broken).toEqual([]);
+        expect(activeAddons()).toHaveLength(1);
+    });
+
+    it('the "what it adds" line, in plain words', async () => {
+        const words = async (v: string) => offersLine((await AddonService.preview(link(v))).manifest);
+        expect(await words('films')).toBe('Rows · Search · Sources · Movies, Series');
+        expect(await words('subs')).toBe('Subtitles · Movies, Series');
+        expect(await words('slow')).toBe('Sources · Movies, Series');
+        store().setAllowAdult(true);
+        expect(await words('adult')).toBe('Rows · Movies, Series');
+    });
+
+    it('shared link handoff: held until the Add sheet can open, newest wins, delivered once', () => {
+        let ready = false;
+        const opened: string[] = [];
+        const h = linkHandoff((l: string) => ready && !!opened.push(l));
+        h.offer('https://a.example/manifest.json');
+        h.offer('https://b.example/manifest.json');
+        h.flush();
+        expect(opened).toEqual([]);
+        ready = true;
+        h.flush();
+        h.flush();
+        expect(opened).toEqual(['https://b.example/manifest.json']);
+        h.offer('https://c.example/manifest.json');
+        expect(opened).toEqual(['https://b.example/manifest.json', 'https://c.example/manifest.json']);
+    });
+});

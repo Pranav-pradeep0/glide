@@ -21,6 +21,12 @@ export const SUBTITLE_COLORS = [
     { name: 'Gray', value: '#8E8E93' },
 ];
 
+/**
+ * Addons (docs/addons.md). One switch for the whole feature, so a build without it is one line
+ * (decision 14). Off: no Settings section, no screens, shared links ignored.
+ */
+export const ADDONS_ENABLED = true;
+
 // Glide's Worker (proxy/): AI recap, plus SubDL and OMDb lookups, whose API keys it holds so
 // they never ship in the APK. With no proxy configured, those features are simply unavailable.
 const configuredAiProxyUrl = (BUILD_ENV.AI_PROXY_URL || '').trim().replace(/\/+$/, '');
