@@ -2,6 +2,7 @@ import * as RNFS from '@dr.pogodin/react-native-fs';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { hashPath } from '@/utils/hashPath';
 import { SubtitleCue } from '../types';
+import type { ExternalSubtitle } from '@/hooks/video-player/types';
 
 /** History's subtitle index for "an external file": it records the choice, not the cues. */
 export const EXTERNAL_SUBTITLE_INDEX = -999;
@@ -18,6 +19,8 @@ interface SavedExternalSubtitle {
     name: string;
     isSDH: boolean;
     cues: SubtitleCue[];
+    /** Where it came from (`addon` lists it in the Addons tab); files saved before this have none. */
+    source?: ExternalSubtitle['source'];
 }
 
 const fileName = (videoPath: string) => `${hashPath(videoPath)}.json`;

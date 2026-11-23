@@ -9,9 +9,13 @@ import { SmbService } from './SmbService';
 
 const LOG_PREFIX = '[SubtitlePicker]';
 
-/** Read natively so non-UTF-8 files (older SRTs) decode right (SubtitleText.kt). */
-const readSubtitleText = (uri: string): Promise<string> =>
-    NativeModules.MediaStoreVideoModule.readSubtitleText(uri);
+/**
+ * Read natively so non-UTF-8 files (older SRTs) decode right (SubtitleText.kt). `legacyCharset`:
+ * the language's usual code page (`codePage` in services/addons/subtitles.ts), used only when the
+ * file isn't UTF-8; without it windows-1252.
+ */
+const readSubtitleText = (uri: string, legacyCharset?: string): Promise<string> =>
+    NativeModules.MediaStoreVideoModule.readSubtitleText(uri, legacyCharset ?? null);
 
 interface PickedSubtitle {
     name: string;
@@ -154,12 +158,13 @@ export class SubtitlePickerService {
     /**
      * A subtitle another app handed over with the video (Stremio's addons): a link, a
      * content:// URI or a file. Named by the sender, or by the file if it gave none.
+     * `legacyCharset`: see readSubtitleText (links and content:// only).
      */
-    static async loadFromUri(uri: string, name?: string): Promise<PickedSubtitle | null> {
+    static async loadFromUri(uri: string, name?: string, legacyCharset?: string): Promise<PickedSubtitle | null> {
         const fileName = name || decodeURIComponent(uri.split('?')[0].split('/').pop() || 'Subtitle');
         try {
             if (/^https?:\/\//i.test(uri) || uri.startsWith('content://')) {
-                return SubtitlePickerService.parse(fileName, await readSubtitleText(uri));
+                return SubtitlePickerService.parse(fileName, await readSubtitleText(uri, legacyCharset));
             }
             const loaded = await SubtitlePickerService.loadFromPath(uri);
             return loaded && { ...loaded, name: fileName };

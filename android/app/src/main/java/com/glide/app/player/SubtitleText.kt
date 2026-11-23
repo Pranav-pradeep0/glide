@@ -10,14 +10,16 @@ import java.nio.charset.CodingErrorAction
 
 /**
  * Subtitle files from outside the app as text. Many older SRTs are not UTF-8: a BOM names
- * UTF-8/16 outright; otherwise the bytes must be valid UTF-8, or they are read as
- * windows-1252 (Western subtitles' usual legacy encoding) instead of turning into "�".
+ * UTF-8/16 outright; otherwise the bytes must be valid UTF-8, or they are read in [legacy]:
+ * the code page usual for the subtitle's language when the caller knows it (windows-1251 for
+ * Russian), else windows-1252 (Western subtitles' usual one) instead of turning into "�".
  */
 object SubtitleText {
 
     const val MAX_BYTES = 10 * 1024 * 1024
+    private val WESTERN = Charset.forName("windows-1252")
 
-    fun decode(bytes: ByteArray): String {
+    fun decode(bytes: ByteArray, legacy: String? = null): String {
         fun bom(vararg b: Int) = bytes.size >= b.size && b.indices.all { bytes[it] == b[it].toByte() }
         return when {
             bom(0xEF, 0xBB, 0xBF) -> String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
@@ -29,7 +31,8 @@ object SubtitleText {
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes)).toString()
             } catch (e: CharacterCodingException) {
-                String(bytes, Charset.forName("windows-1252"))
+                val fallback = legacy?.let { runCatching { Charset.forName(it) }.getOrNull() } ?: WESTERN
+                String(bytes, fallback)
             }
         }
     }

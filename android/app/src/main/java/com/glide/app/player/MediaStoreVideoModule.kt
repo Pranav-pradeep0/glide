@@ -173,9 +173,12 @@ class MediaStoreVideoModule(private val reactContext: ReactApplicationContext) :
         var firstVideoPath: String
     )
 
-    /** A subtitle file (a path, content:// or http(s) link) as text; [SubtitleText] picks the encoding. */
+    /**
+     * A subtitle file (a path, content:// or http(s) link) as text; [SubtitleText] picks the
+     * encoding, with [legacyCharset] (the language's usual code page, or null) for non-UTF-8 files.
+     */
     @ReactMethod
-    fun readSubtitleText(uri: String, promise: Promise) {
+    fun readSubtitleText(uri: String, legacyCharset: String?, promise: Promise) {
         BackgroundWork.submit(promise) {
             val u = Uri.parse(uri)
             val input = when (u.scheme?.lowercase()) {
@@ -193,7 +196,7 @@ class MediaStoreVideoModule(private val reactContext: ReactApplicationContext) :
                 }
                 else -> File(uri.removePrefix("file://")).inputStream()
             }
-            promise.resolve(SubtitleText.decode(input.use(SubtitleText::readCapped)))
+            promise.resolve(SubtitleText.decode(input.use(SubtitleText::readCapped), legacyCharset))
         }
     }
 

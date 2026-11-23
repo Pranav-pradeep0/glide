@@ -158,8 +158,11 @@ export interface ExternalSubtitle {
     name: string;
     cues: SubtitleCue[];
     isSDH: boolean;
-    /** `beside`: a file next to the video ("Film.srt"), found when the player opens. `opener`: sent with it by another app. */
-    source: 'file' | 'api' | 'beside' | 'opener';
+    /**
+     * `beside`: a file next to the video ("Film.srt"), found when the player opens. `opener`: sent
+     * with it by another app. `addon`: from an addon; listed in the Addons tab, not Files.
+     */
+    source: 'file' | 'api' | 'beside' | 'opener' | 'addon';
 }
 
 // ============================================================================
@@ -458,7 +461,7 @@ export interface UsePlayerTracksReturn {
     // External subtitles
     externalSubtitles: ExternalSubtitle[];
     currentExternalName: string | null;
-    loadExternalCues: (cues: SubtitleCue[], name: string, isSDH: boolean) => void;
+    loadExternalCues: (cues: SubtitleCue[], name: string, isSDH: boolean, source?: ExternalSubtitle['source']) => void;
 
     // Haptic cues
     hapticCues: SubtitleCue[];

@@ -10,6 +10,9 @@ jest.mock('react-native-mmkv', () => ({
     }),
 }));
 
+// SubtitleParser's renderer half needs reanimated; parsing does not.
+jest.mock('react-native-reanimated', () => ({ __esModule: true, default: { Text: 'Text' } }));
+
 const { handle } = require('../../scripts/mock-addon.js');
 const { NativeModules } = require('react-native');
 NativeModules.GlideSecrets = {
@@ -24,6 +27,8 @@ const { AddonService, clearAddonCache } = require('../../src/services/addons/Add
 const { TIMEOUTS, USER_AGENT } = require('../../src/services/addons/http');
 const { activeAddons, useAddonStore } = require('../../src/store/addonStore');
 const { buildSources } = require('../../src/services/addons/streams');
+const { localVideoId, subtitleEntries } = require('../../src/services/addons/subtitles');
+const { SubtitleParser } = require('../../src/utils/SubtitleParser');
 
 const HOST = 'mock.lan:7000';
 const link = (variant: string) => `http://${HOST}/${variant}/manifest.json`;
@@ -207,6 +212,31 @@ describe('rows, search, titles, sources, subtitles', () => {
         expect(requests.at(-1)!.path).toBe('/subs/subtitles/movie/gm:bbb/videoSize=1000&filename=Big%20Buck%20Bunny.mp4.json');
         const ru = handle('GET', '/subs/file/ru-cp1251.srt', {}).body as Buffer;
         expect(ru.includes(Buffer.from([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]))).toBe(true); // "Привет"
+    });
+
+    it("the player's Addons list for a film from the phone: tt id, SDH tag, cp1251 and ASS read", async () => {
+        await add('subs');
+        const target = localVideoId('tt1254207', 'Big.Buck.Bunny.2008.1080p.mkv')!;
+        const entries = subtitleEntries(await AddonService.subtitles(target.type, target.id, { filename: 'Big.Buck.Bunny.2008.1080p.mkv', videoSize: 5 }));
+        expect(requests.at(-1)!.path).toBe('/subs/subtitles/movie/tt1254207/videoSize=5&filename=Big.Buck.Bunny.2008.1080p.mkv.json');
+        expect(entries.map((e: any) => [e.title, e.addonName, e.sdh, e.codePage])).toEqual([
+            ['English', 'Mock subtitles', false, undefined],
+            ['Russian', 'Mock subtitles', false, 'windows-1251'],
+            ['English SDH (ASS)', 'Mock subtitles', true, undefined],
+        ]);
+        // What SubtitleText.kt does with the bytes: not valid UTF-8, so the entry's code page.
+        const bytes = (path: string) => handle('GET', path, {}).body as Buffer;
+        expect(() => new TextDecoder('utf-8', { fatal: true }).decode(bytes('/subs/file/ru-cp1251.srt'))).toThrow();
+        const ruText = new TextDecoder(entries[1].codePage).decode(bytes('/subs/file/ru-cp1251.srt'));
+        expect(SubtitleParser.parse(ruText).map((c: any) => c.text)).toEqual(['Привет от тестового дополнения.']);
+        expect(SubtitleParser.parse(String(bytes('/subs/file/en.ass'))).map((c: any) => c.text)).toEqual(['<i>Hello in ASS.</i>']); // italics kept
+    });
+
+    it('asks for the episode a file name gives', async () => {
+        await add('subs');
+        const target = localVideoId('tt0108778', 'Friends.S01E02.mkv')!;
+        await AddonService.subtitles(target.type, target.id, { filename: 'Friends.S01E02.mkv' });
+        expect(requests.at(-1)!.path).toBe('/subs/subtitles/series/tt0108778:1:2/filename=Friends.S01E02.mkv.json');
     });
 });
 

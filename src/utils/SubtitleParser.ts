@@ -84,6 +84,9 @@ export class SubtitleParser {
         const lines = content.split('\n');
         let inEvents = false;
         let index = 0;
+        // The [Events] Format line names the columns; Text is always last (it may hold commas).
+        // Without one, the usual ten: Layer, Start, End, Style, Name, MarginL/R/V, Effect, Text.
+        let columns = ['layer', 'start', 'end', 'style', 'name', 'marginl', 'marginr', 'marginv', 'effect', 'text'];
 
         for (const line of lines) {
             if (line.trim() === '[Events]') {
@@ -91,12 +94,19 @@ export class SubtitleParser {
                 continue;
             }
 
+            if (inEvents && line.startsWith('Format:')) {
+                columns = line.substring(7).split(',').map(c => c.trim().toLowerCase());
+                continue;
+            }
+
             if (inEvents && line.startsWith('Dialogue:')) {
                 const parts = line.substring(9).split(',');
-                if (parts.length < 10) { continue; }
+                const startAt = columns.indexOf('start');
+                const endAt = columns.indexOf('end');
+                if (parts.length < columns.length || startAt < 0 || endAt < 0) { continue; }
 
-                const startParts = parts[1].trim().split(':');
-                const endParts = parts[2].trim().split(':');
+                const startParts = parts[startAt].trim().split(':');
+                const endParts = parts[endAt].trim().split(':');
 
                 const startTime =
                     parseInt(startParts[0], 10) * 3600 +
@@ -109,7 +119,7 @@ export class SubtitleParser {
                     parseFloat(endParts[2]);
 
                 const text = SubtitleHtmlParser.normalizeSubtitleText(
-                    SubtitleParser.convertAssOverrides(parts.slice(9).join(',')).replace(/\\h/g, ' ')
+                    SubtitleParser.convertAssOverrides(parts.slice(columns.length - 1).join(',')).replace(/\\h/g, ' ')
                 );
                 const soundEffect = SubtitleParser.extractSoundEffect(text);
 

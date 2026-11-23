@@ -412,7 +412,7 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
     /**
      * Load external subtitle cues (from file picker or API download).
      */
-    const loadExternalCues = useCallback((cues: SubtitleCue[], name: string, isSDH: boolean) => {
+    const loadExternalCues = useCallback((cues: SubtitleCue[], name: string, isSDH: boolean, source: ExternalSubtitle['source'] = 'file') => {
         if (!cues || cues.length === 0) {return;}
 
         // Set as current display subtitle; one you pick with sound tags also shapes haptics.
@@ -425,10 +425,10 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
         setExternalSubtitles(prev => {
             const exists = prev.some(s => s.name === name);
             if (exists) {return prev;}
-            return [...prev, { name, cues, isSDH, source: 'file' }];
+            return [...prev, { name, cues, isSDH, source }];
         });
 
-        saveExternalSubtitle({ videoPath, name, isSDH, cues });
+        saveExternalSubtitle({ videoPath, name, isSDH, cues, source });
 
         if (__DEV__) {
             if (__DEV__) {console.log('[usePlayerTracks] Loaded external subtitle:', name, cues.length, 'cues', isSDH ? '(SDH)' : '');}
@@ -445,7 +445,7 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
                 setSelectedSubtitleTrackIndex(null);
                 return;
             }
-            loadExternalCues(saved.cues, saved.name, saved.isSDH);
+            loadExternalCues(saved.cues, saved.name, saved.isSDH, saved.source);
         });
         return () => { mounted = false; };
     }, [videoPath, initialSubtitleTrackIndex, loadExternalCues]);

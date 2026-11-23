@@ -590,7 +590,7 @@ changed). Device checks are batched into the device sessions. Commit per session
 - [x] **Session 3 — Settings › Addons.** S1 (with the Stremio help line and the adult switch),
   S2/S2b/S2c/S2d, S3, share-to-Glide, clipboard offer, remove/replace/reorder, refresh, adult
   switch behaviour (decision 8), `ADDONS_ENABLED` flag. TV: reorder buttons.
-- [ ] **Session 4 — Subtitles from addons** (useful on its own: works for local films).
+- [x] **Session 4 — Subtitles from addons** (useful on its own: works for local films).
   S7 group, local-film imdb route, charset, `stream.subtitles`.
 - [ ] **Session 5 — Discover.** S4, S4b, S4c (+ local results), skeletons/errors, tab/rail
   appearance rule, paging, caching.
@@ -654,7 +654,14 @@ Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
 3. ~~Does Stremio keep `:` unencoded in ids in paths~~ Answered in Session 1: Glide keeps `:` as
    is (`tt0108778:1:1`), as the docs write it; `:` is legal in a path and SDK servers decode
    either form. Everything else is percent-encoded.
-4. Check in Session 4: what `SubtitleParser`/`SubtitlePickerService` already do about charsets.
+4. ~~What `SubtitleParser`/`SubtitlePickerService` already do about charsets~~ Answered in
+   Session 4: neither decodes; `SubtitlePickerService` reads every file through native
+   `readSubtitleText` (`player/SubtitleText.kt`, also used by SMB sidecars and zips): a BOM
+   names UTF-8/16, else strict UTF-8, else **windows-1252**. So no "�" ever appears, but a
+   cp1251 Russian file came out as Latin garbage. Now the caller can pass the language's code
+   page (`codePage()` in `services/addons/subtitles.ts`: cp1250 Central European, 1251 Cyrillic,
+   1253 Greek, 1254 Turkish, 1255 Hebrew, 1256 Arabic/Persian/Urdu, 1257 Baltic, 1258
+   Vietnamese, 874 Thai, GBK/Big5/Shift_JIS/EUC-KR); strict UTF-8 still comes first.
 5. Check in Session 6: how Up Next/auto-play is built today, to reuse it for addon episodes.
 
 ---
@@ -777,6 +784,50 @@ note when the sheet reads the clipboard; that is expected.
 Left: not run on a device yet (Session 8). Glide still appears in the share sheet for any text
 and ignores what isn't an addon link.
 Next: Session 4.
+
+**2026-11-23: Session 4 done (subtitles from addons). Native API level 29.** Built:
+- S7: the player's subtitle panel gets an **"Addons"** tab between "Built-in" and "Files" (the
+  real panel has tabs Built-in / Files / Online, not the design's "In the video" / "More"
+  groups; the tab sits where the design put the group). Shown only when addons gave at least one
+  subtitle, so without addons the panel is exactly as before. Each row: the label or language
+  name ("English", repeats of one addon numbered "English 2"), the addon name under it, "SDH"
+  when the label or file name says SDH/CC/HI/hearing impaired ("hi" alone isn't SDH in a Hindi
+  file). Picking one reads, parses and runs the existing SDH check on the cues, like a file from
+  the phone; a spinner on the row while it loads; a failed one says so in the panel.
+- `hooks/video-player/useAddonSubtitles.ts` asks once per video, only when `ADDONS_ENABLED` and a
+  switched-on subtitles addon exist (checked without opening any link):
+  - films from the phone, SMB or Telegram: the route's `imdbId`, **else the player looks it up
+    with `ContentDetector.classify` itself** (SMB and Telegram skip the details screen, and
+    Next/Previous never carried `imdbId`, so most plays had none); `tt…` or `tt…:{s}:{e}` from
+    `FilenameParser`; `filename` = the video's name; `videoSize` from the file (phone) or the
+    folder listing (SMB); Telegram has no size lookup, so none is sent;
+  - addon plays: `AddonPlayContext` gained `subtitles`, `filename`, `videoSize`, `videoHash`
+    (Session 6 fills them from the source); its own subtitles are listed first, then subtitle
+    addons asked with `addon.type`/`addon.videoId`.
+- `services/addons/subtitles.ts` (pure): language names for ISO 639-1/2 codes, `codePage`,
+  `isSdhSubtitle`, `localVideoId`, `subtitleEntries` (order kept, the same file once).
+- Charset (question 4): `readSubtitleText(uri, legacyCharset)`; `SubtitleText.decode(bytes,
+  legacy)` uses it only when the bytes aren't UTF-8; unknown names fall back to windows-1252.
+- External subtitles carry `source: 'addon'` (also saved with the restored copy), so an addon
+  subtitle is ticked in the Addons tab and not repeated under Files.
+- Tests: `__tests__/addons/subtitles.test.ts` (names, code pages, SDH tag, imdb video id,
+  merging); engine.test.ts: the mock's list for a local film (request path, tags, code page),
+  its cp1251 file decoded with the chosen code page, its ASS file parsed, the episode request.
+  Gradle `SubtitleTextTest`: cp1251/cp1256 with the code page, UTF-8 never takes it, unknown name.
+Learned: `SubtitleParser.parseASS` assumed the usual ten event columns and dropped every line of
+an ASS file with its own `Format:` line (the mock's has five). It now reads the columns from the
+`Format:` line (Text is always last); files without one parse as before.
+Choices made:
+- A tab, not a group inside Built-in: Built-in means "in the file", and the tab keeps today's
+  tabs untouched when there are no addon subtitles.
+- Asked when the player opens (not when the panel opens), so the tab is there on first open.
+- The OMDB lookup for SMB/Telegram/next episode runs only for people with a subtitles addon;
+  the same lookup the details screen makes for every local film.
+- Rows are named "English · Addon name" internally (unique), shown as title + caption.
+Left: not run on a device yet (Session 8: SRT, cp1251 and ASS from the mock, on phone and TV).
+Addon plays don't bridge ids for subtitles yet (a `tmdb:` source asks only addons that know
+`tmdb:`): Session 6 can pass the title's meta to `AddonService.subtitles`.
+Next: Session 5.
 
 ---
 

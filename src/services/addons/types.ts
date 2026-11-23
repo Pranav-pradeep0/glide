@@ -125,6 +125,11 @@ export interface AddonPlayContext {
     episode?: number;
     bingeGroup?: string;
     quality?: string;
+    /** From the source: shown in the player's Addons tab and sent to subtitle addons (8.3). */
+    subtitles?: Subtitle[];
+    filename?: string;
+    videoSize?: number;
+    videoHash?: string;
 }
 
 /** A row on Discover: one catalogue of one addon. */

@@ -91,6 +91,7 @@ import { useSubtitleCueStore } from '@/store/subtitleCueStore';
 import { ExternalOpen, VideoFile, VideoSort } from '@/types';
 import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
+import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { carriedAudio, carriedSubtitle } from '@/hooks/video-player/types';
 import { type HapticMark } from '@/native/HapticModule';
 
@@ -514,6 +515,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         defaultAudioLanguage: defaultAudioLanguage,
         openerSubtitles: external?.subtitles,
     });
+    const addonSubtitles = useAddonSubtitles(videoPath, videoName, imdbId, addon);
 
     // Every cue crosses the bridge: native reads the tags (HapticMeaning) and fits the lines to the
     // film's speech so the captions name the right sounds (HapticCaptions).
@@ -1807,6 +1809,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                         type="subtitle"
                         onLoadExternalCues={tracksHook.loadExternalCues}
                         externalSubtitles={tracksHook.externalSubtitles}
+                        addonSubtitles={addonSubtitles}
                         currentExternalName={tracksHook.currentExternalName || undefined}
                         videoName={videoName}
                         imdbId={imdbId}

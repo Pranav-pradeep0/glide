@@ -23,11 +23,12 @@ import { SidePanel } from './VideoPlayer/SidePanel';
 import { TvStepper } from './ui/TvStepper';
 import { useAppStore } from '../store/appStore';
 import { IS_TV } from '../utils/tv';
+import type { AddonSubtitleEntry } from '../services/addons/subtitles';
 import { metrics, playerTheme, type as typo } from '@/theme/theme';
 
 const { colors } = playerTheme;
 
-type SubtitleTab = 'embedded' | 'external' | 'online';
+type SubtitleTab = 'embedded' | 'addons' | 'external' | 'online';
 type AudioTab = 'tracks' | 'effects';
 
 // Common subtitle languages for selection
@@ -110,7 +111,7 @@ interface ExternalSubtitle {
     path?: string;
     cues: SubtitleCue[];
     isSDH: boolean;
-    source: 'file' | 'api' | 'beside' | 'opener';
+    source: 'file' | 'api' | 'beside' | 'opener' | 'addon';
 }
 
 interface TrackSelectorProps {
@@ -122,8 +123,10 @@ interface TrackSelectorProps {
     selectedTrackIndex: number | undefined | null;
     onSelectTrack: (trackIndex: number | null) => void;
     type: 'audio' | 'subtitle';
-    onLoadExternalCues?: (cues: SubtitleCue[], name: string, isSDH: boolean) => void;
+    onLoadExternalCues?: (cues: SubtitleCue[], name: string, isSDH: boolean, source?: ExternalSubtitle['source']) => void;
     externalSubtitles?: ExternalSubtitle[];
+    /** Subtitles the user's addons offer for this video: the Addons tab, shown only when there are some. */
+    addonSubtitles?: AddonSubtitleEntry[];
     currentExternalName?: string;
     videoName?: string;
     imdbId?: string;
@@ -172,6 +175,7 @@ const BandSlider = React.memo<{
 });
 
 const noop = () => {};
+const NO_ADDON_SUBTITLES: AddonSubtitleEntry[] = [];
 const SEARCH_FAILED = 'Couldn’t reach the subtitle search. Check your connection and try again.';
 
 /** "English · Default"; undefined when there is nothing to say. */
@@ -190,6 +194,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         type,
         onLoadExternalCues,
         externalSubtitles = [],
+        addonSubtitles = NO_ADDON_SUBTITLES,
         currentExternalName,
         videoName = '',
         imdbId,
@@ -215,12 +220,13 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
 
         const embeddedTracks = tracks.filter((t) => t.type === 'subtitle');
 
-        if (currentExternalName) {return 'external';}
+        if (currentExternalName) {return addonSubtitles.some(a => a.name === currentExternalName) ? 'addons' : 'external';}
         if (selectedTrackIndex !== null && embeddedTracks.length > 0) {return 'embedded';}
         if (embeddedTracks.length === 0 && externalSubtitles.length > 0) {return 'external';}
+        if (embeddedTracks.length === 0 && addonSubtitles.length > 0) {return 'addons';}
 
         return 'embedded';
-    }, [type, currentExternalName, selectedTrackIndex, tracks, externalSubtitles]);
+    }, [type, currentExternalName, selectedTrackIndex, tracks, externalSubtitles, addonSubtitles]);
 
     // ---- State ----
     const [activeTab, setActiveTab] = useState<SubtitleTab>(defaultTab);
@@ -469,6 +475,22 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         [onLoadExternalCues, onClose, manualSeason, manualEpisode],
     );
 
+    // Same steps as a file from the phone: read (with the language's code page if the file isn't
+    // UTF-8), parse, and the existing SDH check on the cues.
+    const handleAddonSubtitle = useCallback(async (entry: AddonSubtitleEntry) => {
+        if (!onLoadExternalCues) {return;}
+        setDownloadingId(entry.name);
+        setNotice(null);
+        const picked = await SubtitlePickerService.loadFromUri(entry.url, entry.name, entry.codePage);
+        setDownloadingId((prev) => (prev === entry.name ? null : prev));
+        if (!picked) {
+            setNotice('That subtitle came through empty or unreadable. Try another one.');
+            return;
+        }
+        onLoadExternalCues(picked.cues, entry.name, SubtitleSelectionService.validateSDHContent(picked.cues).isSDH, 'addon');
+        onClose();
+    }, [onLoadExternalCues, onClose]);
+
     const handleLanguageChange = useCallback((langCode: string) => {
         setSelectedLanguage(langCode);
         hasAutoSearchedRef.current = false; // Reset to trigger new search
@@ -515,6 +537,22 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
             onPlayer
         />
     );
+
+    const addonRow = (item: AddonSubtitleEntry) => {
+        const isLoading = downloadingId === item.name;
+        return (
+            <ListRow
+                key={item.name}
+                title={item.title}
+                caption={joinCaption(item.addonName, item.sdh && 'SDH')}
+                selected={currentExternalName === item.name}
+                disabled={isLoading}
+                onPress={() => handleAddonSubtitle(item)}
+                trailing={isLoading ? <ActivityIndicator size="small" color={colors.text} /> : undefined}
+                onPlayer
+            />
+        );
+    };
 
     const onlineRow = (item: SubtitleResult, index: number) => {
         const isSDH = (item.sdhScore || 0) > 5 || item.hearingImpaired;
@@ -643,7 +681,12 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
 
     const tabs = type === 'audio'
         ? [{ key: 'tracks', label: 'Tracks' }, { key: 'effects', label: 'Effects' }]
-        : [{ key: 'embedded', label: 'Built-in' }, { key: 'external', label: 'Files' }, { key: 'online', label: 'Online' }];
+        : [
+            { key: 'embedded', label: 'Built-in' },
+            ...(addonSubtitles.length > 0 ? [{ key: 'addons', label: 'Addons' }] : []),
+            { key: 'external', label: 'Files' },
+            { key: 'online', label: 'Online' },
+        ];
     const currentTab = type === 'audio' ? audioTab : activeTab;
 
     const tabBar = (
@@ -866,13 +909,23 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
                         {styleGroup}
                     </>,
                 );
+            case 'addons':
+                return scroll(
+                    <>
+                        {offGroup}
+                        {noticeText}
+                        {group(addonSubtitles.map(addonRow), 'Your addons have no subtitles for this video')}
+                        {syncGroup}
+                        {styleGroup}
+                    </>,
+                );
             case 'external':
                 return scroll(
                     <>
                         {offGroup}
                         {browseGroup}
                         {noticeText}
-                        {group(externalSubtitles.map(externalRow), 'No subtitle files loaded yet')}
+                        {group(externalSubtitles.filter(s => s.source !== 'addon').map(externalRow), 'No subtitle files loaded yet')}
                         {syncGroup}
                         {styleGroup}
                     </>,
