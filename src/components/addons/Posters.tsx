@@ -1,14 +1,17 @@
 // Posters of addon titles and the rows that hold them (docs/addons.md S4, S4b, S4c, S8, 7.5).
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Button, Touchable } from '@/components/ui';
 import { usePulseStyle } from '@/components/Skeleton';
 import { useTheme } from '@/hooks/useTheme';
 import { TILE_RATIO } from '@/services/addons/discover';
 import type { MetaPreview, PosterShape } from '@/services/addons/types';
 import { metrics, type } from '@/theme/theme';
+import type { RootStackParamList } from '@/types';
 import { IS_TV } from '@/utils/tv';
 
 /** 112 dp on phones, 136 on TV (S4); landscape tiles keep the poster's height band. */
@@ -19,11 +22,11 @@ const GAP = IS_TV ? metrics.space.xl : metrics.space.md;
 const FOCUS_ROOM = IS_TV ? metrics.space.md : 0;
 const TEXT_H = (type.caption.lineHeight ?? 16) * 2 + metrics.space.xs;
 
-/**
- * Opens a title. ponytail: does nothing until Session 6 builds the title page (S5); every poster
- * in Discover, See all and Search comes through here.
- */
-export function openTitle(_item: MetaPreview) {}
+/** Opens a poster's title page (S5); every poster in Discover, See all and Search comes through here. */
+export function useOpenTitle(): (item: MetaPreview) => void {
+    const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+    return useCallback((item: MetaPreview) => navigation.navigate('Title', { type: item.type, id: item.id, preview: item }), [navigation]);
+}
 
 interface PosterProps {
     item: MetaPreview;
@@ -68,13 +71,13 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
 });
 
 /** Title, addon name and an optional "See all" over a row. */
-export function RowHeader({ title, addon, onSeeAll }: { title: string; addon: string; onSeeAll?: () => void }) {
+export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: string; onSeeAll?: () => void }) {
     const { colors } = useTheme();
     return (
         <View style={styles.header}>
             <View style={styles.headerText}>
                 <Text style={[type.section, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
-                <Text style={[type.caption, { color: colors.textTertiary }]} numberOfLines={1}>{addon}</Text>
+                {!!addon && <Text style={[type.caption, { color: colors.textTertiary }]} numberOfLines={1}>{addon}</Text>}
             </View>
             {onSeeAll && <Button label="See all" variant="ghost" onPress={onSeeAll} accessibilityLabel={`See all of ${title}`} />}
         </View>

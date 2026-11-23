@@ -671,6 +671,11 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                     getComponent={() => require('@/screens/addons/DiscoverSearchScreen').default}
                                     options={{ freezeOnBlur: true }}
                                 />
+                                <Stack.Screen
+                                    name="Title"
+                                    getComponent={() => require('@/screens/addons/TitleScreen').default}
+                                    options={{ freezeOnBlur: true }}
+                                />
                             </>
                         )}
                         {/* Dev screen; release builds have no HapticsLab native module. */}

@@ -1,6 +1,9 @@
 import { ContentDetector } from './ContentDetector';
 import { CommonActions } from '@react-navigation/native';
 import { DeepLinkService } from './DeepLinkService';
+import { useVideoHistoryStore } from '@/store/videoHistoryStore';
+import { isAddonKey, titleRoute } from './addons/play';
+import { ADDONS_ENABLED } from '@/utils/constants';
 
 export class NavigationService {
     /**
@@ -11,7 +14,8 @@ export class NavigationService {
             videoPath.startsWith('https://') ||
             videoPath.startsWith('rtsp://') ||
             videoPath.startsWith('smb://') ||
-            videoPath.startsWith('tg://');
+            videoPath.startsWith('tg://') ||
+            isAddonKey(videoPath);
     }
 
     /**
@@ -28,6 +32,13 @@ export class NavigationService {
     ) {
         if (!videoPath) {
             console.warn('[NavigationService] No video path provided');
+            return;
+        }
+
+        // An addon title (docs/addons.md 8.4): its page fetches sources again and resumes.
+        if (isAddonKey(videoPath)) {
+            const entry = useVideoHistoryStore.getState().history.get(videoPath);
+            if (ADDONS_ENABLED && entry?.addon) { navigation.navigate('Title', titleRoute({ ...entry, addon: entry.addon })); }
             return;
         }
 

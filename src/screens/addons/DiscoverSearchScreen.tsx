@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
 import { IconButton } from '@/components/ui';
 import { EmptyState, SectionTitle, VideoRow, joinMeta } from '@/components/VideoRow';
-import { PosterRow, RowError, RowHeader, SkeletonRow, openTitle } from '@/components/addons/Posters';
+import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { useVideoSearch } from '@/hooks/useVideoSearch';
 import { AddonService } from '@/services/addons/AddonService';
@@ -32,6 +32,7 @@ const withAnswer = (term: string, row: Row, l: Loaded) => (f: Found): Found =>
 type Item = { kind: 'row'; row: Row } | { kind: 'local' } | { kind: 'video'; video: VideoFile };
 
 export default function DiscoverSearchScreen({ navigation }: NativeStackScreenProps<RootStackParamList, 'DiscoverSearch'>) {
+    const openTitle = useOpenTitle();
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
     const [text, setText] = useState('');

@@ -1,7 +1,7 @@
 // src/types/index.ts
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { PlayerResizeMode } from '../components/VideoPlayer/GlidePlayer';
-import type { AddonPlayContext, Row } from '../services/addons/types';
+import type { AddonPlayContext, MetaPreview, Row } from '../services/addons/types';
 
 
 /**
@@ -208,6 +208,17 @@ export type RootStackParamList = {
     Catalog: { row: Row };
     /** Search the addons' rows and the videos on the device (S4c). */
     DiscoverSearch: undefined;
+    /**
+     * An addon title (S5). `preview`: the row's item, shown until (or instead of) the details.
+     * `sheet`: the source sheet is open for that video (`at` makes each opening a new one); `auto`
+     * plays last time's source when found; `notice` says why it opened again.
+     */
+    Title: {
+        type: string;
+        id: string;
+        preview?: MetaPreview;
+        sheet?: { videoId: string; auto?: boolean; notice?: 'notReady'; at: number };
+    };
 };
 
 export interface AudioTrack {
@@ -306,6 +317,10 @@ export interface VideoHistoryEntry {
     headers?: Record<string, string>;
     /** secure_uri: never show the link. */
     secureUri?: boolean;
+    /** An addon play (`addon://` key): what to fetch sources for again; never the source's link (docs/addons.md 8.4). */
+    addon?: AddonPlayContext;
+    /** "Save for later" on an addon title page: kept in Discover's Continue watching. */
+    saved?: boolean;
 }
 
 export type MainTabParamList = {

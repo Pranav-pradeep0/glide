@@ -26,8 +26,8 @@ interface VideoHistoryState {
     /** videoName: a content:// URI's last segment is an id, not the name the entry was saved by. */
     getVideoHistory: (videoPath: string, videoName?: string) => VideoHistoryEntry | null;
     getAllHistory: () => VideoHistoryEntry[];
-    /** `link`: an app link's headers and secure flag, sent again when Recents reopens it. */
-    incrementViewCount: (videoPath: string, videoName: string, contentUri?: string, fileSize?: number, link?: Pick<VideoHistoryEntry, 'headers' | 'secureUri'>) => void;
+    /** `link`: an app link's headers and secure flag, sent again when Recents reopens it; an addon play's title and video. */
+    incrementViewCount: (videoPath: string, videoName: string, contentUri?: string, fileSize?: number, link?: Pick<VideoHistoryEntry, 'headers' | 'secureUri' | 'addon'>) => void;
     updatePlaybackPosition: (videoPath: string, videoName: string, position: number, duration: number, audioTrack?: { id: number; formatId?: string; language?: string }, subtitleTrackIndex?: number, audioDelay?: number, subtitleDelay?: number, subtitleRatio?: number, brightness?: number, fileSize?: number, volumeLeveler?: boolean, videoEnhancement?: number, view?: Pick<VideoHistoryEntry, 'resizeMode' | 'playbackRate'>) => void;
     /** Play from start / mark (un)watched: the position only, leaving when it was watched alone. */
     setWatchedPosition: (videoPath: string, videoName: string, position: number, duration: number) => void;
@@ -35,6 +35,8 @@ interface VideoHistoryState {
     addBookmark: (videoPath: string, videoName: string, timestamp: number, label?: string) => void;
     removeBookmark: (videoPath: string, bookmarkId: string, videoName?: string) => void;
     clearVideoHistory: (videoPath: string, videoName?: string) => void;
+    /** "Save for later" on an addon title: an entry at 0 with `saved`; unsaving one never played removes it. */
+    setSaved: (videoPath: string, videoName: string, addon: VideoHistoryEntry['addon'], saved: boolean) => void;
     clearAllHistory: () => void;
     /** Point entries at where their file moved; see findMovedVideo. */
     relinkMoved: (moves: [string, VideoFile][]) => void;
@@ -67,12 +69,12 @@ export function prune(history: Map<string, VideoHistoryEntry>): VideoHistoryEntr
 const isLocalPath = (p: string) => p.startsWith('/') || p.startsWith('file://');
 
 /**
- * What Recents can open again, keyed by its path: files, shares, Telegram, and app links (an addon's
- * link redirects to a fresh one each time). Not the sending app's own server on this device
+ * What Recents can open again, keyed by its path: files, shares, Telegram, addon titles (`addon://`,
+ * sources fetched again), and app links (an addon's link redirects to a fresh one each time). Not the sending app's own server on this device
  * (Stremio's 127.0.0.1, gone once it closes), and not content://, whose grant ends with the task.
  */
 export function isReplayable(path: string): boolean {
-    if (isLocalPath(path) || path.startsWith('smb://') || path.startsWith('tg://')) {return true;}
+    if (isLocalPath(path) || path.startsWith('smb://') || path.startsWith('tg://') || path.startsWith('addon://')) {return true;}
     const host = /^https?:\/\/([^/:?#]+)/i.exec(path)?.[1]?.toLowerCase();
     return !!host && host !== 'localhost' && !host.startsWith('127.');
 }
@@ -203,7 +205,8 @@ export const useVideoHistoryStore = create<VideoHistoryState>((set, get) => ({
     getAllHistory: () => {
         const historyMap = get().history;
         return Array.from(historyMap.values())
-            .filter(entry => !entry.hideFromRecents) // Hide content:// and http(s):// entries
+            // Hide content:// entries, and titles only saved for later (Discover lists those).
+            .filter(entry => !entry.hideFromRecents && !(entry.saved && entry.viewCount === 0))
             .sort((a, b) => b.lastWatchedTime - a.lastWatchedTime);
     },
 
@@ -443,6 +446,28 @@ export const useVideoHistoryStore = create<VideoHistoryState>((set, get) => ({
             return { history: newHistory };
         });
         debouncedPersist();
+    },
+
+    setSaved: (videoPath, videoName, addon, saved) => {
+        set((state) => {
+            const newHistory = new Map(state.history);
+            const existing = newHistory.get(videoPath);
+            if (existing) {
+                const unused = existing.viewCount === 0 && !existing.lastPausedPosition;
+                if (!saved && unused) {
+                    newHistory.delete(videoPath);
+                } else {
+                    newHistory.set(videoPath, { ...existing, saved });
+                }
+            } else if (saved) {
+                newHistory.set(videoPath, {
+                    videoPath, videoName, videoId: generateVideoId(videoName), addon, saved,
+                    lastWatchedTime: Date.now(), lastPausedPosition: 0, duration: 0, viewCount: 0, bookmarks: [],
+                });
+            }
+            return { history: newHistory };
+        });
+        get().persistNow();
     },
 
     clearAllHistory: () => {

@@ -5,6 +5,7 @@ import { MediaService } from './MediaService';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { hashPath } from '@/utils/hashPath';
 import { isTelegram, TelegramService } from './TelegramService';
+import { isAddonKey } from './addons/play';
 
 /** v2: v1 holds flat green frames cached before native rejected them. */
 const THUMBNAIL_DIR = `${RNFS.CachesDirectoryPath}/thumbnails2`;
@@ -99,6 +100,8 @@ class ThumbnailServiceClass {
     async getThumbnail(videoPath: string, timeMs: number = 0, token?: object): Promise<string | null> {
         // An app's link (Recents): without the sender's headers it fails, or costs a debrid fetch per frame.
         if (!videoPath || /^https?:/i.test(videoPath)) { return null; }
+        // An addon title: its poster, never a frame (the source's link has expired by now).
+        if (isAddonKey(videoPath)) { return useVideoHistoryStore.getState().history.get(videoPath)?.addon?.poster ?? null; }
 
         const memo = `${videoPath}::${timeMs}`;
         const known = this.resolved.get(memo);

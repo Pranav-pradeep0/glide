@@ -361,3 +361,54 @@ describe('Settings › Addons (Session 3)', () => {
         expect(opened).toEqual(['https://b.example/manifest.json', 'https://c.example/manifest.json']);
     });
 });
+
+describe('playing a title from the mock (Session 6)', () => {
+    const { nextVideo, playerParams, sheetView } = require('../../src/services/addons/play');
+
+    it('names who it asks first, then answers in their slots; Retry asks one addon', async () => {
+        await add('films');
+        await add('fail');
+        const started: string[][] = [];
+        const answered: string[] = [];
+        const meta = (await AddonService.meta('movie', 'gm:bbb')).meta;
+        await AddonService.streams('movie', 'gm:bbb', { meta, onStart: (a: { addonId: string }[]) => started.push(a.map(x => x.addonId)) },
+            (r: { addonId: string }) => answered.push(r.addonId));
+        expect(started).toEqual([['glide.mock.films', 'glide.mock.fail']]);
+        expect(answered.sort()).toEqual(['glide.mock.fail', 'glide.mock.films']);
+        requests.length = 0;
+        await AddonService.streams('movie', 'gm:bbb', { meta, only: 'glide.mock.fail', onStart: (a: { addonId: string }[]) => started.push(a.map(x => x.addonId)) }, () => {});
+        expect(started[1]).toEqual(['glide.mock.fail']);
+        // Only that addon (asked twice: a 500 is retried once, 5.6).
+        expect([...new Set(requests.map(r => r.path))]).toEqual(['/fail/stream/movie/gm:bbb.json']);
+    });
+
+    it('a film page acts like a film; its sources list sorts, drops torrents/YouTube, keeps the external one', async () => {
+        await add('films');
+        const { meta } = await AddonService.meta('movie', 'gm:bbb');
+        expect(meta.defaultVideoId).toBe('gm:bbb');
+        const results: any[] = [];
+        await AddonService.streams('movie', 'gm:bbb', { meta }, (r: any) => results.push(r));
+        const v = sheetView(results.map(r => ({ ...r, state: 'done' })), null, { addonId: 'glide.mock.films', bingeGroup: 'mock|720p' });
+        expect(v.groups[0].sources.map((s: any) => s.quality)).toEqual(['1080p', '720p', 'SD', '4K']);
+        expect(v.external.map((s: any) => s.stream.externalUrl)).toEqual(['https://studio.blender.org/films/']);
+        expect(v.lastUrl).toBe(`http://${HOST}/films/go/gm:bbb`);
+        // The headers source plays with its headers.
+        const guarded = v.groups[0].sources[2];
+        expect(playerParams(meta, undefined, guarded).external.headers).toEqual({ 'X-Glide-Mock': 'yes', Referer: `http://${HOST}/` });
+    });
+
+    it('next episode: the show\'s order skipping Specials, then last time\'s bingeGroup', async () => {
+        await add('films');
+        const { meta, addonId } = await AddonService.meta('series', 'gm:show');
+        expect(meta.videos.map((v: any) => v.id)).toContain('gm:show:0:1');
+        const next = nextVideo(meta, 'gm:show:1:2');
+        expect(next.id).toBe('gm:show:2:1');
+        expect(nextVideo(meta, 'gm:show:2:1')).toBeUndefined();
+        requests.length = 0;
+        const pick = await AddonService.pick(meta, next, { addonId: 'glide.mock.films', bingeGroup: 'mock|720p', quality: '1080p' }, addonId);
+        expect(requests.map(r => r.path)).toEqual(['/films/stream/series/gm:show:2:1.json']);
+        expect(pick.stream.bingeGroup).toBe('mock|720p');
+        // No source like last time's: let the user choose.
+        expect(await AddonService.pick(meta, next, { addonId: 'someone.else', bingeGroup: 'x' }, addonId)).toBeNull();
+    });
+});

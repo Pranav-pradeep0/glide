@@ -7,12 +7,15 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
 import { Chip, Touchable } from '@/components/ui';
-import { EmptyState, ListHeader } from '@/components/VideoRow';
-import { PosterRow, RowError, RowHeader, SkeletonRow, openTitle } from '@/components/addons/Posters';
+import { EmptyState, ListHeader, joinMeta, timeLabel } from '@/components/VideoRow';
+import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { rowId, tileShape, typeChips } from '@/services/addons/discover';
+import { continueWatching } from '@/services/addons/play';
 import { discoverRows } from '@/services/addons/route';
+import { NavigationService } from '@/services/NavigationService';
+import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import type { MetaPreview, Row } from '@/services/addons/types';
 import { useActiveAddons } from '@/store/addonStore';
 import { metrics, type } from '@/theme/theme';
@@ -27,11 +30,26 @@ export default function DiscoverScreen() {
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
     const navigation = useNavigation<Nav>();
+    const openTitle = useOpenTitle();
     const active = useActiveAddons();
     const rows = useMemo(() => active && discoverRows(active), [active]);
     const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
     const [kind, setKind] = useState<string | null>(null);
     const asked = useRef(new Set<string>());
+    const history = useVideoHistoryStore(s => s.history);
+    // Continue watching (8.4): addon titles from history, newest first, saved ones too.
+    const resume = useMemo(() => continueWatching([...history.values()]), [history]);
+    const resumeItems = useMemo(() => resume.map((e): MetaPreview => {
+        const a = e.addon!;
+        return {
+            id: a.metaId, type: a.type, name: a.title, poster: a.poster, posterShape: 'poster', genres: [],
+            releaseInfo: joinMeta(a.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, timeLabel(e.duration, e.lastPausedPosition)) || undefined,
+        };
+    }), [resume]);
+    const openResume = useCallback((item: MetaPreview) => {
+        const e = resume.find(x => x.addon!.metaId === item.id && x.addon!.type === item.type);
+        if (e) { NavigationService.handleVideoNavigation(navigation, e.videoPath); }
+    }, [resume, navigation]);
     const abort = useRef(new AbortController());
 
     // At most once a day per addon; a changed manifest updates the rows through the store.
@@ -95,7 +113,7 @@ export default function DiscoverScreen() {
                     : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} />}
             </View>
         );
-    }, [loaded, navigation, retry]);
+    }, [loaded, navigation, retry, openTitle]);
 
     const header = (
         <View style={styles.top}>
@@ -113,7 +131,12 @@ export default function DiscoverScreen() {
                     {chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} />)}
                 </ScrollView>
             )}
-            {/* Continue watching for addon titles goes here (Session 6, from history, 8.4). */}
+            {resumeItems.length > 0 && (
+                <View style={styles.row}>
+                    <RowHeader title="Continue watching" />
+                    <PosterRow items={resumeItems} shape="poster" onPress={openResume} />
+                </View>
+            )}
         </View>
     );
 

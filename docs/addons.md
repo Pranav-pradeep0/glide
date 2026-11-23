@@ -594,7 +594,7 @@ changed). Device checks are batched into the device sessions. Commit per session
   S7 group, local-film imdb route, charset, `stream.subtitles`.
 - [x] **Session 5 — Discover.** S4, S4b, S4c (+ local results), skeletons/errors, tab/rail
   appearance rule, paging, caching.
-- [ ] **Session 6 — Title page + sources + playback.** S5, S6/S6b, player `addon` context,
+- [x] **Session 6 — Title page + sources + playback.** S5, S6/S6b, player `addon` context,
   history `addon://`, Recents/Continue watching, Resume, Save for later, next episode +
   bingeGroup, external-app sources.
 - [ ] **Session 6b — Live TV.** `tv` rows (square tiles), S5b channel page, live player mode
@@ -662,7 +662,13 @@ Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
    page (`codePage()` in `services/addons/subtitles.ts`: cp1250 Central European, 1251 Cyrillic,
    1253 Greek, 1254 Turkish, 1255 Hebrew, 1256 Arabic/Persian/Urdu, 1257 Baltic, 1258
    Vietnamese, 874 Thai, GBK/Big5/Shift_JIS/EUC-KR); strict UTF-8 still comes first.
-5. Check in Session 6: how Up Next/auto-play is built today, to reuse it for addon episodes.
+5. ~~How Up Next/auto-play is built today~~ Answered in Session 6: no playlist object. The player
+   works out `hasNext`/`handleNext` from the folder's videos (`albumVideos`, or the opening app's
+   list); the Up Next card shows when the credits start (or at the end), counts down with
+   "Auto-play next" or "Play all", and calls `handleNext`. Addon shows plug into the same three
+   values: `useAddonNext` supplies the next episode, so `hasNext` is true, `handleNext` plays it,
+   and the card shows its name. The countdown, the credits trigger, the setting and the error
+   card's "Next video" all come along unchanged.
 
 ---
 
@@ -872,6 +878,69 @@ Choices made:
 Left: not run on a device with addons yet (Session 8). The mock has no `tv` row yet (Session 6b
 adds the HLS channel). Rows don't page sideways (See all does).
 Next: Session 6.
+
+**2026-11-23: Session 6 done (title page, sources, playback). No native change; API level stays 29.** Built:
+- S5 `screens/addons/TitleScreen.tsx` (route `Title { type, id, preview?, sheet? }`): details from
+  `AddonService.meta` (first answer wins, else the row's item), backdrop with a fade, title, info
+  line (year · type · N episodes · genres · ★ rating), description (3 lines, tap for more), main
+  button (Play / Resume / Resume S1 E2 / Play S1 E1 / Play the next one after a finished episode),
+  Save for later (bookmark toggle), season chips (Specials last), episode rows (thumbnail,
+  progress, "Watched" / "12:34 left" / year, overview). `defaultVideoId` or no episodes = a film.
+  A film no addon gives sources for: no Play, "No addon offers sources for this". Back arrow on
+  phones only (TV: Back).
+- Every poster (Discover, See all, Search) opens it through `useOpenTitle()` in `Posters.tsx`.
+- S6/S6b `components/addons/SourceSheet.tsx`: one row per addon still answering (spinner), sources
+  as they come in, grouped by addon in user order (`ListRow`: first text line, quality · size ·
+  tags, "Last used" badge, which is also where the TV focus starts), addon chips with counts when
+  two or more addons have sources, "<addon> didn't answer" + Retry (asks only that addon), "No
+  sources to play" + Manage addons / Try again, "Open in another app" (browser, or `androidTvUrl`
+  on TV; only http/https/intent links), "This source isn't ready yet" note, footnotes from the
+  design. The sheet's open state is the route's `sheet` param, so the player can reopen it.
+- `services/addons/play.ts` (pure): history keys, episode order, the main button's choice, Last
+  used from history, `playerParams`, `sheetView` (the sheet's states), `autoPick` (what plays
+  without asking), `continueWatching`, `titleRoute`, `externalLink`.
+- Engine: `streams()` gained `onStart` (who will be asked, for the spinners) and `only` (Retry);
+  `AddonService.pick()` waits for last time's source or the only one (next episode).
+- Playback: `VideoPlayer` with `playerParams` (8.1): headers from the source, `AddonPlayContext`
+  with the source's subtitles, file name, size and hash for Session 4's tab. Subtitle requests for
+  addon plays now pass the title's details, so `tmdb:`/`kitsu:` titles get IMDb-bridged subtitles.
+- `addon_not_ready` → back to the title page with the sheet open and the "isn't ready" note. The
+  error card has "Choose another source" for addon plays.
+- History (8.4): the player keeps addon plays under `addon://{type}/{videoId}` (`historyPath`),
+  with the title, episode, addon, `bingeGroup`, quality and poster, never the source link or its
+  headers. `isReplayable` and `isNetworkStream` know the scheme. `ThumbnailService` returns the
+  stored poster, and Recents labels the entry "Addon". Opening one (Recents, Continue watching) goes
+  to its title page; if it stopped part-way, the sheet opens and plays last time's source, and the
+  player's usual resume prompt takes over.
+- Save for later: `setSaved` in the history store makes an entry at 0 with `saved`. It stays out
+  of Recents until it is played. Unsaving a title that was never played deletes the entry.
+- Discover's Continue watching: one poster per title, newest first, with "S1 E2 · 12:34 left".
+  Finished films drop out; shows stay, and their title page offers the next episode.
+- Next episode (8.2): `hooks/video-player/useAddonNext.ts` takes the next video in the title's
+  order (by season, then episode; Specials skipped) and plugs it into Up Next (question 5). When
+  Up Next appears it looks for the source: same `bingeGroup`, else same addon and quality. If one
+  is found it plays; if not, the title page opens with the sheet for that episode.
+- Tests: `__tests__/addons/play.test.ts` (19: keys, stored context, replay route, saved entries,
+  seasons/order/next, names, main button, params, Last used, next-episode choice, one-source rule,
+  sheet states, Continue watching); engine.test.ts against the mock: who is asked and Retry asking
+  one addon, a film's list (order, torrents/YouTube dropped, external kept, Last used, headers),
+  next episode skipping Specials and picking the `bingeGroup`.
+Learned: React Navigation 7's `popTo(name, params, { merge: true })` goes back to the title page
+under the player and opens its sheet. When no title page is in the stack, it replaces the player
+with one, so "Choose another source" always lands somewhere sensible.
+Choices made:
+- The sheet opens on Play and shows each addon answering. With exactly one playable source and
+  nothing to open in another app, it plays as soon as every addon has answered. The plan said
+  "without the sheet", but the per-addon spinners are part of S6b and the wait was otherwise blank.
+- The next episode's source is looked for when Up Next appears (credits or end), not 30 s before
+  the end. The credits trigger already exists, and Play waits for that one search.
+- Seasons are chips, not a drop-down: no extra sheet, and they work with the D-pad.
+- Last used comes from history (the newest play of the title), so no new store was needed.
+- The sheet opens only once the title's details are in, so the addons are asked once, with the
+  episode's own ids.
+Left: not run on a device yet (Session 8). The TV layout of the title page (S9, side panel) is
+Session 7. Live channels (`tv`) open this title page for now; Session 6b gives them S5b.
+Next: Session 6b (live TV).
 
 ---
 

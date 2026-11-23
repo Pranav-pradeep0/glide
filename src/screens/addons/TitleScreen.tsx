@@ -1,0 +1,244 @@
+// A title from the user's addons (docs/addons.md S5): details, Play / Resume, Save for later,
+// seasons and episodes, and the source sheet (S6). The TV layout (S9) is Session 7.
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Feather from '@react-native-vector-icons/feather';
+import { Button, Chip, Gradient, IconButton, Touchable } from '@/components/ui';
+import { EmptyState, ProgressLine, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
+import { SourceSheet } from '@/components/addons/SourceSheet';
+import { useTheme } from '@/hooks/useTheme';
+import { AddonService } from '@/services/addons/AddonService';
+import { typeLabel } from '@/services/addons/parse';
+import {
+    filmVideoId, historyKey, isFilm, lastUsedFor, mainAction, playName, playerParams, savedKey,
+    seasonEpisodes, seasonLabel, seasonOf, seasons,
+} from '@/services/addons/play';
+import { targets } from '@/services/addons/route';
+import type { Source } from '@/services/addons/streams';
+import type { Meta, MetaPreview, Video } from '@/services/addons/types';
+import { useActiveAddons } from '@/store/addonStore';
+import { useVideoHistoryStore } from '@/store/videoHistoryStore';
+import { metrics, type } from '@/theme/theme';
+import type { RootStackParamList } from '@/types';
+import { isAbortError } from '@/utils/network';
+import { isFinished } from '@/utils/playbackResume';
+import { IS_TV } from '@/utils/tv';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'Title'>;
+/** The details: the first addon's answer, else the row's item; `loading` until the addons answered. */
+type Details = { meta: Meta | MetaPreview; addonId?: string; loading: boolean };
+
+const BACKDROP = 260;
+const THUMB_W = 136;
+
+export default function TitleScreen({ navigation, route }: Props) {
+    const { type: kind, id, preview, sheet } = route.params;
+    const { colors } = useTheme();
+    const insets = useSafeAreaInsets();
+    const [details, setDetails] = useState<Details | null>(preview ? { meta: preview, loading: true } : null);
+    const [failed, setFailed] = useState(false);
+    const [more, setMore] = useState(false);
+    const [picked, setPicked] = useState<number | null>(null);
+    const active = useActiveAddons();
+    const history = useVideoHistoryStore(s => s.history);
+    const setSaved = useVideoHistoryStore(s => s.setSaved);
+
+    // First addon (user order) with an answer wins; none: the row's item stays (5.3).
+    useEffect(() => {
+        const abort = new AbortController();
+        const none = () => {
+            setDetails(d => d && { ...d, loading: false });
+            setFailed(true);
+        };
+        AddonService.meta(kind, id, abort.signal).then(
+            r => (r ? setDetails({ meta: r.meta, addonId: r.addonId, loading: false }) : none()),
+            e => { if (!isAbortError(e)) { none(); } },
+        );
+        return () => abort.abort();
+    }, [kind, id]);
+
+    const entries = useMemo(() => [...history.values()], [history]);
+    const meta = details?.meta;
+    const main = meta && mainAction(meta, entries);
+    const last = meta && lastUsedFor(entries, meta);
+    const film = !meta || isFilm(meta);
+    const seasonList = meta ? seasons(meta) : [];
+    const mainVideo = meta && 'videos' in meta ? meta.videos.find(v => v.id === main?.videoId) : undefined;
+    const season = picked ?? (mainVideo ? seasonOf(mainVideo) : seasonList[0]);
+    const episodes = meta && !film ? seasonEpisodes(meta, season) : [];
+    const saved = !!(meta && history.get(savedKey(meta))?.saved);
+    // A film no switched-on addon gives sources for, and that carries none itself: no Play (S5's edge state).
+    const noSources = !!meta && film && !details.loading && active !== null
+        && !targets(active, 'stream', meta.type, filmVideoId(meta), meta).length
+        && !('videos' in meta && meta.videos.find(v => v.id === filmVideoId(meta))?.streams?.length);
+
+    const openSheet = useCallback((videoId: string) => navigation.setParams({ sheet: { videoId, at: Date.now() } }), [navigation]);
+    const closeSheet = useCallback(() => navigation.setParams({ sheet: undefined }), [navigation]);
+    const play = useCallback((source: Source, video?: Video) => {
+        if (!meta) { return; }
+        navigation.setParams({ sheet: undefined });
+        navigation.navigate('VideoPlayer', playerParams(meta, video, source));
+    }, [navigation, meta]);
+    const manage = useCallback(() => {
+        navigation.setParams({ sheet: undefined });
+        navigation.navigate('Addons');
+    }, [navigation]);
+    const toggleSaved = () => {
+        if (!meta) { return; }
+        const videoId = film ? filmVideoId(meta) : meta.id;
+        setSaved(savedKey(meta), playName(meta), {
+            addonId: '', type: meta.type, metaId: meta.id, videoId, title: meta.name, poster: meta.poster ?? meta.background,
+        }, !saved);
+    };
+
+    if (!meta) {
+        return (
+            <View style={[styles.flex, styles.center, { backgroundColor: colors.background }]}>
+                {failed ? <EmptyState icon="alert-circle" text="Couldn't load this title" action="Back" onAction={navigation.goBack} />
+                    : <ActivityIndicator color={colors.primary} />}
+            </View>
+        );
+    }
+
+    const picture = meta.background ?? meta.poster;
+    const count = 'videos' in meta ? meta.videos.length : 0;
+    const info = joinMeta(
+        meta.releaseInfo,
+        typeLabel(meta.type),
+        !film && `${count} episode${count === 1 ? '' : 's'}`,
+        meta.genres.slice(0, 3).join(', '),
+        meta.imdbRating && `★ ${meta.imdbRating}`,
+    );
+
+    const header = (
+        <View>
+            <View style={{ height: BACKDROP + insets.top, backgroundColor: colors.surfaceVariant }}>
+                {picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                <Gradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0)', colors.background]} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+            </View>
+            <View style={styles.top}>
+                <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">{meta.name}</Text>
+                {!!info && <Text style={[type.caption, { color: colors.textSecondary }]}>{info}</Text>}
+                {!!meta.description && (
+                    <Touchable onPress={() => setMore(m => !m)} scaleTo={1} accessibilityLabel={more ? 'Show less' : 'Show more'} accessibilityHint={meta.description}>
+                        <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={more ? undefined : 3}>{meta.description}</Text>
+                    </Touchable>
+                )}
+                <View style={styles.actions}>
+                    {noSources ? (
+                        <Text style={[type.body, styles.flex, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
+                    ) : main ? (
+                        <Button
+                            label={main.label}
+                            icon="play"
+                            variant="primary"
+                            size="lg"
+                            block
+                            loading={details.loading}
+                            preferFocus
+                            onPress={() => openSheet(main.videoId)}
+                            style={styles.flex}
+                        />
+                    ) : <View style={styles.flex} />}
+                    <IconButton
+                        icon="bookmark"
+                        variant="filled"
+                        active={saved}
+                        onPress={toggleSaved}
+                        accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
+                    />
+                </View>
+                {!film && (
+                    <View style={styles.episodesHead}>
+                        <Text style={[type.section, { color: colors.text }]} accessibilityRole="header">Episodes</Text>
+                        {seasonList.length > 1 && (
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+                                {seasonList.map(s => <Chip key={s} label={seasonLabel(s)} selected={s === season} onPress={() => setPicked(s)} />)}
+                            </ScrollView>
+                        )}
+                    </View>
+                )}
+            </View>
+        </View>
+    );
+
+    const renderEpisode = ({ item: v }: { item: Video }) => {
+        const e = history.get(historyKey(meta.type, v.id));
+        const watched = !!e && isFinished(e.lastPausedPosition, e.duration);
+        const progress = watched ? 1 : progressOf(e?.duration, e?.lastPausedPosition);
+        const when = v.released && /^\d{4}/.exec(v.released)?.[0];
+        const sub = watched ? joinMeta(when, 'Watched') : joinMeta(when, e && timeLabel(e.duration, e.lastPausedPosition));
+        const name = v.episode !== undefined ? `${v.episode}. ${v.title}` : v.title;
+        return (
+            <Touchable onPress={() => openSheet(v.id)} scaleTo={1} stateLayer accessibilityLabel={name} accessibilityHint={sub} style={styles.episode}>
+                <View style={[styles.thumb, { backgroundColor: colors.surfaceVariant }]}>
+                    {v.thumbnail
+                        ? <Image source={{ uri: v.thumbnail }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
+                        : <Feather name="film" size={20} color={colors.textTertiary} />}
+                    {progress > 0 && <ProgressLine progress={progress} style={styles.progress} />}
+                </View>
+                <View style={styles.flex}>
+                    <Text style={[type.row, { color: colors.text }]} numberOfLines={2}>{name}</Text>
+                    {!!sub && <Text style={[type.caption, { color: colors.textSecondary }]}>{sub}</Text>}
+                    {!!v.overview && <Text style={[type.caption, { color: colors.textTertiary }]} numberOfLines={2}>{v.overview}</Text>}
+                </View>
+            </Touchable>
+        );
+    };
+
+    return (
+        <View style={[styles.flex, { backgroundColor: colors.background }]}>
+            <FlashList
+                data={episodes}
+                keyExtractor={v => v.id}
+                renderItem={renderEpisode}
+                extraData={history}
+                ListHeaderComponent={header}
+                contentContainerStyle={{ paddingBottom: metrics.space.xxl + insets.bottom + metrics.overscanY }}
+                showsVerticalScrollIndicator={false}
+            />
+            {!IS_TV && (
+                <IconButton
+                    icon="arrow-left"
+                    onPress={navigation.goBack}
+                    accessibilityLabel="Back"
+                    color="#fff"
+                    fill="rgba(0,0,0,0.6)"
+                    style={[styles.back, { top: insets.top + metrics.space.sm }]}
+                />
+            )}
+            {/* Once the details are in, so the addons are asked once, with the episode's own ids. */}
+            <SourceSheet
+                request={details.loading ? undefined : sheet}
+                meta={meta}
+                metaAddonId={details.addonId}
+                last={last}
+                onClose={closeSheet}
+                onPlay={play}
+                onManage={manage}
+            />
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    flex: { flex: 1 },
+    center: { alignItems: 'center', justifyContent: 'center' },
+    top: { marginTop: -64, gap: metrics.space.md, paddingHorizontal: metrics.gutter, paddingBottom: metrics.space.md },
+    actions: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm },
+    episodesHead: { gap: metrics.space.sm, marginTop: metrics.space.sm },
+    chips: { gap: metrics.space.sm },
+    episode: {
+        flexDirection: 'row', alignItems: 'center', gap: metrics.space.md,
+        marginHorizontal: metrics.gutter - metrics.space.sm, padding: metrics.space.sm, borderRadius: metrics.radius.md,
+    },
+    thumb: {
+        width: THUMB_W, aspectRatio: 16 / 9, borderRadius: metrics.radius.sm, overflow: 'hidden',
+        alignItems: 'center', justifyContent: 'center',
+    },
+    progress: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+    back: { position: 'absolute', left: metrics.space.sm },
+});

@@ -6,7 +6,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chip } from '@/components/ui';
 import { EmptyState, ListHeader } from '@/components/VideoRow';
-import { PosterCard, RowError, SkeletonRow, openTitle } from '@/components/addons/Posters';
+import { PosterCard, RowError, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService, type Pager } from '@/services/addons/AddonService';
 import { tileShape } from '@/services/addons/discover';
@@ -28,6 +28,7 @@ interface Paged {
 
 export default function CatalogScreen({ navigation, route }: NativeStackScreenProps<RootStackParamList, 'Catalog'>) {
     const { row } = route.params;
+    const openTitle = useOpenTitle();
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
     const genres = row.catalog.extra.find(e => e.name === 'genre')?.options ?? [];

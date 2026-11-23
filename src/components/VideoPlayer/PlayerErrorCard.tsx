@@ -15,11 +15,13 @@ interface Props {
     server?: string;
     onRetry: () => void;
     onNext?: () => void;
+    /** An addon play: back to its source list. */
+    onChooseSource?: () => void;
     onClose: () => void;
 }
 
 /** Sits over the video, outside the auto-hiding controls, so it stays until acted on. */
-export function PlayerErrorCard({ code, server, onRetry, onNext, onClose }: Props) {
+export function PlayerErrorCard({ code, server, onRetry, onNext, onChooseSource, onClose }: Props) {
     const { title, body } = describePlayerError(code, server);
     // TV: the remote stays on the card's buttons until it goes.
     const cardRef = useRef<HostInstance>(null);
@@ -34,6 +36,7 @@ export function PlayerErrorCard({ code, server, onRetry, onNext, onClose }: Prop
                 <View style={styles.actions}>
                     <Button label="Close" onPress={onClose} onPlayer />
                     {onNext && <Button label="Next video" onPress={onNext} onPlayer />}
+                    {onChooseSource && <Button label="Choose another source" onPress={onChooseSource} onPlayer />}
                     {/LOCAL_NETWORK_DENIED/.test(code) && <Button label="Open settings" onPress={() => Linking.openSettings()} onPlayer />}
                     <Button label="Retry" variant="primary" icon="rotate-cw" onPress={onRetry} onPlayer />
                 </View>

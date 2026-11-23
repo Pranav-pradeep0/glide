@@ -3,6 +3,8 @@ import { activeAddons, useAddonStore } from '@/store/addonStore';
 import { AddonError, getJson, TIMEOUTS } from './http';
 import { cacheMs, parseManifest, parseMeta, parseMetas, parseStreams, parseSubtitles } from './parse';
 import { discoverRows, handles, needsSetup, nextSkip, searchRows, takePage, targets } from './route';
+import { autoPick, type Answer } from './play';
+import type { LastUsed, Source } from './streams';
 import type { ActiveAddon, Manifest, Meta, MetaPreview, Row, Stream, Subtitle, Video } from './types';
 import { baseOf, hostOf, normalizeLink, resourceUrl } from './url';
 
@@ -157,28 +159,57 @@ export const AddonService = {
 
     /**
      * Sources from every addon at once; `onAddon` per addon as it answers (S6). A video that
-     * carries its own sources asks no addon.
+     * carries its own sources asks no addon. `onStart` first names who will be asked, in user
+     * order (S6b's spinners); `only` asks just that addon (Retry).
      */
     async streams(
         type: string,
         videoId: string,
-        o: { meta?: Meta | MetaPreview; video?: Video; metaAddonId?: string },
+        o: {
+            meta?: Meta | MetaPreview;
+            video?: Video;
+            metaAddonId?: string;
+            only?: string;
+            onStart?: (addons: { addonId: string; addonName: string }[]) => void;
+        },
         onAddon: (r: { addonId: string; addonName: string; streams: Stream[] } | { addonId: string; addonName: string; error: true }) => void,
         signal?: AbortSignal,
     ): Promise<void> {
         const addons = await active();
         if (o.video?.streams?.length) {
-            const owner = addons.find(a => a.id === o.metaAddonId);
-            onAddon({ addonId: owner?.id ?? '', addonName: owner?.manifest.name ?? '', streams: o.video.streams });
+            const owner = { addonId: o.metaAddonId ?? '', addonName: addons.find(a => a.id === o.metaAddonId)?.manifest.name ?? '' };
+            o.onStart?.([owner]);
+            onAddon({ ...owner, streams: o.video.streams });
             return;
         }
-        await Promise.all(targets(addons, 'stream', type, videoId, o.meta, o.video).map(({ addon, id }) =>
+        const asked = targets(addons, 'stream', type, videoId, o.meta, o.video).filter(t => !o.only || t.addon.id === o.only);
+        o.onStart?.(asked.map(({ addon }) => ({ addonId: addon.id, addonName: addon.manifest.name })));
+        await Promise.all(asked.map(({ addon, id }) =>
             getJson(resourceUrl(addon.base, 'stream', type, id), { timeoutMs: TIMEOUTS.stream, signal, base: addon.base }).then(
                 json => onAddon({ addonId: addon.id, addonName: addon.manifest.name, streams: parseStreams(json) }),
                 e => {
                     if (signal?.aborted) { throw e; }
                     onAddon({ addonId: addon.id, addonName: addon.manifest.name, error: true });
                 })));
+    },
+
+    /**
+     * The source to play without showing the list (next episode, 8.2): last time's (same
+     * `bingeGroup`, else same addon and quality) as soon as its addon answers, else the only one.
+     * Null: let the user choose.
+     */
+    pick(meta: Meta | MetaPreview, video: Video | undefined, last: LastUsed | undefined, metaAddonId?: string, signal?: AbortSignal): Promise<Source | null> {
+        let answers: Answer[] = [];
+        return new Promise(resolve => {
+            AddonService.streams(meta.type, video?.id ?? meta.id, {
+                meta, video, metaAddonId,
+                onStart: asked => { answers = asked.map(a => ({ ...a, state: 'loading' })); },
+            }, r => {
+                answers = answers.map(a => (a.addonId !== r.addonId ? a : 'error' in r ? { ...r, state: 'error' } : { ...r, state: 'done' }));
+                const p = autoPick(answers, last, true);
+                if (p) { resolve(p); }
+            }, signal).then(() => resolve(autoPick(answers, last, true)), () => resolve(null));
+        });
     },
 
     /** Subtitles from every subtitles addon, merged; addons that fail are left out (8.3). */

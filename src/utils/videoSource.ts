@@ -6,7 +6,7 @@ import type { VideoHistoryEntry } from '@/types';
 
 export type SourceKind = 'device' | 'network' | 'telegram' | 'link';
 
-/** Where a video plays from, from its path alone: a share (named by its share), Telegram, a link, or local. */
+/** Where a video plays from, from its path alone: a share (named by its share), Telegram, a link, an addon, or local. */
 export function sourceOf(path: string): { kind: SourceKind; label: string; icon: IconName } {
     if (path.startsWith('tg://')) {return { kind: 'telegram', label: 'Telegram', icon: 'send' };}
     if (path.startsWith('smb://')) {
@@ -16,6 +16,7 @@ export function sourceOf(path: string): { kind: SourceKind; label: string; icon:
         return { kind: 'network', label, icon: 'server' };
     }
     if (/^https?:/i.test(path)) {return { kind: 'link', label: 'Link', icon: 'link' };}
+    if (path.startsWith('addon://')) {return { kind: 'link', label: 'Addon', icon: 'compass' };}
     return { kind: 'device', label: 'Local', icon: 'hard-drive' };
 }
 

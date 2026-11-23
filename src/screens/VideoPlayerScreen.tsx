@@ -92,6 +92,9 @@ import { ExternalOpen, VideoFile, VideoSort } from '@/types';
 import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
+import { useAddonNext } from '@/hooks/video-player/useAddonNext';
+import { historyKey, playerParams, storedContext } from '@/services/addons/play';
+import type { RootStackParamList as AppStackParamList } from '@/types';
 import { carriedAudio, carriedSubtitle } from '@/hooks/video-player/types';
 import { type HapticMark } from '@/native/HapticModule';
 
@@ -269,13 +272,16 @@ export default function VideoPlayerScreen({ route }: Props) {
 
     const isLandscape = useMemo(() => width > height, [width, height]);
     const isNetworkStream = useMemo(() => NavigationService.isNetworkStream(videoPath), [videoPath]);
+    // Where history keeps this video: an addon play by its title and episode, never by the
+    // source's link, which expires (docs/addons.md 8.4).
+    const historyPath = useMemo(() => (addon ? historyKey(addon.type, addon.videoId) : videoPath), [addon, videoPath]);
     // Telegram: Download in the top bar, with its progress.
     const telegramSaves = useTelegramSaves();
     const tgSave = isTelegram(videoPath) ? telegramSaves.find(s => s.uri === videoPath) : undefined;
     const download = !isTelegram(videoPath) ? undefined : !tgSave ? null
         : tgSave.state === 'saved' ? 'saved' as const : tgSave.total ? Math.floor((tgSave.done * 100) / tgSave.total) : 0;
     // Shares and app links have history too; rtsp and the sending app's own local server don't.
-    const keepsHistory = !isNetworkStream || isReplayable(videoPath);
+    const keepsHistory = !isNetworkStream || isReplayable(historyPath);
     // No resume prompt: nothing saved, or another app's stream, which sends its own start.
     const noResume = !keepsHistory || (inExternalPlayer && isNetworkStream);
 
@@ -303,7 +309,7 @@ export default function VideoPlayerScreen({ route }: Props) {
 
     const getResumeState = useCallback(() => {
         // Another app's stream: that app keeps the resume point and sends it as startPosition.
-        const history = inExternalPlayer && NavigationService.isNetworkStream(videoPath) ? null : getVideoHistory(videoPath, videoName);
+        const history = inExternalPlayer && NavigationService.isNetworkStream(videoPath) ? null : getVideoHistory(historyPath, videoName);
         if (history) {
             return {
                 resumePosition: getResumablePosition(
@@ -326,7 +332,7 @@ export default function VideoPlayerScreen({ route }: Props) {
             };
         }
         return { resumePosition: null };
-    }, [videoPath, videoName, getVideoHistory, inExternalPlayer]);
+    }, [videoPath, historyPath, videoName, getVideoHistory, inExternalPlayer]);
 
     // Get initial state once
     const {
@@ -609,7 +615,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                         ? player.state.duration
                         : (savedDuration ?? 0);
                 updatePlaybackPosition(
-                    videoPath,
+                    historyPath,
                     videoName,
                     0,
                     effectiveDuration,
@@ -703,7 +709,7 @@ export default function VideoPlayerScreen({ route }: Props) {
             }
 
             updatePlaybackPosition(
-                videoPath,
+                historyPath,
                 videoName,
                 currentTime,
                 player.state.duration,
@@ -724,11 +730,12 @@ export default function VideoPlayerScreen({ route }: Props) {
             // usual one rather than the end credits.
             if (atExit) {
                 const stopped = currentTime > 0 && currentTime < player.state.duration;
-                setStopFrame(videoPath, videoName, stopped ? Math.round(currentTime * 1000) : undefined);
+                setStopFrame(historyPath, videoName, stopped ? Math.round(currentTime * 1000) : undefined);
             }
         }
     }, [
         videoPath,
+        historyPath,
         videoName,
         updatePlaybackPosition,
         setStopFrame,
@@ -1123,7 +1130,43 @@ export default function VideoPlayerScreen({ route }: Props) {
     // the list an opening app sent with it.
     const canStep = !isNetworkStream || !!externalVideos;
     const hasPrevious = canStep && currentVideoIndex > 0;
-    const hasNext = canStep && currentVideoIndex >= 0 && currentVideoIndex < albumVideos.length - 1;
+    // An addon show's next episode (docs/addons.md 8.2) takes the folder's place.
+    const addonNext = useAddonNext(addon);
+    const hasNext = !!addonNext || (canStep && currentVideoIndex >= 0 && currentVideoIndex < albumVideos.length - 1);
+    const nextItem = addonNext ? { name: addonNext.name, path: addonNext.path } : albumVideos[currentVideoIndex + 1];
+
+    // Back to the title page with its source sheet open: Choose another source, a source that
+    // isn't ready, or a next episode without last time's source. Replaces the player when the
+    // title page isn't under it.
+    const appNavigation = navigation as unknown as NativeStackNavigationProp<AppStackParamList>;
+    const chooseSource = useCallback((videoId: string, notice?: 'notReady') => {
+        if (!addon) { return; }
+        appNavigation.popTo('Title', { type: addon.type, id: addon.metaId, sheet: { videoId, notice, at: Date.now() } }, { merge: true });
+    }, [addon, appNavigation]);
+    useEffect(() => {
+        if (addon && player.state.errorText === 'addon_not_ready') { chooseSource(addon.videoId, 'notReady'); }
+    }, [addon, player.state.errorText, chooseSource]);
+
+    // Up next starts looking for the next episode's source, so Play rarely waits.
+    const advancing = useRef(false);
+    const handleAddonNext = useCallback(() => {
+        if (!addonNext || advancing.current) { return; }
+        advancing.current = true;
+        closeAllPanels();
+        showToastRef.current('Finding a source for the next episode');
+        addonNext.find().then(found => {
+            if (!isMounted.current) { return; }
+            if (found) {
+                appNavigation.replace('VideoPlayer', {
+                    ...playerParams(addonNext.meta, addonNext.video, found),
+                    carry: carryRef.current,
+                    fromPip: isInPipMode,
+                } as AppStackParamList['VideoPlayer']);
+            } else {
+                chooseSource(addonNext.video.id);
+            }
+        });
+    }, [addonNext, appNavigation, chooseSource, closeAllPanels, isInPipMode]);
 
     const handlePrevious = useCallback(() => {
         if (!hasPrevious) {return;}
@@ -1147,6 +1190,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     }, [hasPrevious, albumVideos, currentVideoIndex, navigation, albumName, routeBucketId, playMode, playAll, videoSort, isInPipMode, closeAllPanels, externalListParams]);
 
     const handleNext = useCallback(() => {
+        if (addonNext) { handleAddonNext(); return; }
         if (!hasNext) {return;}
         const nextVideo = albumVideos[currentVideoIndex + 1];
         if (nextVideo) {
@@ -1164,7 +1208,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                 ...externalListParams,
             });
         }
-    }, [hasNext, albumVideos, currentVideoIndex, navigation, albumName, routeBucketId, playMode, playAll, videoSort, isInPipMode, closeAllPanels, externalListParams]);
+    }, [hasNext, albumVideos, currentVideoIndex, navigation, albumName, routeBucketId, playMode, playAll, videoSort, isInPipMode, closeAllPanels, externalListParams, addonNext, handleAddonNext]);
 
     const handleShakeAction = useCallback(() => {
         if (shakeAction === 'play_pause') {
@@ -1213,6 +1257,9 @@ export default function VideoPlayerScreen({ route }: Props) {
     useEffect(() => {
         if (!atEnd) { setUpNext(null); }
     }, [atEnd]);
+    useEffect(() => {
+        if (upNextShown) { addonNext?.find(); }
+    }, [upNextShown, addonNext]);
     useEffect(() => {
         if (inCredits && offerUpNext) { setUpNext({ autoplay: upNextAutoplay }); }
         // Only on reaching the credits, not when a setting changes in them.
@@ -1299,13 +1346,15 @@ export default function VideoPlayerScreen({ route }: Props) {
 
     // Increment view count on first play
     useEffect(() => {
-        if (keepsHistory && player.state.isPlaying && !hasIncrementedView.current && videoPath && videoName) {
-            // An app link's headers and secure flag go with it, for Recents to open it again.
-            const link = external?.headers || external?.secureUri ? { headers: external.headers, secureUri: external.secureUri } : undefined;
-            incrementViewCount(videoPath, videoName, contentUri, undefined, link);
+        if (keepsHistory && player.state.isPlaying && !hasIncrementedView.current && historyPath && videoName) {
+            // An app link's headers and secure flag go with it, for Recents to open it again. An
+            // addon play keeps its title and episode instead: the headers belong to the source.
+            const link = addon ? { addon: storedContext(addon) }
+                : external?.headers || external?.secureUri ? { headers: external.headers, secureUri: external.secureUri } : undefined;
+            incrementViewCount(historyPath, videoName, contentUri, undefined, link);
             hasIncrementedView.current = true;
         }
-    }, [keepsHistory, player.state.isPlaying, videoPath, videoName, contentUri, incrementViewCount, external]);
+    }, [keepsHistory, player.state.isPlaying, historyPath, videoName, contentUri, incrementViewCount, external, addon]);
 
     // Periodic progress save, plus one on pause -- which is where the interval's cleanup
     // runs, and the moment the position is worth keeping. The interval itself only has to
@@ -1706,8 +1755,8 @@ export default function VideoPlayerScreen({ route }: Props) {
             {/* Under the panels, which close themselves when the next video opens */}
             {!pipPresentationActive && upNextShown && (
                 <UpNextCard
-                    name={albumVideos[currentVideoIndex + 1].name}
-                    path={albumVideos[currentVideoIndex + 1].path}
+                    name={nextItem.name}
+                    path={nextItem.path}
                     endsAt={upNextEndsAt}
                     inCredits={!player.state.playerStopped}
                     onPlay={ui.state.locked ? undefined : handleNext}
@@ -1892,6 +1941,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     server={/^smb:\/\/([^/]+)/.exec(videoPath)?.[1]}
                     onRetry={handleRetry}
                     onNext={hasNext ? handleNext : undefined}
+                    onChooseSource={addon ? () => chooseSource(addon.videoId) : undefined}
                     onClose={handleGoBack}
                 />
             )}

@@ -35,7 +35,7 @@ async function fileSize(path: string): Promise<number | undefined> {
 
 /**
  * The player's "Addons" subtitle choices (docs/addons.md 8.3, S7), asked once per video:
- * - addon plays: the source's own subtitles, then subtitle addons for its video id;
+ * - addon plays: the source's own subtitles, then subtitle addons for its video id (or its IMDb form);
  * - films from the phone, a share or Telegram: subtitle addons for the IMDb id (the route's, else
  *   looked up from the file name the way the details screen does) as `tt…` or `tt…:{s}:{e}`.
  * Empty, and nothing is looked up, without a switched-on subtitles addon.
@@ -56,8 +56,11 @@ export function useAddonSubtitles(videoPath: string, videoName: string, imdbId: 
                     ? { type: addon.type, id: addon.videoId }
                     : localVideoId(imdbId ?? (await ContentDetector.classify(videoName, true)).imdbId, videoName);
                 if (target && !abort.signal.aborted) {
+                    // An addon play: the title's details (cached since its page), so addons that
+                    // only know IMDb ids still answer for a tmdb:/kitsu: title (5.3).
+                    const meta = addon && (await AddonService.meta(addon.type, addon.metaId, abort.signal).catch(() => null))?.meta;
                     const file = addon
-                        ? { filename: addon.filename, videoSize: addon.videoSize, videoHash: addon.videoHash }
+                        ? { filename: addon.filename, videoSize: addon.videoSize, videoHash: addon.videoHash, meta: meta ?? undefined, video: meta?.videos.find(v => v.id === addon.videoId) }
                         : { filename: videoName, videoSize: await fileSize(videoPath) };
                     asked = await AddonService.subtitles(target.type, target.id, file, abort.signal);
                 }

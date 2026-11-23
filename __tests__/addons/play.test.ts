@@ -1,0 +1,243 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+
+jest.mock('react-native-mmkv', () => ({
+    createMMKV: () => ({ set: () => {}, getString: () => undefined, remove: () => {} }),
+}));
+
+import {
+    autoPick, continueWatching, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction,
+    nextVideo, parseHistoryKey, playName, playerParams, savedKey, seasonEpisodes, seasons, sheetView, storedContext,
+    titleRoute, type Answer,
+} from '../../src/services/addons/play';
+import { describe as describeSource } from '../../src/services/addons/streams';
+import type { AddonPlayContext, Meta, Stream, Video } from '../../src/services/addons/types';
+import { isReplayable, useVideoHistoryStore } from '../../src/store/videoHistoryStore';
+import type { VideoHistoryEntry } from '../../src/types';
+
+// Playing addon titles (docs/addons.md 8.1, 8.2, 8.4, S5, S6, S6b).
+
+const ep = (season: number, episode: number, extra: Partial<Video> = {}): Video =>
+    ({ id: `tt1:${season}:${episode}`, title: `E${episode}`, season, episode, ...extra });
+
+const show: Meta = {
+    id: 'tt1', type: 'series', name: 'The Show', posterShape: 'poster', genres: [], links: [], poster: 'https://p/show.jpg',
+    // Out of order on purpose, with a special between seasons.
+    videos: [ep(2, 1), ep(1, 2), ep(0, 1), ep(1, 1), ep(2, 2)],
+};
+const film: Meta = { id: 'tt9', type: 'movie', name: 'A Film', posterShape: 'poster', genres: [], links: [], videos: [] };
+
+const stream = (url: string, s: Partial<Stream> = {}): Stream => ({ kind: 'url', url, subtitles: [], ...s });
+const done = (addonId: string, streams: Stream[]): Answer => ({ addonId, addonName: addonId.toUpperCase(), state: 'done', streams });
+const loading = (addonId: string): Answer => ({ addonId, addonName: addonId.toUpperCase(), state: 'loading' });
+const failed = (addonId: string): Answer => ({ addonId, addonName: addonId.toUpperCase(), state: 'error' });
+
+const ctx = (videoId: string, extra: Partial<AddonPlayContext> = {}): AddonPlayContext =>
+    ({ addonId: 'a', type: 'series', metaId: 'tt1', videoId, title: 'The Show', ...extra });
+const entry = (videoId: string, position: number, duration: number, at: number, extra: Partial<VideoHistoryEntry> = {}): VideoHistoryEntry => ({
+    videoPath: historyKey(extra.addon?.type ?? 'series', videoId), videoName: 'x', videoId: 'x', lastWatchedTime: at,
+    lastPausedPosition: position, duration, viewCount: 1, bookmarks: [], addon: ctx(videoId), ...extra,
+});
+
+describe('history keys (8.4)', () => {
+    it('keys by type and video id, never by the source link, and reads the key back', () => {
+        const key = historyKey('series', 'tt0108778:1:1');
+        expect(key).toBe('addon://series/tt0108778%3A1%3A1');
+        expect(parseHistoryKey(key)).toEqual({ type: 'series', videoId: 'tt0108778:1:1' });
+        expect(parseHistoryKey('addon://movie/kitsu%3A1')).toEqual({ type: 'movie', videoId: 'kitsu:1' });
+        expect(parseHistoryKey('https://x/y')).toBeNull();
+        expect(isReplayable(key)).toBe(true);
+    });
+
+    it('stores no source details', () => {
+        const kept = storedContext(ctx('tt1:1:1', { subtitles: [{ id: 's', url: 'u', lang: 'eng' }], filename: 'f.mkv', videoSize: 9, videoHash: 'h', bingeGroup: 'g' }));
+        expect(kept).toEqual(ctx('tt1:1:1', { bingeGroup: 'g' }));
+    });
+
+    it('replays a part-watched entry through its title page with the sheet picking last time\'s source', () => {
+        const route = titleRoute({ ...entry('tt1:1:2', 600, 2400, 1), addon: ctx('tt1:1:2', { poster: 'p' }) }, 7);
+        expect(route).toEqual({
+            type: 'series', id: 'tt1',
+            preview: { id: 'tt1', type: 'series', name: 'The Show', poster: 'p', posterShape: 'poster', genres: [] },
+            sheet: { videoId: 'tt1:1:2', auto: true, at: 7 },
+        });
+        // Finished or never started: just the title page, whose button offers what's next.
+        expect(titleRoute({ ...entry('tt1:1:2', 2400, 2400, 1), addon: ctx('tt1:1:2') }).sheet).toBeUndefined();
+        expect(titleRoute({ ...entry('tt1:1:2', 0, 0, 1), addon: ctx('tt1:1:2') }).sheet).toBeUndefined();
+    });
+});
+
+describe('history store with addon entries', () => {
+    const store = () => useVideoHistoryStore.getState();
+    beforeEach(() => store().clearAllHistory());
+
+    it('keeps the addon play by its key with its title, not its headers', () => {
+        const key = historyKey('series', 'tt1:1:1');
+        store().incrementViewCount(key, 'The Show S01E01', undefined, undefined, { addon: ctx('tt1:1:1') });
+        store().updatePlaybackPosition(key, 'The Show S01E01', 300, 1200);
+        const e = store().getVideoHistory(key, 'The Show S01E01')!;
+        expect(e).toMatchObject({ videoPath: key, lastPausedPosition: 300, addon: ctx('tt1:1:1') });
+        expect(e.headers).toBeUndefined();
+        expect(store().getAllHistory().map(x => x.videoPath)).toEqual([key]);
+    });
+
+    it('saves for later at 0, out of Recents until played; unsaving an unplayed title removes it', () => {
+        const key = savedKey(film);
+        store().setSaved(key, 'A Film', ctx('tt9', { type: 'movie', metaId: 'tt9' }), true);
+        expect(store().history.get(key)).toMatchObject({ saved: true, lastPausedPosition: 0, viewCount: 0 });
+        expect(store().getAllHistory()).toEqual([]);
+        store().incrementViewCount(key, 'A Film');
+        expect(store().getAllHistory().map(x => x.videoPath)).toEqual([key]);
+        store().setSaved(key, 'A Film', undefined, false);
+        expect(store().history.get(key)?.saved).toBe(false);
+
+        const other = historyKey('movie', 'tt8');
+        store().setSaved(other, 'B', undefined, true);
+        store().setSaved(other, 'B', undefined, false);
+        expect(store().history.has(other)).toBe(false);
+    });
+});
+
+describe('episodes (S5, 8.2)', () => {
+    it('lists seasons with Specials last and episodes in order', () => {
+        expect(seasons(show)).toEqual([1, 2, 0]);
+        expect(seasonEpisodes(show, 1).map(v => v.id)).toEqual(['tt1:1:1', 'tt1:1:2']);
+        expect(isFilm(show)).toBe(false);
+        expect(isFilm(film)).toBe(true);
+        expect(isFilm({ ...show, defaultVideoId: 'tt1:1:1' })).toBe(true);
+    });
+
+    it('goes to the next episode across seasons, skipping Specials, and stops at the end', () => {
+        expect(nextVideo(show, 'tt1:1:1')?.id).toBe('tt1:1:2');
+        expect(nextVideo(show, 'tt1:1:2')?.id).toBe('tt1:2:1');
+        expect(nextVideo(show, 'tt1:2:2')).toBeUndefined();
+        expect(nextVideo(show, 'tt1:0:1')).toBeUndefined();
+    });
+
+    it('names plays so the player and Recents show "S1 E2"', () => {
+        expect(playName(show, ep(1, 2))).toBe('The Show S01E02');
+        expect(playName(film)).toBe('A Film');
+        expect(playName(show, { id: 'x', title: 'Pilot' })).toBe('The Show - Pilot');
+        expect(episodeLabel(ep(1, 2))).toBe('S1 E2');
+    });
+
+    it('offers Play, Resume S1 E2, or the next episode after a finished one', () => {
+        expect(mainAction(film, [])).toEqual({ label: 'Play', videoId: 'tt9' });
+        expect(mainAction(film, [entry('tt9', 60, 600, 1, { addon: ctx('tt9', { type: 'movie', metaId: 'tt9' }) })]))
+            .toEqual({ label: 'Resume', videoId: 'tt9' });
+        expect(mainAction(show, [])).toEqual({ label: 'Play S1 E1', videoId: 'tt1:1:1' });
+        expect(mainAction(show, [entry('tt1:1:1', 1200, 1200, 1), entry('tt1:1:2', 300, 1200, 2)]))
+            .toEqual({ label: 'Resume S1 E2', videoId: 'tt1:1:2' });
+        expect(mainAction(show, [entry('tt1:1:2', 1200, 1200, 3)])).toEqual({ label: 'Play S2 E1', videoId: 'tt1:2:1' });
+        // Another title's history doesn't count.
+        expect(mainAction(show, [entry('tt1:1:2', 300, 1200, 2, { addon: ctx('tt1:1:2', { metaId: 'tt2' }) })]))
+            .toEqual({ label: 'Play S1 E1', videoId: 'tt1:1:1' });
+    });
+
+    it('builds the player\'s params from a source', () => {
+        const source = describeSource('a', 'A', stream('https://x/v.mkv', {
+            name: '1080p', headers: { Referer: 'https://x/' }, bingeGroup: 'g', filename: 'v.mkv', videoSize: 5,
+            subtitles: [{ id: 's', url: 'https://x/s.srt', lang: 'eng' }],
+        }));
+        expect(playerParams(show, ep(1, 2), source)).toEqual({
+            videoPath: 'https://x/v.mkv', videoName: 'The Show S01E02', cleanTitle: 'The Show', imdbId: undefined,
+            playMode: 'normal', external: { headers: { Referer: 'https://x/' } },
+            addon: {
+                addonId: 'a', type: 'series', metaId: 'tt1', videoId: 'tt1:1:2', title: 'The Show', poster: 'https://p/show.jpg',
+                season: 1, episode: 2, bingeGroup: 'g', quality: '1080p',
+                subtitles: [{ id: 's', url: 'https://x/s.srt', lang: 'eng' }], filename: 'v.mkv', videoSize: 5, videoHash: undefined,
+            },
+        });
+    });
+});
+
+describe('Last used (5.5) and what plays without asking (S6, 8.2)', () => {
+    it('takes last time\'s source from the newest play of the title, any episode', () => {
+        const older = entry('tt1:1:1', 10, 100, 1, { addon: ctx('tt1:1:1', { addonId: 'a', bingeGroup: 'old' }) });
+        const newer = entry('tt1:1:2', 10, 100, 2, { addon: ctx('tt1:1:2', { addonId: 'b', bingeGroup: 'new', quality: '4K' }) });
+        expect(lastUsedFor([older, newer], show)).toEqual({ addonId: 'b', bingeGroup: 'new', quality: '4K' });
+        expect(lastUsedFor([], show)).toBeUndefined();
+    });
+
+    it('next episode: same bingeGroup first, else same addon and quality, else the list', () => {
+        const answers = [
+            done('a', [stream('https://a/1', { name: '4K', bingeGroup: 'a|4k' }), stream('https://a/2', { name: '1080p', bingeGroup: 'a|1080' })]),
+            done('b', [stream('https://b/1', { name: '1080p', bingeGroup: 'b|1080' })]),
+        ];
+        expect(autoPick(answers, { addonId: 'a', bingeGroup: 'a|1080', quality: '4K' }, true)?.stream.url).toBe('https://a/2');
+        expect(autoPick(answers, { addonId: 'a', bingeGroup: 'gone', quality: '4K' }, true)?.stream.url).toBe('https://a/1');
+        expect(autoPick(answers, { addonId: 'b', quality: '720p' }, true)).toBeNull();
+        // Not on a plain Play: the user chooses.
+        expect(autoPick(answers, { addonId: 'a', bingeGroup: 'a|1080' }, false)).toBeNull();
+    });
+
+    it('plays last time\'s source as soon as its addon answers, before slower ones', () => {
+        const answers = [done('a', [stream('https://a/1', { bingeGroup: 'g' })]), loading('b')];
+        expect(autoPick(answers, { addonId: 'a', bingeGroup: 'g' }, true)?.stream.url).toBe('https://a/1');
+    });
+
+    it('plays the only playable source at once, but only once every addon has answered', () => {
+        const one = done('a', [stream('https://a/1'), { kind: 'other', subtitles: [], name: 'torrent' }]);
+        expect(autoPick([one, loading('b')], undefined, false)).toBeNull();
+        expect(autoPick([one, failed('b')], undefined, false)?.stream.url).toBe('https://a/1');
+        expect(autoPick([one, done('b', [stream('https://b/1')])], undefined, false)).toBeNull();
+        // An "Open in another app" choice means there is a choice to make.
+        expect(autoPick([done('a', [stream('https://a/1'), { kind: 'external', externalUrl: 'https://web', subtitles: [] }])], undefined, false)).toBeNull();
+        expect(autoPick([], undefined, false)).toBeNull();
+    });
+});
+
+describe('the source sheet\'s states (S6, S6b)', () => {
+    it('while addons answer: answered ones listed, the rest spinning, no "nothing" yet', () => {
+        const v = sheetView([done('a', [stream('https://a/1')]), loading('b')], null);
+        expect(v.loading).toBe(true);
+        expect(v.nothing).toBe(false);
+        expect(v.status.map(a => [a.addonId, a.state])).toEqual([['b', 'loading']]);
+        expect(v.groups.map(g => g.addonId)).toEqual(['a']);
+        expect(v.chips).toEqual([]);
+    });
+
+    it('chips per addon with counts once two addons have sources; a filter shows one addon', () => {
+        const answers = [done('a', [stream('https://a/1'), stream('https://a/2')]), done('b', [stream('https://b/1')])];
+        expect(sheetView(answers, null).chips).toEqual([
+            { addonId: null, label: 'All (3)' }, { addonId: 'a', label: 'A (2)' }, { addonId: 'b', label: 'B (1)' },
+        ]);
+        const b = sheetView(answers, 'b');
+        expect(b.filter).toBe('b');
+        expect(b.groups.map(g => g.addonId)).toEqual(['b']);
+        // A filter for an addon without sources falls back to All.
+        expect(sheetView(answers, 'zzz').filter).toBeNull();
+    });
+
+    it('nothing playable: every addon answered or failed, no source and nothing to open', () => {
+        const v = sheetView([done('a', [{ kind: 'other', subtitles: [], name: 'torrent' }]), failed('b')], null);
+        expect(v.nothing).toBe(true);
+        expect(v.groups).toEqual([]);
+        expect(v.status.map(a => [a.addonId, a.state])).toEqual([['b', 'error']]);
+    });
+
+    it('marks Last used and lists "Open in another app" apart', () => {
+        const v = sheetView([done('a', [
+            stream('https://a/1', { name: '720p' }), stream('https://a/2', { name: '1080p' }),
+            { kind: 'external', externalUrl: 'https://web/x', androidTvUrl: 'intent://x#Intent;end', subtitles: [] },
+        ])], null, { addonId: 'a', quality: '1080p' });
+        expect(v.lastUrl).toBe('https://a/2');
+        expect(v.external.map(s => s.stream.externalUrl)).toEqual(['https://web/x']);
+        expect(externalLink(v.external[0].stream, false)).toBe('https://web/x');
+        expect(externalLink(v.external[0].stream, true)).toBe('intent://x#Intent;end');
+        expect(externalLink({ kind: 'external', externalUrl: 'file:///sdcard/x', subtitles: [] }, false)).toBeUndefined();
+    });
+});
+
+describe('Continue watching (8.4)', () => {
+    it('one card per title, newest first; saved titles stay, finished films drop out', () => {
+        const filmCtx = (id: string) => ctx(id, { type: 'movie', metaId: id });
+        const list = continueWatching([
+            entry('tt1:1:1', 1200, 1200, 1),
+            entry('tt1:1:2', 300, 1200, 5),
+            entry('tt7', 600, 600, 4, { videoPath: historyKey('movie', 'tt7'), addon: filmCtx('tt7') }),
+            entry('tt8', 0, 0, 3, { videoPath: historyKey('movie', 'tt8'), addon: filmCtx('tt8'), saved: true, viewCount: 0 }),
+            { ...entry('x', 10, 100, 9), videoPath: '/storage/a.mkv', addon: undefined },
+        ]);
+        expect(list.map(e => e.addon!.videoId)).toEqual(['tt1:1:2', 'tt8']);
+    });
+});
