@@ -942,6 +942,26 @@ Left: not run on a device yet (Session 8). The TV layout of the title page (S9, 
 Session 7. Live channels (`tv`) open this title page for now; Session 6b gives them S5b.
 Next: Session 6b (live TV).
 
+**2026-11-23: after Session 6, on the phone (owner).** Owner checks:
+- Torrentio showed "No sources to play". It does answer (500 sources for a film, 282 for an
+  episode, in 0.5 s), but every source is a torrent, and decision 2 drops them. Not a bug.
+- **Owner: Torrentio must work in Glide.** Research on 2026-11-23 found four options:
+  - an engine inside Glide (high Play risk: the profile of Stremio's January 2026 removal);
+  - **bring your own engine**: Glide turns a torrent source into a link to the user's TorrServer
+    (TorrServe on the phone or TV, or a PC), `http://host:8090/stream?link=<hash>&index=<file>&play`,
+    or Stremio's server `http://127.0.0.1:11470/<hash>/<file>`, and plays that web link. Glide
+    keeps no torrent code;
+  - a second app outside Play;
+  - as now (Glide as Stremio's player).
+  Recommended: bring your own engine. **Awaiting the owner's yes before decision 2 changes.**
+- Layout: a film's page had empty space under Play. Now **a film's sources are listed under
+  Play** (asked once the details are in). Play uses the Last used source, else the first. Each
+  source in the list plays that one. The list has the same states as the sheet. Resume and "Choose
+  another source" use the list on the page instead of the sheet. Then director and cast (from
+  `links`) and the running time in the info line. Shows keep the sheet for episodes. The sheet's
+  caption no longer sits further in than its heading. `SourceSheet.tsx` now exports `useSources`
+  and `SourceList`; `play.ts` gained `bestSource` and `credits` (tested).
+
 ---
 
 ## 14. Sources (2026-11-23)

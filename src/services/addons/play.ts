@@ -253,3 +253,19 @@ export function externalLink(s: Stream, tv: boolean): string | undefined {
     const link = (tv && s.androidTvUrl) || s.externalUrl;
     return link && /^(https?|intent):/i.test(link) ? link : undefined;
 }
+
+/** A film's Play (S5): last time's source, else the first one, once one has answered. */
+export function bestSource(answers: Answer[], last: LastUsed | undefined): Source | null {
+    const { play } = buildSources(done(answers));
+    const i = lastUsedIndex(play, last);
+    return play[i >= 0 ? i : 0] ?? null;
+}
+
+/** Director and cast from the title's links, as lines for the page. */
+export function credits(meta: AnyMeta): { director?: string; cast?: string } {
+    const names = (category: string, max: number) => {
+        const list = ('links' in meta ? meta.links : []).filter(l => l.category === category).map(l => l.name);
+        return list.length ? [...new Set(list)].slice(0, max).join(', ') : undefined;
+    };
+    return { director: names('director', 3), cast: names('actor', 6) };
+}

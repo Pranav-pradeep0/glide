@@ -1,6 +1,6 @@
 // A title from the user's addons (docs/addons.md S5): details, Play / Resume, Save for later,
 // seasons and episodes, and the source sheet (S6). The TV layout (S9) is Session 7.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -8,12 +8,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, Chip, Gradient, IconButton, Touchable } from '@/components/ui';
 import { EmptyState, ProgressLine, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
-import { SourceSheet } from '@/components/addons/SourceSheet';
+import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import {
-    filmVideoId, historyKey, isFilm, lastUsedFor, mainAction, playName, playerParams, savedKey,
+    autoPick, bestSource, credits, filmVideoId, historyKey, isFilm, lastUsedFor, mainAction, playName, playerParams, savedKey,
     seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
 import { targets } from '@/services/addons/route';
@@ -32,6 +32,8 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Title'>;
 type Details = { meta: Meta | MetaPreview; addonId?: string; loading: boolean };
 
 const BACKDROP = 260;
+/** Until the details come: asks nothing. */
+const NO_META: MetaPreview = { id: '', type: '', name: '', posterShape: 'poster', genres: [] };
 const THUMB_W = 136;
 
 export default function TitleScreen({ navigation, route }: Props) {
@@ -78,10 +80,28 @@ export default function TitleScreen({ navigation, route }: Props) {
     const openSheet = useCallback((videoId: string) => navigation.setParams({ sheet: { videoId, at: Date.now() } }), [navigation]);
     const closeSheet = useCallback(() => navigation.setParams({ sheet: undefined }), [navigation]);
     const play = useCallback((source: Source, video?: Video) => {
-        if (!meta) { return; }
-        navigation.setParams({ sheet: undefined });
-        navigation.navigate('VideoPlayer', playerParams(meta, video, source));
+        if (meta) { navigation.navigate('VideoPlayer', playerParams(meta, video, source)); }
     }, [navigation, meta]);
+    const playFromSheet = useCallback((source: Source, video?: Video) => {
+        closeSheet();
+        play(source, video);
+    }, [closeSheet, play]);
+
+    // A film's sources sit under Play (S5): asked once the details are in, and again when the
+    // player sends us back for another source (`sheet.at`: fresh links).
+    const filmSources = useSources(meta ?? NO_META, meta && film ? filmVideoId(meta) : '', details?.addonId,
+        !!meta && film && details?.loading === false, sheet?.at);
+    const best = bestSource(filmSources.answers ?? [], last);
+    const autoPlayed = useRef<number | null>(null);
+    // Resume from Recents or Continue watching: last time's source as soon as it answers.
+    useEffect(() => {
+        if (!film || !sheet?.auto || sheet.notice || autoPlayed.current === sheet.at) { return; }
+        const pick = autoPick(filmSources.answers ?? [], last, true);
+        if (pick) {
+            autoPlayed.current = sheet.at;
+            play(pick, filmSources.video);
+        }
+    }, [film, sheet, filmSources.answers, filmSources.video, last, play]);
     const manage = useCallback(() => {
         navigation.setParams({ sheet: undefined });
         navigation.navigate('Addons');
@@ -104,12 +124,15 @@ export default function TitleScreen({ navigation, route }: Props) {
     }
 
     const picture = meta.background ?? meta.poster;
+    const cast = credits(meta);
+    const filmLoading = !filmSources.answers || filmSources.answers.some(a => a.state === 'loading');
     const count = 'videos' in meta ? meta.videos.length : 0;
     const info = joinMeta(
         meta.releaseInfo,
         typeLabel(meta.type),
         !film && `${count} episode${count === 1 ? '' : 's'}`,
         meta.genres.slice(0, 3).join(', '),
+        'runtime' in meta && meta.runtime,
         meta.imdbRating && `★ ${meta.imdbRating}`,
     );
 
@@ -137,9 +160,10 @@ export default function TitleScreen({ navigation, route }: Props) {
                             variant="primary"
                             size="lg"
                             block
-                            loading={details.loading}
+                            loading={details.loading || (film && !best && filmLoading)}
+                            disabled={film && !best}
                             preferFocus
-                            onPress={() => openSheet(main.videoId)}
+                            onPress={() => (film ? best && play(best, filmSources.video) : openSheet(main.videoId))}
                             style={styles.flex}
                         />
                     ) : <View style={styles.flex} />}
@@ -151,6 +175,27 @@ export default function TitleScreen({ navigation, route }: Props) {
                         accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
                     />
                 </View>
+                {film && !noSources && !details.loading && (
+                    <View style={styles.sources}>
+                        <Text style={[type.section, { color: colors.text }]} accessibilityRole="header">Sources</Text>
+                        <SourceList
+                            meta={meta}
+                            answers={filmSources.answers}
+                            last={last}
+                            notice={sheet?.notice}
+                            onPlay={s => play(s, filmSources.video)}
+                            onRetry={filmSources.retry}
+                            onTryAgain={filmSources.tryAgain}
+                            onManage={manage}
+                        />
+                    </View>
+                )}
+                {(cast.director || cast.cast) && (
+                    <View style={styles.credits}>
+                        {!!cast.director && <Text style={[type.caption, { color: colors.textSecondary }]}>Director: {cast.director}</Text>}
+                        {!!cast.cast && <Text style={[type.caption, { color: colors.textSecondary }]}>Cast: {cast.cast}</Text>}
+                    </View>
+                )}
                 {!film && (
                     <View style={styles.episodesHead}>
                         <Text style={[type.section, { color: colors.text }]} accessibilityRole="header">Episodes</Text>
@@ -212,12 +257,12 @@ export default function TitleScreen({ navigation, route }: Props) {
             )}
             {/* Once the details are in, so the addons are asked once, with the episode's own ids. */}
             <SourceSheet
-                request={details.loading ? undefined : sheet}
+                request={details.loading || film ? undefined : sheet}
                 meta={meta}
                 metaAddonId={details.addonId}
                 last={last}
                 onClose={closeSheet}
-                onPlay={play}
+                onPlay={playFromSheet}
                 onManage={manage}
             />
         </View>
@@ -229,6 +274,8 @@ const styles = StyleSheet.create({
     center: { alignItems: 'center', justifyContent: 'center' },
     top: { marginTop: -64, gap: metrics.space.md, paddingHorizontal: metrics.gutter, paddingBottom: metrics.space.md },
     actions: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm },
+    sources: { gap: metrics.space.sm, marginTop: metrics.space.sm },
+    credits: { gap: metrics.space.xs },
     episodesHead: { gap: metrics.space.sm, marginTop: metrics.space.sm },
     chips: { gap: metrics.space.sm },
     episode: {

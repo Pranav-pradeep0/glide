@@ -5,7 +5,7 @@ jest.mock('react-native-mmkv', () => ({
 }));
 
 import {
-    autoPick, continueWatching, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction,
+    autoPick, bestSource, continueWatching, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction,
     nextVideo, parseHistoryKey, playName, playerParams, savedKey, seasonEpisodes, seasons, sheetView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
@@ -239,5 +239,24 @@ describe('Continue watching (8.4)', () => {
             { ...entry('x', 10, 100, 9), videoPath: '/storage/a.mkv', addon: undefined },
         ]);
         expect(list.map(e => e.addon!.videoId)).toEqual(['tt1:1:2', 'tt8']);
+    });
+});
+
+describe("a film's page (S5 with its sources inline)", () => {
+    it("Play uses last time's source, else the first, once any answered", () => {
+        const answers = [done('a', [stream('https://a/1', { name: '720p' }), stream('https://a/2', { name: '1080p' })]), loading('b')];
+        expect(bestSource(answers, { addonId: 'a', quality: '1080p' })?.stream.url).toBe('https://a/2');
+        expect(bestSource(answers, undefined)?.stream.url).toBe('https://a/1');
+        expect(bestSource([loading('a')], undefined)).toBeNull();
+    });
+
+    it('lists director and cast from the links, each name once', () => {
+        const links = [
+            { name: 'Matt Reeves', category: 'director', url: 'x' },
+            ...['A', 'B', 'A', 'C', 'D', 'E', 'F', 'G'].map(name => ({ name, category: 'actor', url: 'x' })),
+            { name: 'tt1877830', category: 'imdb', url: 'x' },
+        ];
+        expect(credits({ ...film, links })).toEqual({ director: 'Matt Reeves', cast: 'A, B, C, D, E, F' });
+        expect(credits(film)).toEqual({ director: undefined, cast: undefined });
     });
 });
