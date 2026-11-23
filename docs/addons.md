@@ -1,0 +1,686 @@
+# Addons (catalogues, sources and subtitles from the web)
+
+Written for: the next agent session working on addons, and the owner. Start here.
+Started 2026-11-23 on `main`, after 3.2.1 shipped. Same shape as `docs/telegram.md`: decisions,
+how it works, steps, risks, owner to-do, status. Research was done on 2026-11-23 (sources at the
+end); anything marked **unverified** was not checked live.
+
+Design: the canvas "Glide Addons" (https://claude.ai/artifact/3LFgxcso9Hn7kYsPQivkgR), 17
+screens. Screen numbers below (S1, S2 …) are the numbers in its frame titles.
+
+---
+
+## 1. What it is, in plain words
+
+Glide gets an **Addons** page in Settings. The user pastes the link of an addon: a small web
+service someone else runs. Depending on what that addon offers, Glide gains one or more of:
+
+- **Rows of films and shows** in a new **Discover** tab (browse, search, open a title page).
+- **Sources**: playable video links for a film or an episode, picked from a list and played in
+  Glide's own player.
+- **Subtitles**: extra subtitle choices in the player, also for films already on the phone.
+
+The addons use the open format Stremio made for its own app ("Stremio addons"). Glide only reads
+that format; it doesn't use Stremio's app, account or servers. **Glide ships with no addons,
+suggests none and lists none.** Without addons, Glide looks and behaves exactly as today.
+
+Glide already is an external player for Stremio (`VideoPlayerActivity.kt`: the MX Player / VLC
+contract). Stremio users who picked Glide as their player keep that; this feature is separate and
+doesn't touch it.
+
+### Do we need user accounts (like Stremio)? **No.**
+
+Stremio's account exists to sync the addon list, library and watch progress between devices. For
+Glide, an account would mean running a server holding every user's addon links, which often
+contain their passwords or keys for other services (section 6.4). That is a cost, a security
+liability, a Data safety entry and a Play review flag, for a benefit we can get without it:
+
+- **Phone → TV:** the TV shows a QR code; the phone sends the addon link over home Wi-Fi straight
+  to the TV (S10). No server.
+- **Watch progress:** stays on each device, as for local films today.
+- **Later, if asked for:** Trakt sign-in for progress sync (Trakt holds the data, not us).
+
+We also **don't** sign in to the user's Stremio account to import their addons. It would mean
+handling Stremio passwords and using Stremio's private API (`api.strem.io`), a grey area in
+Stremio's terms (section 7.2).
+
+---
+
+## 2. Decisions — reopen only with the owner
+
+Status: **confirmed by the owner 2026-11-23** (questions asked one by one; answers below).
+
+1. **No preinstalled addons, no addon directory, no suggestions, no links to addon sites.**
+   Never call Cinemeta's `addon_catalog` (Stremio's community list). The user brings every link.
+2. **Glide plays only direct web links** (`url` streams: http/https, incl. HLS `.m3u8` and DASH,
+   which media3 already handles: `media3-exoplayer-hls`/`-dash` are in `android/app/build.gradle`).
+   **Never** torrents (`infoHash`), Usenet (`nzbUrl`), archives (`rarUrls`, `zipUrls` …), not even
+   on the GitHub APK. Those streams are dropped silently: no count, no "N hidden", no message
+   that names them.
+3. **`externalUrl` streams** (e.g. "open in Netflix") open outside Glide: the browser, or on TV
+   the addon's Android intent if it gave one. `ytId` streams (YouTube) are dropped.
+4. **"Stremio" only in one in-app help line**, never in the Play listing or screenshots (owner,
+   2026-11-23). The line, on the Settings › Addons explainer card (S1): "Addons made for Stremio
+   work here." Nowhere else in the app. The GitHub README may say "works with Stremio addons".
+   Risk accepted: a reviewer opening that screen sees the name (section 7.1).
+5. **No account** (section 1).
+6. **Addon links are secrets**: encrypted on the device with the Android Keystore (the same
+   `Secrets` already used for SMB passwords, `smb/Smb.kt`), never logged, never sent to Glide's
+   proxy or crash reports, shown only as their host name.
+7. **Glide identifies itself honestly**: requests send `User-Agent: Glide/<version> (Android)`.
+   Never pretend to be Stremio.
+8. **Adult addons are allowed behind a switch** (owner, 2026-11-23). Settings › Addons has
+   "Allow adult addons", **off by default**. An addon with `behaviorHints.adult: true`:
+   - switch off → the Add sheet shows S2d ("This addon is marked as adult … turn on Allow adult
+     addons first", button "Go to setting"); it can't be installed;
+   - switch on → normal install, with the same warning text in the preview card;
+   - turning the switch off later → installed adult addons are switched off and hidden from
+     Discover, sources and subtitles (kept, not deleted); on again → back as they were.
+   The content rating questionnaire must be re-answered for this (section 7.1); the rating may go up.
+9. **No WebView.** Addon setup pages open in the user's browser.
+10. **Phones and TV both get it.** D-pad usable everywhere (AGENTS.md "Android TV"); touch-only
+    parts hidden with `IS_TV`.
+11. **Discover is a tab only once an installed, switched-on addon offers at least one row**;
+    otherwise there's no tab and phones look exactly as today.
+12. **Glide adds no metadata of its own to Discover.** It does not use its OMDB proxy to list or
+    search films for addons. Titles come only from the user's addons. (Keeps Glide neutral, and
+    keeps our proxy bill out of it.)
+13. **First release includes** (owner, 2026-11-23): subtitles from addons for local/SMB/Telegram
+    films too (8.3), **live TV channels** (`tv` type, no programme guide; 8.6), and **phone → TV
+    by QR** (9.3). **Not now:** recap on addon plays, library/calendar, Trakt, auto-sync and
+    haptics on streams (section 8).
+14. **Release: together with other features** in the next version (owner, 2026-11-23), not alone.
+    Risk accepted: a Play rejection over addons holds back the rest of that release; be ready to
+    ship a quick follow-up without addons if that happens (keep addons behind one flag,
+    `ADDONS_ENABLED` in `src/utils/constants.ts`, so it can be switched off in a build).
+15. **Data safety: declare it** (owner, 2026-11-23): search words and opened titles sent to addons
+    are declared as collected, for app functionality, not shared, not stored by Glide (7.1).
+16. **Discover is its own tab** (owner, 2026-11-23), between Recents and Music, only when rows exist
+    (decision 11).
+
+---
+
+## 3. How addons work (the parts Glide needs)
+
+Reference: the Stremio addon SDK docs (`docs/api/...` in github.com/Stremio/stremio-addon-sdk).
+Plain HTTP GET, JSON back. CORS doesn't matter to a native app.
+
+### 3.1 Addresses
+
+An addon is identified by its **manifest link** `https://host[/config]/manifest.json`. The
+**base** is that link minus `/manifest.json`. Everything else is under the base:
+
+| Request | Path under base | Answer |
+|---|---|---|
+| Manifest | `/manifest.json` | the manifest |
+| Catalogue (a row) | `/catalog/{type}/{catalogId}.json` or `/catalog/{type}/{catalogId}/{extra}.json` | `{ metas: [MetaPreview] }` |
+| Title details | `/meta/{type}/{id}.json` | `{ meta: Meta }` (`{ meta: {} }` = not found) |
+| Sources | `/stream/{type}/{videoId}.json` | `{ streams: [Stream] }` |
+| Subtitles | `/subtitles/{type}/{videoId}.json` or `…/{videoId}/{extra}.json` | `{ subtitles: [Subtitle] }` |
+
+- `{extra}` is a query string: `search=star%20wars`, `genre=Drama`, `skip=100`, joined by `&`,
+  each value percent-encoded (`encodeURIComponent`). The `type` and `id` path parts are
+  percent-encoded too (ids can hold `:`; keep `:` as is, as Stremio does: **check** with the mock).
+- **Configured addons** put the user's settings into the path before `/manifest.json`
+  (`https://torrentio.strem.fun/<settings>/manifest.json`); every later request carries the same
+  prefix. That's why links are secrets: the prefix often holds API keys or OAuth tokens. One
+  public example (a Trakt addon link with tokens) was found listed in Stremio's own directory.
+- Ignore `stremio://` links' scheme: `stremio://host/path` = `https://host/path`. Accept both when
+  pasted. Old `…/stremio/v1` addresses (a legacy transport) and `ipfs://` are refused ("This
+  addon uses an old format Glide can't read").
+
+### 3.2 Manifest
+
+Required: `id`, `name`, `version`, `description`, `resources`, `types`, `catalogs` (may be `[]`).
+Optional: `logo`, `background`, `idPrefixes`, `addonCatalogs`, `behaviorHints`, `config`,
+`contactEmail`.
+
+- `resources`: strings (`"stream"`) **or** objects
+  (`{ "name": "stream", "types": ["movie","series"], "idPrefixes": ["tt","kitsu"] }`). A string
+  uses the manifest-level `types`/`idPrefixes`. Both forms appear in real addons, even mixed in
+  one manifest (MediaFusion).
+- `catalogs[]`: `{ type, id, name, extra?: [{ name, isRequired?, options?, optionsLimit? }] }`.
+  `extra` names in use: `search`, `genre`, `skip` (and `date` for TV guides; ignore).
+  Legacy `extraSupported`/`extraRequired` (string arrays) still exist in old addons: read them
+  as `extra` entries (required ones from `extraRequired`).
+- `behaviorHints`: `adult`, `p2p`, `configurable`, `configurationRequired`. (`epgProvider`: ignore.)
+- `logo` may be **relative** (`/logo.svg`): resolve against the base.
+- **Validate before calling it a manifest**: an object with string `id` and `name`, and
+  `resources` an array. AIOStreams' root `/manifest.json` is a PWA web manifest, not an addon.
+- Custom `types` exist (`trakt`, `anime`, `events`, `Podcasts`): handle any string; show it with
+  the first letter capitalised. Known labels: movie → Movies, series → Series, anime → Anime,
+  channel → Channels, tv → TV.
+
+### 3.3 Catalogue items, titles, episodes
+
+- **MetaPreview** (rows): `id`, `type`, `name`, `poster` required in the docs, but real addons
+  skip `poster`. Optional: `posterShape` (`poster` 2:3 default, `square`, `landscape` 16:9),
+  `releaseInfo`, `imdbRating`, `genres`, `description`, `links`, `background`, `logo`.
+- **Meta** (title page): adds `background`, `logo`, `description`, `releaseInfo`, `released`,
+  `runtime`, `language`, `country`, `links` (`{name, category, url}`; categories `actor`,
+  `director`, `writer`, `imdb`, `share`, `similar`), `trailers` (YouTube; ignore), `videos[]`,
+  `behaviorHints.defaultVideoId`.
+- **Video** (episode): `id`, `title`, `season`, `episode`, `released`, `thumbnail`, `overview`,
+  `available`, `streams`. If a video carries its own `streams`, those are its sources and **no
+  addon is asked**.
+- **Video ids:** a film's video id = its meta id (`tt0066921`). Episodes:
+  `{metaId}:{season}:{episode}` (`tt0108778:1:1`); anime from Kitsu: `kitsu:{id}:{episode}`.
+- `meta.behaviorHints.defaultVideoId`: a single-video title; the title page acts like a film.
+
+### 3.4 Streams (sources)
+
+One of: `url` | `ytId` | `infoHash`(+`fileIdx`) | `nzbUrl` | archive lists | `externalUrl`.
+Also `name` (often the quality, multi-line), `title` (old) / `description`, `subtitles[]`,
+`behaviorHints`:
+
+| Hint | Glide does |
+|---|---|
+| `notWebReady` | nothing (it's for browsers; ExoPlayer plays MKV/HEVC) |
+| `proxyHeaders.request` | **send these headers** with the video request (already supported: `GlidePlayerView.kt` `setDefaultRequestProperties`) |
+| `proxyHeaders.response` | ignore |
+| `bingeGroup` | next episode: prefer the source with the same `bingeGroup` |
+| `filename`, `videoSize`, `videoHash` | pass to subtitle addons; show size in the list |
+| `countryWhitelist` | ignore (can't know the user's country reliably; the source just fails) |
+
+### 3.5 Subtitles
+
+Request `/subtitles/{type}/{videoId}[/{extra}].json`, extras `videoHash`, `videoSize`,
+`filename` when known. Answer `{ id, url, lang, label? }`. `lang` is usually ISO 639-2 (`eng`);
+otherwise show the text as is. Files are SRT/VTT/ASS; OpenSubtitles' addon already converts to
+UTF-8 on its side. Others may not: detect the charset (section 8.3).
+
+### 3.6 Caching hints
+
+Answers may carry `cacheMaxAge`, `staleRevalidate`, `staleError` (seconds) in the JSON and/or as
+`Cache-Control`. Use `cacheMaxAge` as the time to keep a catalogue/meta answer (section 5.6).
+
+---
+
+## 4. Kinds of addons and what Glide does with each
+
+From live manifests on 2026-11-23 (section 14). Addon names here are **for this doc only**;
+none of them appear in the app.
+
+| Kind | Real examples | Offers | Glide shows | Notes |
+|---|---|---|---|---|
+| **Catalogue + details** | Cinemeta, TMDB addon, Anime Kitsu, Streaming Catalogs, MDBList, Trakt lists | rows, title pages | Discover rows, title page | TMDB uses `tmdb:` ids; Kitsu `kitsu:`; most others `tt` |
+| **Sources only** | Torrentio, Comet, Jackettio, MediaFusion (also rows), AIOStreams | sources for `tt`/`kitsu` ids | nothing until a title is opened from another addon (S2b) | Torrentio without debrid = torrents only → nothing playable. With debrid = web links that redirect (section 4.1) |
+| **Subtitles only** | OpenSubtitles v3 | subtitles for `tt` ids | player subtitle list, also for local films with a known IMDb id | |
+| **Own media server bridges** | Emby (StreamBridge), Plex (Plexio), Jellyfin bridges (unverified) | sources (+ rows) from the user's own server | as above | setup required; plain web links; the cleanest legal use |
+| **Setup required** | AIOStreams, MDBList, Comet (403 until set up), media-server bridges | nothing until set up | S2c: "Set it up on its website first" | Manifest has empty `resources`/`catalogs` or `configurationRequired: true` |
+| **External links** | WatchHub | `externalUrl` + `androidUrl`/`androidTvUrl` | sources that open another app | |
+| **YouTube** | YouTube channels (`channel` type) | `ytId` | nothing (rows of the `channel` type are hidden too) | needs a YouTube extractor; against YouTube's terms |
+| **Live TV** | USA TV, IPTV addons, MediaFusion's `tv` | `tv` type rows of channels; HLS sources, often with `proxyHeaders` (User-Agent/Referer) or a proxy URL | Discover rows (square logos) → channel page (S5b) → Watch live | in the first release (decision 13); guide (`date` extra, `hasScheduledVideos`) ignored. Live answers unverified (addons timed out on 2026-11-23): test with the mock |
+| **Torrent catalogues** | Public Domain Movies | rows + torrent sources | rows show, sources empty → S6b "No sources to play" | |
+
+### 4.1 Debrid links and placeholder videos (Torrentio and similar)
+
+- A debrid-configured Torrentio source is `https://torrentio.strem.fun/resolve/{service}/{key}/…`.
+  Opening it **redirects (302)** to the debrid service's file. Resolving can take **up to about
+  2 minutes** on their side. Media3 must follow redirects (already: `setAllowCrossProtocolRedirects(true)`)
+  and needs **long timeouts for addon sources** (connect/read 60 s, section 8.1).
+- When the file isn't ready or the key is wrong, the redirect goes to a **placeholder video**
+  under `/videos/…mp4` (`downloading_v3.mp4`, `failed_access_v3.mp4`, `limits_exceeded_v2.mp4`,
+  `failed_infringement_v3.mp4` …). Playing it shows a short "still downloading" clip. Glide should
+  **detect the final URL** (after redirects) matching `/videos/[a-z_]+_v\d+\.mp4$` on the same
+  host and show S6b's "This source isn't ready yet" instead of playing it (section 8.1).
+- Torrentio switches link type by User-Agent (browser-looking UAs may get transcoded links). Our
+  honest `Glide/…` UA is not a browser UA, so we get the file itself (inferred from its source).
+- Rate limit: 5000 requests / 10 min / IP. Not a concern for one user.
+
+---
+
+## 5. The addon engine (rules)
+
+### 5.1 Adding an addon
+
+1. Input: pasted text, a shared link (Android share sheet, section 9.2), or a link sent from the
+   phone to the TV (S10). Trim; accept `stremio://` (→ `https://`); if it doesn't end in
+   `/manifest.json`, try adding it once.
+2. `http://` allowed (home servers on the LAN). Refuse anything else.
+3. GET with 10 s timeout, follow redirects (Cinemeta and Plexio redirect). JSON only; max 1 MB.
+4. Validate (3.2). Refuse: not a manifest; `adult` while the adult switch is off (S2d, decision 8);
+   legacy transport; already installed (same
+   `id` **and** same link → "Already added"; same `id`, different link → offer "Replace").
+5. Show the preview: name, version, host, description, what it adds (chips: Rows, Sources,
+   Subtitles + types), the rows it adds. Variants:
+   - only sources → S2b note ("adds no rows to Discover…");
+   - `configurationRequired`, or empty `resources` → S2c (no Install; **Open website** → base +
+     `/configure` in the browser; after they copy the new link and come back, the Add sheet reads
+     the clipboard once on focus and offers it);
+   - `configurable` but not required → Install, plus "Set up on its website" on its details page (S3).
+6. Install: store it (5.2), refresh Discover.
+
+### 5.2 Storing addons
+
+MMKV list (new instance `glide_addons`), in user order:
+
+```ts
+interface InstalledAddon {
+  id: string;            // manifest.id
+  sealedUrl: string;     // Secrets.encrypt(manifest link) — the only place the link lives
+  host: string;          // shown in the UI
+  manifest: Manifest;    // last fetched copy (no secrets in it)
+  fetchedAt: number;
+  enabled: boolean;
+  hiddenRows: string[];  // `${type}/${catalogId}` the user switched off
+}
+```
+
+- `Secrets.encrypt`/`decrypt` already exist natively (`smb/Smb.kt`, exposed as `SmbModule.encrypt`);
+  move `Secrets` to a shared place (`com.glide.app.Secrets`) and expose `GlideSecrets.encrypt/decrypt`.
+  A link that can't be decrypted (data restored onto another phone) → the addon shows "Add it
+  again" and stays off.
+- Decrypted links live in memory only, for the session.
+- Exclude `glide_addons` from Android backup like the Telegram session (check
+  `android/app/src/main/res/xml` backup rules).
+- Manifest refresh: at most once a day, in the background, when Discover opens. If an update
+  changes `resources`/`catalogs`, apply it; if it fails, keep the old copy.
+
+### 5.3 Which addon is asked what (routing)
+
+Same rules as Stremio's own client (stremio-core):
+
+- An addon **handles** a request (resource R, type T, id I) if R is in its `resources` and T is in
+  that resource's `types` (or the manifest's) and, when `idPrefixes` are given, I starts with one.
+  **Catalogues are never filtered by prefix.**
+- **Rows:** every enabled catalogue without a required `extra`, addons in user order, catalogues
+  in manifest order, minus `hiddenRows`.
+- **Search:** every catalogue with a `search` extra; one row per catalogue (S4c), addons in order.
+  Search-only catalogues (`search` required) appear only there.
+- **Title details:** ask, **in user order**, each addon that handles `meta` for (type, id); the
+  **first non-empty answer wins** (no merging). If none answers, fall back to the MetaPreview the
+  row gave us (title page with what we have; no episodes).
+- **Sources:** ask **all** addons that handle `stream` for (type, videoId), in parallel; show
+  answers as they arrive, grouped by addon in user order (S6, S6b).
+- **Subtitles:** ask all that handle `subtitles`, in parallel; merge.
+- **Id bridging:** if no enabled addon handles `stream` for the title's id prefix (e.g. a `tmdb:`
+  title and only `tt` source addons), look for an IMDb id in the meta: a field `imdb_id`, a
+  `links[]` entry with category `imdb`, or a `tt\d+` in a link url. If found, ask with that id
+  (episodes: `tt…:{season}:{episode}`). Same for subtitles. (TMDB addon's `imdb_id`: unverified.)
+
+### 5.4 Paging rows
+
+- First page: no `skip`. Next page when the user nears the end: `skip=<items so far>`.
+- Stop when a page is empty, or every item on it was already seen (some addons ignore `skip`), or
+  after 20 pages. Don't assume 100 per page (TMDB uses 20).
+- A catalogue with `skip.options` (fixed list) only uses those values.
+
+### 5.5 Sources list
+
+1. Drop: no `url` and no `externalUrl`; `url` not http/https; duplicates (same url).
+2. Group by addon (user order). Within an addon keep its order (addons sort best-first).
+3. Show per source: first line of `name` as quality (`4K`, `1080p` …; if none, "Source"), then
+   `description`/`title` lines and `behaviorHints.filename`, size (`videoSize`, or a size found in
+   the text like `1.9 GB`), tags found in the text (HEVC/H.264, 5.1/Atmos, HDR/DV). Text-matching
+   is best-effort; unknown text is shown as is, max 2 lines.
+4. "Last used" tag on the source matching last time's `addonId + bingeGroup` (else `addonId + quality`).
+5. `externalUrl` sources: a separate small group "Open in another app" at the end.
+
+### 5.6 Network rules
+
+- One `AddonHttp` helper: `fetch` with `User-Agent`, `Accept: application/json`, redirects
+  followed, timeouts (manifest/catalogue/meta 10 s; streams 20 s per addon; subtitles 10 s),
+  max body 5 MB, `AbortController` on screen exit.
+- Retry once on network error or 5xx/429 after 1 s; never on 4xx.
+- Cache in memory: catalogue pages and metas for `cacheMaxAge` (default 1 h, min 5 min, max 24 h);
+  manifests in MMKV (5.2). **Streams are never cached** (debrid links expire).
+- Errors per addon never break a screen: the row/addon shows its own small error (S6b).
+- Never log a full addon URL; log `host` + path after the config prefix.
+
+---
+
+## 6. Screens (final)
+
+Every screen uses the shared primitives in `src/components/ui` (`ListGroup`, `ListRow`, `Switch`,
+`Chip`, `Sheet`, `Button`, `Card`, `SectionLabel`) and the theme in `src/theme`. Posters 2:3
+(or the addon's `posterShape`), radius 12 (`metrics.radius.md`), 112 dp wide on phones, 136 on TV.
+
+| # | Screen | Where | Key behaviour |
+|---|---|---|---|
+| S1 | Settings › Addons | new row in Settings (new section "Addons", above "Storage") | explainer card with 3 steps and the one "Addons made for Stremio work here." line (decision 4); "Allow adult addons" switch row at the bottom (decision 8); installed list with drag handle, switch, "what it adds" line; "Add addon" row; footnote "order decides which addon's sources and subtitles are listed first". TV: reorder by a "Move up/down" pair in the details screen instead of drag |
+| S2 | Add addon sheet | from S1, share sheet, phone→TV | paste field + Paste button; preview card; "It adds" chips; "Rows it adds to Discover"; note "Glide only plays links that work in its player. Sources it can't play are left out."; Cancel / Install |
+| S2b | Add: sources only | variant of S2 | info box "This addon adds no rows to Discover…" |
+| S2c | Add: needs setup | variant of S2 | 3 steps; note about the link holding sign-in details; Cancel / Open website |
+| S2d | Add: adult addon | variant of S2 | switch off: warning + "Go to setting" (opens S1 scrolled to the switch); switch on: the same warning inside the normal preview, Install allowed |
+| S3 | Addon details | tap a row in S1 | name, version, host, description; "Set up on its website" (if `configurable`); Remove (confirm dialog); "Rows in Discover" switches; "What it does" (info / sources types / subtitles) |
+| S4 | Discover tab | tab between Recents and Music (phones); rail item after Recents (TV) | search field; type chips built from the row types present (All + each); "Continue watching" for addon titles (from history, 8.4); a row per catalogue: title, addon name, "See all"; skeleton rows while loading; a row that fails shows "Couldn't load · Retry" |
+| S4b | See all | "See all" | grid 3 columns (TV 6); genre chips from the catalogue's `genre.options` (single choice; "All" = no genre); infinite paging (5.4) |
+| S4c | Search | search field | one row per searchable catalogue (by addon); plus "On this phone" (existing local search, `useVideoSearch`) so one search covers both; 400 ms debounce; min 2 characters |
+| S5 | Title page | tap a poster | backdrop (`background` or `poster`), title, `releaseInfo` · type · episodes count · genres, rating if given, description (3 lines, tap for more); main button: Play (film) / Resume S1 E2 / Play S1 E1; bookmark → adds to Continue watching list ("Save for later", 8.4); seasons as a chooser (season 0 "Specials" last); episode rows with thumbnail, progress, title, date or "left" time. Tapping an episode opens S6 for it |
+| S5b | Live TV channel page | tap a channel in a `tv` row | logo (square), name, LIVE badge, addon name, description; "Watch live" (plays the Last used / first source); "Sources" list inline (usually 1–3 feeds); footnote "Live channels play from now…"; "More from <addon>" row. TV: same content, rail layout like S9 |
+| S6 | Choose a source | Play / episode | sheet; filter chips per addon with counts; groups by addon; quality, name, tags, Last used; footnote "Glide picks the same source for the next episode." One source only → play it at once without the sheet (setting: none, just behaviour) |
+| S6b | Source states | inside S6 | loading per addon (spinner per row, sources appear as they come); nothing playable ("No sources to play" + Manage addons / Try again); one addon failed (row with Retry); placeholder detected ("This source isn't ready yet") |
+| S7 | Player › Subtitles | existing panel | new group "From your addons" between "In the video" and "More"; `label` or language name, addon name under it, "SDH" tag when the label/filename says SDH/CC/HI |
+| S8 | TV Discover | rail | focused poster: white 3 dp ring, 1.05 scale (`metrics.focus`); its title/year/plot shown above the rows |
+| S9 | TV title page | | info left, episodes under; sources open as a right side panel (like player panels) with the "Last used" one focused; Back closes |
+| S10 | TV add addon | S1 on TV | QR (phone → TV over Wi-Fi, 9.3) + "Or type it" field (TV keyboard / voice) |
+
+Empty and edge states (no frames needed; use existing patterns):
+- Discover with addons but every row empty/failed: "Your addons have nothing to show right now"
+  + "Manage addons".
+- Title page for a type with no `videos` and no streams handler: Play hidden; "No addon offers
+  sources for this".
+- Offline: existing network error card pattern.
+
+Copy rules: plain words; never "stream", "torrent", "debrid", "manifest" in the UI; "Stremio" only
+in S1's one help line (decision 4).
+"Link" for the addon address, "source" for a stream, "rows" for catalogues.
+
+---
+
+## 7. Risks and how we handle them
+
+### 7.1 Google Play (the big one)
+
+| Risk | What Google says | Our handling |
+|---|---|---|
+| **Copyright: app seen as a piracy tool** | IP policy: no apps that "encourage or induce infringement", examples include "streaming apps" and apps that "encourage users to stream and download copyrighted works"; Key considerations: don't "encourage or facilitates … (e.g. unauthorized streaming)". Reviewers judge the **listing text and screenshots** as well as the app. Stremio itself was suspended from Play for 19 days in Jan 2026, then restored unchanged | Decisions 1–4, 8, 12: empty by default, no directory, no torrents, neutral words. Listing: "Add your own sources: home media servers, subtitle services, open film archives." Screenshots: only Blender open movies with our mock addon. No "free movies" wording anywhere |
+| **Marketing images** | IP policy lists "marketing images from movies, television" | Posters come from the user's addons at run time; never in our listing |
+| **Trademark** | "improper or unauthorized use of an identical or similar trademark … likely to cause confusion" | Decision 4: never in the listing; one factual in-app line ("Addons made for Stremio work here") that doesn't use their logo or suggest a link to them. Owner accepted this risk |
+| **Account-wide damage** | "Suspensions count as strikes against the good standing of your … account"; "Multiple strikes can result in the termination of individual and related … accounts"; restricted account: "all apps in your catalog will be removed" | Glide is Play-only with a Google-held key: a terminated account ends Glide. Owner chose to ship with other features (decision 14). Mitigation: `ADDONS_ENABLED` flag so a follow-up build without addons is one line; respond to any Play email at once; never appeal by arguing, fix and resubmit |
+| **Adult addons** | Content rating: "Misrepresentation of your app's content may result in removal" | Decision 8 (switch off by default). Re-answer the questionnaire saying users can add sources that may show sexual content behind an opt-in setting; expect a higher rating |
+| **Live TV** | Same IP policy; live TV addons are often unofficial rebroadcasts | Same neutrality rules; no channel names in listing/screenshots; mock channels only (Blender films as a "channel") |
+| **Data safety** | "'Collect' means transmitting data from your app off a user's device"; exemption for transfers "based on a specific user-initiated action, where the user reasonably expects the data to be shared" | Search words and title ids go to addon servers the user chose. Conservative: declare **App activity → In-app search history** and **Other actions** as *collected, not shared, not stored by Glide, for app functionality*; privacy policy explains addons (draft in 10.4). Owner confirms in Console |
+| **Content rating** | "Misrepresentation of your app's content may result in removal"; PEGI: apps that "function as portals (e.g. to stream content)" | Re-answer the questionnaire honestly at release ("users can view content from sources they add", plus the adult opt-in, decision 8) |
+| **Downloaded code** | No downloading "executable code (such as dex, JAR, .so files)"; webviews with JS bridges loading untrusted content are called out | Addons are JSON data; no WebView (decision 9); never `eval` anything |
+| **DMCA notices** | Google acts on "clear notices of alleged copyright infringement" | Neutral design limits it; keep this doc as the record of why each choice was made |
+
+Not legal advice. Before the release, one read of the listing text and the Data safety answers
+by someone who knows Play policy is worth it.
+
+### 7.2 Stremio
+
+- **Format is open** (the SDK is MIT); reading it is fine. Using Stremio's **hosted** addons
+  (Cinemeta, OpenSubtitles v3) from another app is a grey area in Stremio's terms (5.3 "only for
+  … the Services on Stremio", 5.4.1 no automated extracting). We never preinstall or call them;
+  a user may add them, as they do in other apps (Nuvio). Not a ban, not our action.
+- **Private API** (`api.strem.io`, login, addon sync): not used (section 1).
+- **Format drift**: Stremio can add fields; we ignore unknown ones. Keep the parser lenient.
+
+### 7.3 Addons themselves
+
+- Down, slow, rate-limited, Cloudflare challenges (HTML instead of JSON): treat any non-JSON or
+  non-2xx as "didn't answer" (S6b).
+- Some refuse unknown clients (Comet 403 unconfigured). Nothing to do; show "didn't answer".
+- Debrid placeholders (4.1). Expired links on resume (8.4: never replay a stored source URL).
+- Huge catalogues / huge images: paging caps (5.4); images sized by the list, never full-res.
+- Hostile addon: JSON can't run code; but cap sizes (5.6), escape nothing into HTML (we have none),
+  open links only through `Linking` with http/https/intent checks, never auto-open anything.
+
+### 7.4 Privacy and security
+
+- Addon links are secrets (decision 6). Crash reports (ACRA) must not include them: they never
+  enter JS logs or native logs; `AddonHttp` redacts.
+- Search terms leave the device only to the user's addons; never to Glide's proxy.
+- Phone→TV link transfer (9.3): LAN only, one-time code in the URL, server stops after 5 minutes
+  or one link, accepts one small POST.
+
+### 7.5 Technical
+
+- **TV memory** (1–2 GB boxes): rows render lazily (`FlashList` horizontal), posters downscaled
+  (RN `Image` with `resizeMethod="resize"`), at most ~10 rows loaded at once.
+- **Cleartext**: already allowed for user content (`network_security_config.xml` base-config);
+  Glide's own domains stay pinned to HTTPS. No change.
+- **Haptics, recap, auto-sync on streams**: not possible or not now (section 8).
+
+---
+
+## 8. Glide integration
+
+### 8.1 Player
+
+- Open with the existing route: `navigation.navigate('VideoPlayer', { videoPath: url, videoName,
+  cleanTitle, imdbId, external: { headers }, addon: AddonPlayContext })`. `isNetworkStream` is
+  already true for http(s); `playMode: 'normal'` (no haptics, as for all streams today).
+- New param `addon`: `{ addonId, type, metaId, videoId, title, poster, season?, episode?,
+  bingeGroup?, quality? }`. Used by history, next-episode and subtitles.
+- **Timeouts:** addon sources need connect/read 60 s (debrid resolve). Pass a flag; in
+  `GlidePlayerView.kt` set `DefaultHttpDataSource.Factory().setConnectTimeoutMs(60_000)
+  .setReadTimeoutMs(60_000)` only when it's set.
+- **Placeholder detection:** native: after the first open, read the data source's final URI
+  (`DataSource.getUri()` after redirects); if it matches 4.1's pattern, stop and emit an error
+  code `addon_not_ready` → JS shows S6b and reopens the source sheet.
+- `proxyHeaders.request` → `external.headers` (already sent with every request of that video).
+- Error card: existing `PlayerErrorCard`; add "Choose another source" for addon plays.
+
+### 8.2 Next episode
+
+Existing Up Next / auto-play uses a playlist. For addon series: the next video in `meta.videos`
+order (same season, then next season; skip season 0). Fetch its sources ~30 s before the end;
+pick the same `bingeGroup` (else same addon + quality, else show S6 when the episode starts).
+
+### 8.3 Subtitles
+
+- Addon streams: request subtitles for `videoId` (+ `filename`, `videoSize` from the stream);
+  also take `stream.subtitles`. Show in S7.
+- **Local films too:** when `ContentDetector`/OMDB gives an `imdbId` (already a route param),
+  ask subtitle addons with `tt…` (films) or `tt…:{s}:{e}` (episodes, from `FilenameParser`).
+  Pass `filename` and `videoSize`. Works for SMB/Telegram too.
+- Loading: reuse `SubtitlePickerService` / `ExternalSubtitleStore` (download → parse → cues).
+  Charset: decode as UTF-8; if it has replacement characters, try the language's usual code page
+  (cp1250/1251/1256 …) — check what `SubtitleParser` already does first.
+- SDH detection: existing text-based detection applies to the cues.
+
+### 8.4 History, Recents, Continue watching
+
+- **Never store a source URL as the thing to replay** (debrid links expire within hours). Key
+  addon plays as `addon://{type}/{encodeURIComponent(videoId)}` in `videoHistoryStore`, with the
+  `addon` context (8.1) and poster. Teach `isReplayable` and `NavigationService.isNetworkStream`
+  the `addon` scheme.
+- Opening such an entry (Recents, Discover's Continue watching, title page Resume) → fetch
+  sources → auto-pick "Last used" if found (else S6) → play from the saved position.
+- Recents shows them with the addon poster (no frame extraction: `ThumbnailService` must skip).
+- "Save for later" (bookmark on S5) = a history entry at position 0 with a `saved` flag; shown in
+  Discover's Continue watching. No separate library (decision 13).
+
+### 8.5 Things that stay off for addon plays
+
+- **Haptics:** the engine analyses the film's whole audio (`haptic/HapticAnalysis.kt`); for a
+  stream that means downloading the film. Off, as for all streams.
+- **Recap:** off for streams today (`usePlayerRecap.ts`: `isNetworkStream` → not eligible). It
+  only needs subtitle cues + an IMDb id, so it **could** work with addon subtitles: later.
+- **Auto-sync of subtitles:** reads audio from local files only. Manual sync and "pick a line"
+  work.
+- Bookmarks/chapters: as for other streams.
+
+### 8.6 Live TV channels (`tv` type)
+
+- **Rows:** `tv` catalogues show as rows of square tiles (`posterShape` usually `square`, else
+  the poster cropped to square). Catalogues whose `extra` requires `date` (programme guides) are
+  skipped. `channel` type (YouTube) rows are hidden.
+- **Channel page (S5b):** from `/meta/tv/{id}.json` if an addon has it; else the MetaPreview.
+  `hasScheduledVideos`/`videos` schedules are ignored (no guide in this release).
+- **Sources:** `/stream/tv/{channelId}.json` (channel id, not a programme id). Usually HLS
+  `.m3u8`, often with `proxyHeaders.request` (User-Agent, Referer, Origin): send them (8.1).
+  Some point to a proxy service URL (e.g. a MediaFlow proxy): just another http link.
+- **Player in live mode:** media3 reports `isCurrentMediaItemLive`. Check in Session 6b what
+  `GlidePlayer` does with a live HLS today (seek bar, duration, resume). Wanted: a LIVE badge
+  instead of the end time; seek bar only within the window the stream keeps ("seekable range"),
+  with a "Go live" button when behind; no resume prompt; no Up Next; history keeps the channel
+  as "watched recently" without a position (Recents shows it, opening it plays live).
+- **Errors:** live feeds die often: on a playback error, try the next source of the same channel
+  once, then show the error card with "Choose another source".
+- **Headers are per source**: store them with the source only in memory; history keeps only the
+  channel id (8.4 rule: re-fetch sources).
+
+---
+
+## 9. Code plan
+
+### 9.1 New files (JS)
+
+- `src/services/addons/types.ts` — Manifest, Catalog, MetaPreview, Meta, Video, Stream, Subtitle.
+- `src/services/addons/parse.ts` — lenient parsing/normalising of every response (string/object
+  resources, legacy extras, relative logos, unknown fields dropped, size caps). Pure; unit-tested.
+- `src/services/addons/url.ts` — base from manifest link, `stremio://`, building resource URLs
+  with extras, redacting for logs. Pure; unit-tested.
+- `src/services/addons/route.ts` — handles(addon, resource, type, id), rows, searchable
+  catalogues, id bridging. Pure; unit-tested.
+- `src/services/addons/http.ts` — `AddonHttp` (5.6).
+- `src/services/addons/AddonService.ts` — install/preview/refresh/remove, rows, page, meta,
+  streams (async iterator per addon), subtitles.
+- `src/services/addons/streams.ts` — filtering, grouping, labels/tags, last-used match. Pure.
+- `src/store/addonStore.ts` — zustand + MMKV `glide_addons` (5.2).
+- Screens: `src/screens/addons/AddonsScreen.tsx` (S1), `AddonDetailScreen.tsx` (S3),
+  `DiscoverScreen.tsx` (S4), `CatalogScreen.tsx` (S4b), `DiscoverSearchScreen.tsx` (S4c),
+  `TitleScreen.tsx` (S5, S9 layout on TV), `TvAddAddonScreen.tsx` (S10).
+- Components: `src/components/addons/AddAddonSheet.tsx` (S2/S2b/S2c), `SourceSheet.tsx`
+  (S6/S6b; side panel on TV), `PosterRow.tsx`, `PosterCard.tsx`.
+
+### 9.2 Changed files
+
+- `src/navigation/RootNavigator.tsx` — Discover tab/rail item (only when rows exist); stack
+  screens.
+- `src/types/index.ts` — route params (`Addons`, `AddonDetail`, `Catalog`, `DiscoverSearch`,
+  `Title`, `TvAddAddon`), `VideoPlayer.addon`.
+- `src/screens/SettingsScreen.tsx` — "Addons" section/row.
+- `src/screens/VideoPlayerScreen.tsx` + `src/hooks/video-player/usePlayerTracks.ts` +
+  `SubtitlePickerService.ts` — addon subtitles group; addon context; next episode; errors.
+- `src/store/videoHistoryStore.ts`, `src/services/NavigationService.ts`,
+  `src/screens/RecentsScreen.tsx`, `ThumbnailService.ts` — `addon://` entries.
+- `android/.../player/GlidePlayerView.kt` — long timeouts flag; placeholder detection.
+- `android/.../smb/Smb.kt` → shared `Secrets` + a `GlideSecrets` JS module.
+- `AndroidManifest.xml` — `ACTION_SEND` `text/plain` on the main activity (share a link to Glide
+  → S2). **Not** a `stremio://` scheme (it would grab Stremio's links and use its name).
+- `GlideNativeModule.API_LEVEL` bump (JS checks it before showing the TV QR and timeouts).
+- Backup rules: exclude `glide_addons`.
+
+### 9.2a Share to Glide
+
+A link shared from the phone's browser (text containing `…/manifest.json` or `stremio://…`) opens
+the Add sheet with it filled in. Other shared text: ignored (Glide isn't a text target otherwise).
+
+### 9.3 Phone → TV link transfer (S10)
+
+Native, TV only: a tiny HTTP server (`java.net.ServerSocket`, no new library) on a free port,
+bound to the Wi-Fi address. `GET /a/{code}` serves one small HTML page (a paste field + Send);
+`POST /a/{code}` with the link → JS opens S2 with it. Random 128-bit `code`; stops after one
+link or 5 minutes or leaving the screen. QR drawn with an existing dependency if any (check
+`react-native-svg` + a small QR encoder; else ~200 lines of a pure-TS encoder with a test).
+
+### 9.4 Test tools (ground truth by script)
+
+- `__tests__/addons/*.test.ts` — parse/url/route/streams with **fixture manifests** captured from
+  the real addons in section 4 (secrets stripped) plus edge cases (relative logo, PWA manifest,
+  legacy extras, object resources, `tmdb:` ids, empty `resources` + `configurationRequired`).
+- `scripts/mock-addon.js` — a local Node addon server for device tests: rows of Blender open
+  movies (public CC links), a series with seasons, sources with headers, a redirecting source, a
+  placeholder source (`/videos/downloading_v3.mp4`), a slow addon (25 s), a failing addon (500),
+  a Cloudflare-like HTML answer, a subtitles addon (SRT, cp1251 file, ASS). Run on the PC;
+  phone/TV add `http://<pc-ip>:7000/<variant>/manifest.json`. Store screenshots use this too.
+
+---
+
+## 10. Steps (sessions)
+
+Each session ends with: `npx tsc --noEmit`, `npx jest`, `./gradlew assembleDebug` (when native
+changed). Device checks are batched into the device sessions. Commit per session on `main`
+(AGENTS.md format, no Claude trailer).
+
+- [ ] **Session 1 — engine (no UI).** 9.1 types/parse/url/route/streams/http/AddonService/
+  addonStore; fixtures + tests; `scripts/mock-addon.js`. Check: jest covers every row of section
+  4's table and 5.1–5.5's rules.
+- [ ] **Session 2 — native bits.** Shared `Secrets` + `GlideSecrets`; player timeouts flag and
+  placeholder detection + `addon_not_ready`; `ACTION_SEND text/plain`; backup exclusion;
+  `API_LEVEL` bump. Unit test for the placeholder URL matcher (Gradle).
+- [ ] **Session 3 — Settings › Addons.** S1 (with the Stremio help line and the adult switch),
+  S2/S2b/S2c/S2d, S3, share-to-Glide, clipboard offer, remove/replace/reorder, refresh, adult
+  switch behaviour (decision 8), `ADDONS_ENABLED` flag. TV: reorder buttons.
+- [ ] **Session 4 — Subtitles from addons** (useful on its own: works for local films).
+  S7 group, local-film imdb route, charset, `stream.subtitles`.
+- [ ] **Session 5 — Discover.** S4, S4b, S4c (+ local results), skeletons/errors, tab/rail
+  appearance rule, paging, caching.
+- [ ] **Session 6 — Title page + sources + playback.** S5, S6/S6b, player `addon` context,
+  history `addon://`, Recents/Continue watching, Resume, Save for later, next episode +
+  bingeGroup, external-app sources.
+- [ ] **Session 6b — Live TV.** `tv` rows (square tiles), S5b channel page, live player mode
+  (8.6: LIVE badge, seekable window, Go live, no resume/Up Next), fallback to the next feed,
+  history entry without position. Mock: an HLS "channel" (a Blender film as a looping HLS
+  stream) with required headers, and a dead feed.
+- [ ] **Session 7 — TV.** S8, S9 side panel, S10 transfer server + QR, focus order everywhere.
+- [ ] **Session 8 — one device session (phone + Mi TV)** with `mock-addon.js` and the owner's own
+  addons. Script-driven: add each mock variant, open rows, page, search, play film + episode,
+  next episode, placeholder, slow/failing addon, headers source, subtitles (SRT/cp1251/ASS),
+  resume from Recents after the source URL changed, TV D-pad through every screen, phone→TV QR.
+  Read results from logcat (`[Addons]` lines) and `uiautomator dump`, not by eye.
+- [ ] **Session 9 — paperwork.** `docs/privacy.html` (10.4), Data safety (declare, decision 15),
+  content rating questionnaire (portal + adult opt-in), listing text (no "Stremio", no "free
+  movies", no "live TV channels" wording that suggests TV networks), screenshots (mock addon + Blender
+  films), release notes `release-notes/X.Y.Z.txt` (≤ 500 chars), README line.
+
+### 10.1 Later, maybe
+
+Recap on addon plays (8.5); a programme guide for live TV; Trakt progress sync;
+"Export addons" to a file; trailers; per-addon "Retry" on Discover rows; channel (YouTube) type
+never (needs a YouTube extractor; against YouTube terms).
+
+### 10.4 Privacy policy draft (for `docs/privacy.html`)
+
+> **Addons.** You can add addons: web services run by other people, which you choose by pasting
+> their link. When you use one, Glide sends it what's needed to answer: what you searched for,
+> which film or episode you opened, and the usual details of any web request (your IP address and
+> Glide's name and version). Those services have their own privacy policies; Glide doesn't control
+> them. Glide keeps addon links encrypted on your device and doesn't send them, or what you watch
+> through them, to us.
+
+---
+
+## 11. Open questions
+
+Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
+
+1. Check in Session 6b: what the player does with a live HLS today (8.6).
+2. Check in Session 3: the adult-addon wording in the content rating questionnaire (Session 9
+   needs it; read the questionnaire's current questions).
+3. Check in Session 1: does Stremio keep `:` unencoded in ids in paths (it does in docs examples);
+   the mock and fixtures decide.
+4. Check in Session 4: what `SubtitleParser`/`SubtitlePickerService` already do about charsets.
+5. Check in Session 6: how Up Next/auto-play is built today, to reuse it for addon episodes.
+
+---
+
+## 12. Owner to-do
+
+- [x] Confirm section 2 decisions (2026-11-23).
+- [x] Confirm "no accounts" (section 1) (2026-11-23).
+- [ ] Have one or two of your own addon links ready for Session 8 (e.g. a media-server bridge or
+      a subtitles addon). The mock covers everything else.
+- [ ] Session 9: Play Console Data safety + content rating answers (I'll draft; you submit).
+
+---
+
+## 13. Status
+
+**2026-11-23: research done, design final, plan written.** Nothing built yet.
+
+**2026-11-23: owner answered every open question.** Changes from the first draft: adult addons
+allowed behind an off-by-default switch (was: refused); one in-app "Stremio" help line (was:
+never); live TV channels in the first release (was: later; new S5b, 8.6, Session 6b); release
+together with other features (was: alone; `ADDONS_ENABLED` flag added). Confirmed as drafted: no
+accounts, Data safety declared, Discover as its own tab, phone→TV QR, subtitles for local films.
+Design now 17 screens (added S2d adult, S5b live channel; S1 gained the switch and help line).
+Next: Session 1.
+
+---
+
+## 14. Sources (2026-11-23)
+
+- Addon format: github.com/Stremio/stremio-addon-sdk `docs/protocol.md`, `docs/api/responses/`
+  (`manifest.md`, `meta.md`, `meta.links.md`, `stream.md`, `subtitles.md`, `content.types.md`),
+  `docs/api/requests/` (`defineCatalogHandler.md`, `defineMetaHandler.md`,
+  `defineStreamHandler.md`, `defineSubtitlesHandler.md`), `docs/deep-links.md`, `docs/advanced.md`.
+- Live manifests fetched: v3-cinemeta.strem.io, opensubtitles-v3.strem.io, watchhub.strem.io,
+  v3-channels.strem.io, torrentio.strem.fun, comet.elfhosted.com, mediafusion.elfhosted.com,
+  jackettio.elfhosted.com, the TMDB, Streaming Catalogs, Trakt, MDBList, StreamBridge addons
+  (baby-beamup.club), anime-kitsu.strem.fun, plexio.stream, an AIOStreams instance. USA TV /
+  StremVerse did not answer (unverified).
+- Torrentio behaviour: github.com/TheBeastLT/torrentio-scraper (`addon/crates/addon/src/http/
+  server.rs`, `providers/static_videos.rs`, `infrastructure/ratelimit.rs`).
+- Stremio terms: stremio.com/tos (effective 2020-08-30), clauses 5.3, 5.4.1, 7.10.
+- Stremio on Play: en.wikipedia.org/wiki/Stremio; troypoint.com articles on the Jan 2026 removal
+  and return (19 days).
+- Other clients: nuvio.tv/faq; docs.elfhosted.com/nuvio; github.com/tapframe/NuvioMobile.
+- Google Play: support.google.com/googleplay/android-developer/answer/9888072 (IP),
+  /9898842 (metadata), /10787469 (Data safety), /9898843 and /9859655 (content ratings),
+  /9899234 (enforcement), /9888379 (device and network abuse); support.google.com/legal/answer/3110420.
