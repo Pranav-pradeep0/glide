@@ -158,6 +158,24 @@ describe('rows, search, titles, sources, subtitles', () => {
         expect(await pager.next()).toBeNull();
     });
 
+    it('Discover: a failing or HTML row rejects its page (Retry); See all pages end on an empty page', async () => {
+        await add('fail');
+        await add('html');
+        const rows = await AddonService.rows();
+        expect(rows.map((r: any) => `${r.addonName}: ${r.catalog.name}`)).toEqual([
+            'Mock films: Open movies', 'Mock films: Open series', 'Mock failing: Broken row', 'Mock HTML: Challenge row',
+        ]);
+        await expect(AddonService.page(rows[2])).rejects.toThrow();
+        await expect(AddonService.page(rows[3])).rejects.toThrow();
+        // A genre with one page: the next ask is empty, then the pager stays ended without asking.
+        const pager = AddonService.pager(rows[0], 'Live action');
+        expect(await pager.next()).toHaveLength(1);
+        expect(await pager.next()).toBeNull();
+        const asked = requests.length;
+        expect(await pager.next()).toBeNull();
+        expect(requests).toHaveLength(asked);
+    });
+
     it('search asks each searchable catalogue, search-only ones included', async () => {
         const got: [string, string[]][] = [];
         await AddonService.search('steel', (r: any) => got.push([r.row.key, r.items.map((m: any) => m.name)]));

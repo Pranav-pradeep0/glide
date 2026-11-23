@@ -1,0 +1,154 @@
+// Posters of addon titles and the rows that hold them (docs/addons.md S4, S4b, S4c, S8, 7.5).
+import React, { useState } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+import { FlashList } from '@shopify/flash-list';
+import { Button, Touchable } from '@/components/ui';
+import { usePulseStyle } from '@/components/Skeleton';
+import { useTheme } from '@/hooks/useTheme';
+import { TILE_RATIO } from '@/services/addons/discover';
+import type { MetaPreview, PosterShape } from '@/services/addons/types';
+import { metrics, type } from '@/theme/theme';
+import { IS_TV } from '@/utils/tv';
+
+/** 112 dp on phones, 136 on TV (S4); landscape tiles keep the poster's height band. */
+const BASE = IS_TV ? 136 : 112;
+export const tileWidth = (shape: PosterShape) => (shape === 'landscape' ? Math.round(BASE * 16 / 9) : BASE);
+const GAP = IS_TV ? metrics.space.xl : metrics.space.md;
+// TV: room above and below for the focused tile's ring and 1.05 grow, which the list would clip.
+const FOCUS_ROOM = IS_TV ? metrics.space.md : 0;
+const TEXT_H = (type.caption.lineHeight ?? 16) * 2 + metrics.space.xs;
+
+/**
+ * Opens a title. ponytail: does nothing until Session 6 builds the title page (S5); every poster
+ * in Discover, See all and Search comes through here.
+ */
+export function openTitle(_item: MetaPreview) {}
+
+interface PosterProps {
+    item: MetaPreview;
+    shape: PosterShape;
+    /** Fixed width in a row; absent, the tile fills its grid cell. */
+    width?: number;
+    onPress: (item: MetaPreview) => void;
+}
+
+/** A tile with the addon's picture (downscaled to the tile, 7.5), else its name on a fill; name and year under it. */
+export const PosterCard = React.memo(function Poster({ item, shape, width, onPress }: PosterProps) {
+    const { colors } = useTheme();
+    const [failed, setFailed] = useState(false);
+    const picture = !failed && item.poster;
+    return (
+        <Touchable
+            onPress={() => onPress(item)}
+            accessibilityLabel={item.name}
+            accessibilityHint={item.releaseInfo}
+            style={[styles.card, width !== undefined && { width }]}
+        >
+            <View style={[styles.tile, { aspectRatio: 1 / TILE_RATIO[shape], backgroundColor: colors.surfaceVariant }]}>
+                {picture ? (
+                    <Image
+                        source={{ uri: picture }}
+                        resizeMethod="resize"
+                        resizeMode="cover"
+                        onError={() => setFailed(true)}
+                        style={StyleSheet.absoluteFill}
+                        accessibilityIgnoresInvertColors
+                    />
+                ) : (
+                    <Text style={[type.label, styles.fallback, { color: colors.text }]} numberOfLines={4}>{item.name}</Text>
+                )}
+            </View>
+            <View>
+                <Text style={[type.caption, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
+                <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{item.releaseInfo ?? ' '}</Text>
+            </View>
+        </Touchable>
+    );
+});
+
+/** Title, addon name and an optional "See all" over a row. */
+export function RowHeader({ title, addon, onSeeAll }: { title: string; addon: string; onSeeAll?: () => void }) {
+    const { colors } = useTheme();
+    return (
+        <View style={styles.header}>
+            <View style={styles.headerText}>
+                <Text style={[type.section, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
+                <Text style={[type.caption, { color: colors.textTertiary }]} numberOfLines={1}>{addon}</Text>
+            </View>
+            {onSeeAll && <Button label="See all" variant="ghost" onPress={onSeeAll} accessibilityLabel={`See all of ${title}`} />}
+        </View>
+    );
+}
+
+const rowHeight = (shape: PosterShape) => tileWidth(shape) * TILE_RATIO[shape] + metrics.space.sm + TEXT_H + FOCUS_ROOM * 2;
+
+/** A lazy horizontal row of posters (7.5: only the tiles near the screen are drawn). */
+export function PosterRow({ items, shape, onPress }: { items: MetaPreview[]; shape: PosterShape; onPress: (item: MetaPreview) => void }) {
+    const width = tileWidth(shape);
+    return (
+        <View style={{ height: rowHeight(shape) }}>
+            <FlashList
+                horizontal
+                data={items}
+                keyExtractor={i => `${i.type}/${i.id}`}
+                renderItem={({ item }) => <PosterCard item={item} shape={shape} width={width} onPress={onPress} />}
+                ItemSeparatorComponent={Gap}
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.rowContent}
+            />
+        </View>
+    );
+}
+
+const Gap = () => <View style={{ width: GAP }} />;
+
+/** Grey tiles while a row loads. */
+export function SkeletonRow({ shape = 'poster' }: { shape?: PosterShape }) {
+    const { colors } = useTheme();
+    const pulse = usePulseStyle();
+    const width = tileWidth(shape);
+    return (
+        <Animated.View
+            style={[styles.skeleton, { height: rowHeight(shape) }, pulse]}
+            accessible
+            accessibilityRole="progressbar"
+            accessibilityLabel="Loading"
+        >
+            {Array.from({ length: 6 }, (_, i) => (
+                <View key={i} style={[styles.tile, { width, aspectRatio: 1 / TILE_RATIO[shape], backgroundColor: colors.fillStrong }]} />
+            ))}
+        </Animated.View>
+    );
+}
+
+/** A row that didn't answer (S4): "Couldn't load · Retry". */
+export function RowError({ onRetry }: { onRetry: () => void }) {
+    const { colors } = useTheme();
+    return (
+        <View style={styles.error}>
+            <Text style={[type.body, { color: colors.textSecondary }]}>Couldn't load</Text>
+            <Button label="Retry" icon="refresh-cw" onPress={onRetry} />
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    card: { gap: metrics.space.sm, borderRadius: metrics.radius.md },
+    tile: { borderRadius: metrics.radius.md, overflow: 'hidden', justifyContent: 'flex-end' },
+    fallback: { padding: metrics.space.sm, fontWeight: '700' },
+    header: {
+        flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm,
+        paddingLeft: metrics.gutter, paddingRight: metrics.gutter - metrics.space.sm,
+    },
+    headerText: { flex: 1 },
+    rowContent: { paddingHorizontal: metrics.gutter, paddingVertical: FOCUS_ROOM },
+    skeleton: {
+        flexDirection: 'row', gap: GAP, overflow: 'hidden',
+        paddingHorizontal: metrics.gutter, paddingVertical: FOCUS_ROOM,
+    },
+    error: {
+        flexDirection: 'row', alignItems: 'center', gap: metrics.space.md,
+        paddingHorizontal: metrics.gutter, paddingVertical: metrics.space.md,
+    },
+});

@@ -36,6 +36,8 @@ import { TELEGRAM_AVAILABLE } from '@/services/TelegramService';
 import { ADDONS_ENABLED } from '@/utils/constants';
 import { onSharedAddonLink } from '@/native/GlideNative';
 import { linkHandoff } from '@/services/addons/handoff';
+import { discoverShown } from '@/services/addons/discover';
+import { useAddonStore } from '@/store/addonStore';
 
 /**
  * The player gets its own error boundary.
@@ -315,7 +317,11 @@ function TabIcon({ selected, index, showWhenSelected, children }: {
     return <Animated.View style={[styles.tabIcon, style]}>{children}</Animated.View>;
 }
 
+const discoverIcon = ({ color }: { color: string }) => <Feather name="compass" size={22} color={color} />;
+
 function MainTabs() {
+    // Without an addon offering a row there is no tab, and the bar is exactly as before.
+    const discover = useAddonStore(s => ADDONS_ENABLED && discoverShown(s));
     return (
         <Tab.Navigator
             tabBar={renderTabBar}
@@ -341,6 +347,16 @@ function MainTabs() {
                     tabBarIcon: ({ color }) => <Feather name="clock" size={22} color={color} />,
                 }}
             />
+            {discover && (
+                <Tab.Screen
+                    name="Discover"
+                    getComponent={() => require('@/screens/addons/DiscoverScreen').default}
+                    options={{
+                        title: 'Discover',
+                        tabBarIcon: discoverIcon,
+                    }}
+                />
+            )}
             {/* Phones open Network from the Sources on Home (NetworkShares below): five tabs crowd the bar. */}
             {IS_TV && (
                 <Tab.Screen
@@ -643,6 +659,16 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                 <Stack.Screen
                                     name="AddonDetail"
                                     getComponent={() => require('@/screens/addons/AddonDetailScreen').default}
+                                    options={{ freezeOnBlur: true }}
+                                />
+                                <Stack.Screen
+                                    name="Catalog"
+                                    getComponent={() => require('@/screens/addons/CatalogScreen').default}
+                                    options={{ freezeOnBlur: true }}
+                                />
+                                <Stack.Screen
+                                    name="DiscoverSearch"
+                                    getComponent={() => require('@/screens/addons/DiscoverSearchScreen').default}
                                     options={{ freezeOnBlur: true }}
                                 />
                             </>

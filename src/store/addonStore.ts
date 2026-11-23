@@ -1,5 +1,6 @@
 // Installed addons (docs/addons.md 5.2). The link is a secret: stored only sealed by the Android
 // Keystore, opened into memory for the session, never logged.
+import { useEffect, useMemo, useState } from 'react';
 import { NativeModules } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 import { create } from 'zustand';
@@ -172,4 +173,17 @@ export function activeAddons(s: Pick<AddonState, 'addons' | 'urls' | 'allowAdult
         if (!a.enabled || !url || (a.manifest.adult && !s.allowAdult)) { return []; }
         return [{ id: a.id, base: baseOf(url), manifest: a.manifest, hiddenRows: a.hiddenRows }];
     });
+}
+
+/** `activeAddons` as a hook: null until the links are opened, then follows Settings as it changes. */
+export function useActiveAddons(): ActiveAddon[] | null {
+    const addons = useAddonStore(s => s.addons);
+    const urls = useAddonStore(s => s.urls);
+    const allowAdult = useAddonStore(s => s.allowAdult);
+    const [unlocked, setUnlocked] = useState(false);
+    useEffect(() => {
+        const done = () => setUnlocked(true);
+        useAddonStore.getState().unlock().then(done, done);
+    }, []);
+    return useMemo(() => (unlocked ? activeAddons({ addons, urls, allowAdult }) : null), [unlocked, addons, urls, allowAdult]);
 }

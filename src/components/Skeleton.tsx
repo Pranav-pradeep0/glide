@@ -75,8 +75,8 @@ const ROWS = 10;
 const CARDS = 6;
 const PULSE_MS = 900;
 
-export function SkeletonList({ kind }: { kind: SkeletonKind }) {
-    const { colors } = useTheme();
+/** The bones' opacity pulse; still with reduce motion on. */
+export function usePulseStyle() {
     const reduceMotion = useReducedMotion();
     const pulse = useSharedValue(1);
 
@@ -85,7 +85,12 @@ export function SkeletonList({ kind }: { kind: SkeletonKind }) {
         pulse.value = withRepeat(withTiming(0.5, { duration: PULSE_MS, easing: Easing.inOut(Easing.ease) }), -1, true);
     }, [reduceMotion, pulse]);
 
-    const pulseStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
+    return useAnimatedStyle(() => ({ opacity: pulse.value }));
+}
+
+export function SkeletonList({ kind }: { kind: SkeletonKind }) {
+    const { colors } = useTheme();
+    const pulseStyle = usePulseStyle();
 
     const shape: Shape = SHAPES[kind];
     const bone = { backgroundColor: colors.fillStrong };

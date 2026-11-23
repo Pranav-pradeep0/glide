@@ -529,7 +529,7 @@ pick the same `bingeGroup` (else same addon + quality, else show S6 when the epi
   `DiscoverScreen.tsx` (S4), `CatalogScreen.tsx` (S4b), `DiscoverSearchScreen.tsx` (S4c),
   `TitleScreen.tsx` (S5, S9 layout on TV), `TvAddAddonScreen.tsx` (S10).
 - Components: `src/components/addons/AddAddonSheet.tsx` (S2/S2b/S2c), `SourceSheet.tsx`
-  (S6/S6b; side panel on TV), `PosterRow.tsx`, `PosterCard.tsx`.
+  (S6/S6b; side panel on TV), `Posters.tsx` (poster card, row, skeleton, row error).
 
 ### 9.2 Changed files
 
@@ -592,7 +592,7 @@ changed). Device checks are batched into the device sessions. Commit per session
   switch behaviour (decision 8), `ADDONS_ENABLED` flag. TV: reorder buttons.
 - [x] **Session 4 — Subtitles from addons** (useful on its own: works for local films).
   S7 group, local-film imdb route, charset, `stream.subtitles`.
-- [ ] **Session 5 — Discover.** S4, S4b, S4c (+ local results), skeletons/errors, tab/rail
+- [x] **Session 5 — Discover.** S4, S4b, S4c (+ local results), skeletons/errors, tab/rail
   appearance rule, paging, caching.
 - [ ] **Session 6 — Title page + sources + playback.** S5, S6/S6b, player `addon` context,
   history `addon://`, Recents/Continue watching, Resume, Save for later, next episode +
@@ -828,6 +828,50 @@ Left: not run on a device yet (Session 8: SRT, cp1251 and ASS from the mock, on 
 Addon plays don't bridge ids for subtitles yet (a `tmdb:` source asks only addons that know
 `tmdb:`): Session 6 can pass the title's meta to `AddonService.subtitles`.
 Next: Session 5.
+
+**2026-11-23: Session 5 done (Discover). No native change; API level stays 29.** Built:
+- Tab rule (decision 11): `discoverShown()` in `services/addons/discover.ts`; `MainTabs` adds a
+  "Discover" tab (compass icon) after Recents only while a switched-on, allowed addon whose link
+  opens offers a row not hidden in Settings. Phones: Home, Recents, Discover, Music, Settings; TV
+  rail: after Recents. No addons: the bar and rail are exactly as before. Known without opening
+  links; a link that turns out broken removes the tab once the links are opened.
+- S4 `screens/addons/DiscoverScreen.tsx`: large title, a search field that opens S4c, type chips
+  (All + each row type, labels per 3.2; none when only one type), a row per catalogue (name, addon
+  name, "See all"), grey pulsing tiles while a row loads, "Couldn't load · Retry" per row, rows
+  that answer empty are left out, "Your addons have nothing to show right now" + "Manage addons"
+  once every row answered with nothing or failed. `refreshManifests()` on each focus. A marked
+  place for Continue watching (Session 6).
+- S4b `CatalogScreen.tsx` (route `Catalog { row }`): 3 columns (TV 6), genre chips from the
+  row's `genre` options (All = none; single choice), endless paging with the engine's `pager`
+  (nextSkip/takePage), skeleton first, spinner after, Retry at the end on a failed page.
+- S4c `DiscoverSearchScreen.tsx` (route `DiscoverSearch`): one row per searchable catalogue in
+  addon order (skeleton until it answers, Retry per row, empty answers left out), then "On this
+  phone" ("On this TV") from `useVideoSearch`; 400 ms pause, at least 2 characters.
+- `components/addons/Posters.tsx`: `PosterCard` (Touchable: on TV the shared white 3 dp ring and
+  1.05 grow; picture with `resizeMethod="resize"`, else the name on a fill), `PosterRow`
+  (horizontal FlashList), `RowHeader`, `SkeletonRow`, `RowError`. Tiles 112 dp wide (TV 136),
+  landscape 16:9 wider; `tv` rows square (8.6).
+- `useActiveAddons()` in `addonStore.ts` (null until links are opened); `usePulseStyle()` taken
+  out of `Skeleton.tsx` for the poster bones.
+- Tests: `__tests__/addons/discover.test.ts` (tab rule incl. off/hidden/broken/adult/search-only/
+  channel, row filtering tv/channel/date, tile shape, type chips, search length and debounce with
+  fake timers); engine.test.ts: failing and HTML rows reject their page, a pager stays ended
+  without asking again.
+Choices made:
+- Tapping a poster does nothing visible yet: every poster goes through `openTitle()` in
+  `Posters.tsx`, which Session 6 points at the title page.
+- Every row's first page is asked at once when Discover opens (small JSON, cached 5.6; OkHttp
+  limits requests per host); the vertical FlashList draws only the rows near the screen, so
+  posters load for about as many rows as fit (7.5). Rows show their first page only; See all pages.
+- Rows whose first page is empty are hidden rather than shown empty; failed rows stay with Retry.
+- Type chips only with two or more types (a lone "All" + one type chip filters nothing).
+- The focus ring is the shared Touchable's (white in the dark theme, 3 dp, 1.05 on TV) around the
+  whole card, not only the picture. S8's "focused title's details above the rows" is Session 7.
+- The phone design's field on Discover is a button that opens the search screen, as on TV.
+- Search's local result rows play on tap and on "more" (no options sheet there).
+Left: not run on a device with addons yet (Session 8). The mock has no `tv` row yet (Session 6b
+adds the HLS channel). Rows don't page sideways (See all does).
+Next: Session 6.
 
 ---
 

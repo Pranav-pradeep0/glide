@@ -1,0 +1,122 @@
+// See all (docs/addons.md S4b): one row as a grid, genre chips, endless paging (5.4).
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Chip } from '@/components/ui';
+import { EmptyState, ListHeader } from '@/components/VideoRow';
+import { PosterCard, RowError, SkeletonRow, openTitle } from '@/components/addons/Posters';
+import { useTheme } from '@/hooks/useTheme';
+import { AddonService, type Pager } from '@/services/addons/AddonService';
+import { tileShape } from '@/services/addons/discover';
+import type { MetaPreview } from '@/services/addons/types';
+import { metrics } from '@/theme/theme';
+import type { RootStackParamList } from '@/types';
+import { isAbortError } from '@/utils/network';
+import { IS_TV } from '@/utils/tv';
+
+const COLUMNS = IS_TV ? 6 : 3;
+const HALF_GAP = metrics.grid.halfGap;
+
+interface Paged {
+    items: MetaPreview[];
+    loading: boolean;
+    ended: boolean;
+    error: boolean;
+}
+
+export default function CatalogScreen({ navigation, route }: NativeStackScreenProps<RootStackParamList, 'Catalog'>) {
+    const { row } = route.params;
+    const { colors } = useTheme();
+    const insets = useSafeAreaInsets();
+    const genres = row.catalog.extra.find(e => e.name === 'genre')?.options ?? [];
+    const [genre, setGenre] = useState<string | undefined>(undefined);
+    const [paged, setPaged] = useState<Paged>({ items: [], loading: true, ended: false, error: false });
+    // One pager per genre; answers from an older one are dropped.
+    const pager = useRef<Pager | null>(null);
+    const abort = useRef<AbortController | null>(null);
+
+    // Only from callbacks: state changes after the answer, never while an effect runs.
+    const fetchNext = useCallback(() => {
+        const p = pager.current;
+        const signal = abort.current?.signal;
+        if (!p) { return; }
+        p.next(signal).then(
+            items => {
+                if (pager.current !== p) { return; }
+                setPaged(s => ({ items: items ? [...s.items, ...items] : s.items, loading: false, ended: !items, error: false }));
+            },
+            e => {
+                if (pager.current !== p || isAbortError(e)) { return; }
+                setPaged(s => ({ ...s, loading: false, error: true }));
+            },
+        );
+    }, []);
+
+    const more = useCallback(() => {
+        setPaged(s => ({ ...s, loading: true, error: false }));
+        fetchNext();
+    }, [fetchNext]);
+
+    // A new pager per genre; `paged` was reset to loading when the genre was picked.
+    useEffect(() => {
+        abort.current = new AbortController();
+        pager.current = AddonService.pager(row, genre);
+        fetchNext();
+        return () => {
+            abort.current?.abort();
+            pager.current = null;
+        };
+    }, [row, genre, fetchNext]);
+
+    const pickGenre = (g: string | undefined) => {
+        if (g === genre) { return; }
+        setPaged({ items: [], loading: true, ended: false, error: false });
+        setGenre(g);
+    };
+
+    const shape = tileShape(row.catalog.type, paged.items);
+    const first = paged.items.length === 0;
+
+    return (
+        <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+            <ListHeader title={row.catalog.name} subtitle={row.addonName} onBack={IS_TV ? undefined : navigation.goBack} />
+            {genres.length > 0 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
+                    <Chip label="All" selected={!genre} onPress={() => pickGenre(undefined)} />
+                    {genres.map(g => <Chip key={g} label={g} selected={genre === g} onPress={() => pickGenre(g)} />)}
+                </ScrollView>
+            )}
+            {first && paged.loading ? <SkeletonRow shape={shape} />
+                : first && paged.error ? <EmptyState icon="alert-circle" text="Couldn't load" action="Retry" onAction={more} />
+                : first && paged.ended ? <EmptyState text={genre ? `Nothing in ${genre}` : 'Nothing here right now'} />
+                : (
+                    <FlashList
+                        data={paged.items}
+                        numColumns={COLUMNS}
+                        keyExtractor={i => `${i.type}/${i.id}`}
+                        renderItem={({ item }) => (
+                            <View style={styles.cell}><PosterCard item={item} shape={shape} onPress={openTitle} /></View>
+                        )}
+                        onEndReached={paged.loading || paged.ended || paged.error ? undefined : more}
+                        onEndReachedThreshold={1}
+                        ListFooterComponent={paged.error ? <RowError onRetry={more} />
+                            : paged.loading ? <ActivityIndicator color={colors.primary} style={styles.spinner} /> : null}
+                        contentContainerStyle={[styles.grid, { paddingBottom: metrics.space.xxl + insets.bottom + metrics.overscanY }]}
+                        showsVerticalScrollIndicator={false}
+                    />
+                )}
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    flex: { flex: 1 },
+    chipScroll: { flexGrow: 0 },
+    chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter, paddingVertical: metrics.space.sm },
+    // TV: room for the first row's focus ring and grow.
+    grid: { paddingHorizontal: metrics.gutter - HALF_GAP, paddingTop: IS_TV ? metrics.space.md : 0 },
+    cell: { paddingHorizontal: HALF_GAP, paddingBottom: metrics.space.lg },
+    spinner: { padding: metrics.space.lg },
+});

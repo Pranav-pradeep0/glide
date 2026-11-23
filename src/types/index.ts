@@ -1,7 +1,7 @@
 // src/types/index.ts
 import type { NavigatorScreenParams } from '@react-navigation/native';
 import type { PlayerResizeMode } from '../components/VideoPlayer/GlidePlayer';
-import type { AddonPlayContext } from '../services/addons/types';
+import type { AddonPlayContext, Row } from '../services/addons/types';
 
 
 /**
@@ -204,6 +204,10 @@ export type RootStackParamList = {
     /** Settings › Addons. `link` (shared to Glide) or `add` opens the Add sheet. */
     Addons: { link?: string; add?: boolean } | undefined;
     AddonDetail: { id: string };
+    /** See all: one Discover row as a grid (docs/addons.md S4b). */
+    Catalog: { row: Row };
+    /** Search the addons' rows and the videos on the device (S4c). */
+    DiscoverSearch: undefined;
 };
 
 export interface AudioTrack {
@@ -307,6 +311,8 @@ export interface VideoHistoryEntry {
 export type MainTabParamList = {
     Folders: undefined;
     Recents: undefined;
+    /** Only while an addon offers a row (docs/addons.md decision 11). */
+    Discover: undefined;
     /** TV only. */
     Network: undefined;
     /** TV only. */
