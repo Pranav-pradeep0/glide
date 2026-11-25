@@ -1,0 +1,279 @@
+# After addons: Telegram wording, tips on Play, and the GitHub build
+
+Written for: the agent session that starts **after `docs/addons.md` is finished** (its Sessions
+6b–9), and the owner. Planned 2026-11-25. Research was done that day (sources in section 8);
+**unverified** marks what wasn't checked on an official page. Plan each session before coding;
+re-check versions and policy text before relying on them.
+
+---
+
+## 1. Decisions (owner, 2026-11-25) — reopen only with the owner
+
+1. **Glide stays free on Play.** No price, ever (a free Play app can't become paid; closed-test
+   testers would have to buy it).
+2. **Telegram sponsored messages: not needed.** Glide never shows channels
+   (`telegram/TelegramModule.kt` `listable()`; `docs/telegram.md` "Scope"). Telegram API Terms 3.3
+   only covers apps that show channel content. **If channels are ever added, sponsored messages
+   come with them**: TDLib in `android/app/libs/glide-tdlib-release.aar` already has
+   `getChatSponsoredMessages`, `getVideoMessageAdvertisements`, `view/click/report…` (checked
+   2026-11-25). The owner prefers a card between videos over anything on the player.
+3. **Play build earns through optional tips** (Play Billing, consumable one-time products). No
+   feature is locked. No links to other ways to pay inside the Play build.
+4. **A second build for GitHub** (reverses "Play only, no flavor split" in
+   `docs/play-launch-backlog.md`). It has **donation links** and **torrent sources for addons**
+   (reverses `docs/addons.md` decision 2 for the GitHub build only). The Play build never gets
+   torrent code and **never mentions or links to the GitHub build**.
+
+---
+
+## 2. Telegram wording (do first; text only)
+
+Telegram API Terms (https://core.telegram.org/api/terms): 2.2 an unofficial app must say so
+prominently in its store description and any in-app intro; 2.3/2.4 no "Telegram" in the app's
+title, no official Telegram logo; 3.2 list every way the app makes money in all store descriptions.
+If Telegram finds a breach it gives 10 days to fix, then cuts the API key (every install loses
+Telegram).
+
+- **Store listing** (`C:\Users\Pranav\Desktop\glide-play-screenshots\store-listing.txt`, then the
+  owner pastes it into Play Console): add to the full description, near the Telegram paragraph:
+  "Glide is an unofficial app that uses the Telegram API. It isn't made by or affiliated with
+  Telegram."
+- **In-app intro** = the sign-in screen (`src/screens/TelegramScreen.tsx`, the heading block around
+  `title = 'Sign in to Telegram'`). Add the same line as a small secondary text under the lead,
+  every sign-in step, phone and TV.
+- **README** (GitHub): the same line.
+- 2.3/2.4: already fine. App title is "Glide"; the Telegram row uses Feather's generic `send` icon,
+  not Telegram's logo. Keep it that way.
+- 3.2: once tips ship, add to every store description (Play listing and README): "Glide has no ads.
+  You can support it with optional in-app purchases; nothing is locked behind them." (GitHub
+  README: "…with donations (GitHub Sponsors, UPI)".)
+
+---
+
+## 3. Tips on the Play build
+
+### 3.1 Rules (checked 2026-11-25)
+
+- Play Payments policy (answer/9858738) §2: payments for "app functionality, digital content or
+  goods" must use Play billing. §3 exempts only "peer-to-peer payments, online auctions, and tax
+  exempt donations"; a personal developer isn't tax-exempt, so tips go through Play Billing. §4:
+  apps "may not lead users to a payment method other than Google Play's billing system" → no
+  GitHub Sponsors / UPI / Ko-fi links or text in the Play build.
+- Developer Distribution Agreement §4.5: don't use Play to facilitate distribution outside Play →
+  no "get the GitHub version" anywhere in the Play build or listing.
+- Play Billing Library: latest **9.1.0** (2026-06-18). v7 is past its deadline; v8 is required
+  until 2027-08-31. Use 9.1.0 (re-check the release notes first).
+- Consumables: acknowledge/consume each purchase (`consumeAsync`) or it's refunded after 3 days;
+  consuming lets the same person tip again.
+- Fee: 15% on the first $1M a year (15% tier; owner confirms enrolment in Console).
+- Owner needs a **payments profile** (legal name, real address, no PO box) and **PAN** under
+  Payments profile › Settings › India tax info (0.1% withholding with PAN, 5% without). GST only
+  if GST-registered (unverified).
+
+### 3.2 What to build
+
+- Products (Console, by the owner): `tip_small` ₹49, `tip_medium` ₹149, `tip_large` ₹399, one-time,
+  consumable. Prices in other countries: Play's automatic conversion.
+- `playImplementation "com.android.billingclient:billing:9.1.0"` (flavor-only, section 4.1).
+- Native module `BillingModule` in `src/play/java/…`: `products()` (formatted local prices from
+  `queryProductDetailsAsync`), `buy(id)`, consume on success, and on every app start finish any
+  pending/unconsumed purchase (`queryPurchasesAsync`). Emits `purchased` / `cancelled` / `error`.
+  No server: tips unlock nothing, so no verification backend is needed.
+- JS: Settings › About › **"Support Glide"** row → a screen with one short line ("Glide is free
+  and has no ads. If you enjoy it, you can buy the developer a coffee."), three buttons with Play's
+  prices, a thank-you state after a purchase. Remember "has supported" in MMKV only to show a small
+  thanks; nothing else changes. Hidden when Billing is unavailable (no Play Store, some TVs).
+  D-pad reachable with focus states (AGENTS.md "Android TV").
+- No supporter perk for now (alternate icons etc.: later, if asked).
+- Test with license testers (Play Console › Settings › License testing) on the internal track.
+- Data safety: check whether Console asks about purchase history for Play Billing (unverified);
+  privacy page: one line "Tips are processed by Google Play; Glide never sees your payment details."
+
+---
+
+## 4. The GitHub build
+
+### 4.1 Build setup
+
+- **Product flavors** in `android/app/build.gradle`, dimension `store`: `play` and `github`.
+  Play-only code and dependencies in `src/play/`, GitHub-only in `src/github/`. A class with the
+  same name in both (e.g. `com.glide.app.Store`) gives main code one entry point:
+  `Store.torrentSource(): DataSource?` (null on Play), `Store.billing…`. No reflection.
+- **`github` applicationId: `com.glide.player.github`**, launcher label "Glide". Both builds can be
+  installed side by side; data isn't shared. Settings › Version says "GitHub build".
+- **Signing:** a new owner-held key just for this build (`glide-github.p12`, alias `github`),
+  secrets `GITHUB_BUILD_KEYSTORE_BASE64/_PASSWORD/_KEY_PASSWORD/_KEY_ALIAS`, backed up in
+  `Desktop\Glide-secrets`. If it's ever lost, GitHub users reinstall once; Play is unaffected.
+- **JS knows which build it is:** add `store: BuildConfig.FLAVOR` to
+  `GlideNativeModule.getConstants()` → `STORE` in `src/native/GlideNative.ts`. Bump `API_LEVEL`.
+  The JS bundle is shared; GitHub-only screens show only when `STORE === 'github'` **and** their
+  native module exists.
+- **OTA (Stallion) is Play-only.** The `github` flavor gets empty Stallion keys (no OTA). Its users
+  update from GitHub Releases.
+- **Update check (GitHub build only):** once a day, `GET
+  https://api.github.com/repos/Pranav-pradeep0/glide/releases/latest`; if its tag is newer, a row
+  in Settings "Glide X.Y.Z is out" → opens the release page in the browser. No in-app installer, no
+  `REQUEST_INSTALL_PACKAGES`. (Obtainium users need nothing.)
+- **CI** (`.github/workflows/android-ci.yml`): the tag job also runs `assembleGithubRelease` with
+  ABI splits for that flavor only → `Glide-vX.Y.Z-github-arm64-v8a.apk`, `…-armeabi-v7a.apk`,
+  `…-universal.apk`, attached to the GitHub Release. Same FFmpeg/16 KB checks as the Play APK.
+  The Play-signed universal APK stays on the release too, named `Glide-vX.Y.Z-play.apk`. The
+  release text says which is which in one line each. Play's job (`bundlePlayRelease`) is unchanged
+  apart from the task name.
+- Telegram, recap, ACRA, addons: same in both builds. Telegram's terms apply to the GitHub build
+  too (section 2).
+
+### 4.2 Donations in the GitHub build
+
+- Settings › About › **"Support Glide"** (the same row as Play; different screen content by `STORE`):
+  - **GitHub Sponsors**: India is a supported region; payouts via Stripe Connect to an Indian
+    bank account; W-8BEN. Owner sets it up; the button opens the Sponsors page.
+  - **UPI** (Indian donors): button opens `upi://pay?pa=<VPA>&pn=Glide&tn=Support%20Glide&cu=INR`
+    with no `am`, so the donor types the amount; if no UPI app answers, show the VPA with Copy. On
+    TV: a QR of the same link (the addon S10 QR encoder, `docs/addons.md` 9.3). NPCI ended P2P
+    *collect* requests in Oct 2025; a pay link the donor opens isn't a collect request.
+    Whether a personal VPA may take donations is unverified; owner checks with their bank.
+  - Optional third: Liberapay (India via PayPal only) or Ko-fi (PayPal; unverified). Default: skip.
+  - The VPA and Sponsors URL are build constants (`.env` → `JS_ENV`, github flavor only), never in
+    the Play build.
+- README and `docs/privacy.html` (website) may show the Sponsors link and UPI for everyone; that's
+  outside the Play app.
+
+### 4.3 Torrent sources for addons
+
+**What the user sees.** In the GitHub build, the addon source list (`SourceSheet.tsx`, title page
+list) also shows sources that are shared peer to peer, tagged **"P2P"**. Picking one plays it in
+Glide's player while it downloads. Copy stays plain: "P2P", "people sharing this", never
+"torrent" in the main UI (the Settings section may say "P2P (BitTorrent)").
+
+**Engine: libtorrent4j `2.1.0-38`** (`org.libtorrent4j:libtorrent4j` +
+`libtorrent4j-android-arm64` / `-arm` / `-x86_64`, `githubImplementation` only). Not `-39`: it
+needs Android 9 (API 28); Glide's minSdk is 26. MIT, wraps libtorrent 2.1 (BSD-3); used by
+LibreTorrent. arm64/x86_64 libs are 16 KB aligned. Adds ~6 MB per ABI APK. R8: keep
+`org.libtorrent4j.swig.libtorrent_jni`. Rejected: TorrServer (GPL-3), TorrentStream-Android
+(archived 2023), librqbit and anacrolix (no Android build; we'd maintain Rust/Go bridges).
+Maintainer quiet since 2026-02: if it breaks, fall back to building libtorrent ourselves in a
+private repo like `glide-tdlib` (`docs/telegram.md`).
+
+**Reuse the Telegram streaming design.** `telegram/TgWindow.kt` already does "wait at the edge of
+what's downloaded, pull the download ahead of the reader, give up when nothing arrives" behind a
+two-method interface free of TDLib types (`prefixAt(pos)`, `download(offset, limit)`). Session G2
+moves it to `player/StreamWindow.kt` (rename only, tests kept) and the torrent side implements
+that interface:
+
+- `prefixAt(pos)` → bytes from `pos` up to the first piece we don't have (`havePiece`), within the
+  chosen file.
+- `download(offset, limit)` → `resetPieceDeadline` on the old window; `setPieceDeadline` on the
+  pieces of `[offset, offset+limit)` with rising deadlines (`i * 50 ms`). Not plain sequential
+  mode: libtorrent's streaming notes say it stalls on slow peers.
+
+`TorrentDataSource` (github flavor) mirrors `TelegramDataSource`: URI `bt://<infoHash>/<fileIdx>`,
+reads the file from disk through `RandomAccessFile` once `StreamWindow.await` says the bytes are
+there. `SmbAwareDataSource` routes the `bt` scheme to `Store.torrentSource()`; on Play that's null
+→ "file not found" (never reached: JS drops those sources). Trackers ride along out of band (a
+map in `TorrentEngine` keyed by info hash, filled by `TorrentModule.prepare(infoHash, fileIdx,
+trackers)` before playback), not in the URI.
+
+**`TorrentEngine`** (github flavor, one `SessionManager` per process):
+
+- Started on first use, stopped 2 minutes after the last torrent closes (so Next episode reuses
+  it). Lives as long as the player, including background play under `GlidePlayerService`.
+- Add: magnet from the info hash + the addon's `sources` (`tracker:` entries; `dht:` means DHT is
+  enough). All files priority 0 except `fileIdx` (if the addon gave none: the largest video file).
+- On open, short deadlines first for the file's first pieces **and its last ~2 MB** (MP4 `moov`,
+  MKV `Cues` live there and the player reads them before starting).
+- Low-RAM settings: `connections_limit` 60, `active_downloads` 1, small `max_queued_disk_bytes`
+  and `send_buffer_watermark`; armv7: try POSIX disk I/O instead of mmap (measure on the Mi TV).
+- Upload: on while watching (peers need it), capped at 200 KB/s; **no seeding after** the player
+  closes: the torrent is removed.
+- Storage: `cacheDir/torrents`, capped at min(4 GB, 25% of free space); oldest removed first;
+  everything deleted on "Clear cache". No storage permission.
+- No metadata after 60 s, or no peers for 60 s → error `p2p_no_peers` → "No one is sharing this
+  right now" + "Choose another source" (existing addon error card path).
+- Progress for the buffering overlay: peers, download speed, % of the read-ahead window, emitted
+  every second while buffering ("Connecting to 14 people · 2.1 MB/s").
+
+**JS changes**
+
+- `services/addons/streams.ts` `buildSources`: keep `infoHash` streams when `P2P_AVAILABLE`
+  (`STORE === 'github'` + `TorrentModule` present + the user's switch on), with tag "P2P". Usenet,
+  archives, YouTube stay dropped in every build. Play behaviour unchanged (decision 2 there).
+- Playing one: `TorrentModule.prepare(...)`, then the player route with `videoPath:
+  bt://hash/idx` and the usual `addon` context (history keys stay `addon://…`, so resume
+  re-fetches sources: `docs/addons.md` 8.4).
+- `NavigationService.isNetworkStream` / player checks treat `bt://` as a stream (no haptics,
+  no frame thumbnails), like `tg://`.
+- Settings › **P2P (BitTorrent)** section, GitHub build only:
+  - "Use P2P sources" (on by default)
+  - "Only on Wi-Fi" (on by default; on mobile data the sources show greyed with "Wi-Fi only")
+  - "Space used: 1.2 GB · Clear"
+- First P2P play shows a one-time sheet: "P2P sources download from other people and share the
+  parts you've downloaded while you watch. Others can see your IP address. Only play what you have
+  the right to watch." OK / Cancel.
+- `LicencesSheet`: GitHub build adds libtorrent4j (MIT), libtorrent (BSD-3), Boost (BSL-1.0),
+  OpenSSL (Apache-2.0), libdatachannel (MPL-2.0, with a link to its source); texts bundled in
+  `src/github/assets`. Don't use libtorrent's author's name to promote Glide.
+
+**Copyright stance (GitHub build too).** Still no preinstalled addons, no addon list, no
+suggestions (`docs/addons.md` decisions 1–4). GitHub's Acceptable Use has no rule against P2P
+clients; it bans infringing content. The repo and README never name or link torrent addons or
+show copyrighted titles. Screenshots: Blender films via `scripts/mock-addon.js` with a torrent
+variant (add it in Session G2: a public-domain film's real info hash, e.g. Sintel's).
+
+---
+
+## 5. Sessions
+
+Each ends with `npx tsc --noEmit`, `npx jest`, and `./gradlew assemblePlayDebug assembleGithubDebug`
+when native changed. Commit on `main` per AGENTS.md (no Claude trailer). Device checks batched.
+
+- [ ] **T — Telegram wording** (section 2). Can be done any time, ideally before the production
+  listing goes live. Owner pastes the listing text.
+- [ ] **G1 — Flavors + Play tips.** Flavors, `Store` class, `store` constant, `API_LEVEL` bump; CI
+  task renames; Billing 9.1.0 module + Support screen (Play); license-tester run on the internal
+  track. Check: the Play AAB has no `org/libtorrent4j` and no GitHub URLs (`unzip`/`grep` in CI).
+- [ ] **G2 — GitHub build + donations.** Signing, CI GitHub APKs, update check, Support screen
+  (GitHub), README. `TgWindow` → `StreamWindow` rename (tests green before going further).
+- [ ] **G3 — Torrent engine (native).** `TorrentEngine`, `TorrentDataSource`, `TorrentModule`,
+  scheme routing, errors, progress events. JVM tests for the piece maths (byte range → pieces,
+  `prefixAt` across piece holes, tail-first plan) with a fake engine, like `TgWindow`'s tests.
+- [ ] **G4 — Torrent UI (JS).** Sources "P2P", Settings section, first-use sheet, Wi-Fi rule,
+  buffering overlay text, licences. Jest for `buildSources` per build.
+- [ ] **G5 — Device session** (phone + Mi TV, GitHub build): mock torrent source, a real
+  public-domain torrent, seek near the end, MKV and MP4, Next episode, background play, airplane
+  mode mid-play (error, not endless buffering), cache cap, TV RAM (`dumpsys meminfo`). Script it;
+  read results from logcat `[P2P]` lines.
+- [ ] **G6 — Paperwork.** Store descriptions (3.2 monetization line), privacy page (tips, P2P IP
+  note on the GitHub build), release notes, Data safety for Billing if asked.
+
+## 6. Owner to-do
+
+- [ ] Paste the Telegram line into the Play listing (Session T).
+- [ ] Payments profile + PAN in Play Console; create the three tip products; add license testers.
+- [ ] GitHub Sponsors profile (India, bank, W-8BEN). Choose the UPI VPA (check with your bank).
+- [ ] Make the GitHub signing key and add the 4 secrets (commands given in Session G2).
+
+## 7. Risks
+
+- **Play account**: the GitHub build is separate, but Google could connect it to the developer.
+  Keep the Play build, listing and in-app text free of any pointer to it; keep the repo free of
+  piracy pointers. Not legal advice.
+- **IP exposure** for P2P users: told plainly once (4.3); no VPN advice in the app.
+- **libtorrent4j maintenance**: one maintainer, quiet 9 months; pinned version, fallback noted.
+- **TV storage/RAM**: cache cap and connection limits; measured in G5.
+
+## 8. Sources (2026-11-25)
+
+Telegram: core.telegram.org/api/terms, /api/sponsored-messages, TDLib class pages
+(`getVideoMessageAdvertisements`, `getChatSponsoredMessages`); classes found in the bundled AAR.
+Play: support.google.com/googleplay/android-developer/answer/9858738 (Payments), /9888379
+(Device and network abuse), /112622 (service fee), /7161426 (payments profile), /9384608 (India
+tax); play.google/developer-distribution-agreement.html §4.5;
+developer.android.com/google/play/billing/release-notes and /deprecation-faq.
+Donations: docs.github.com/en/sponsors (regions, payouts), liberapay.com/about/global,
+developers.google.com/pay/india/api/android/in-app-payments (UPI link params), news of NPCI's
+Oct 2025 P2P-collect end (circular itself not read).
+Torrent: github.com/aldenml/libtorrent4j, repo1.maven.org/maven2/org/libtorrent4j (jars checked
+for API level and alignment), LibreTorrent's `libs.versions.toml`, libtorrent.org/streaming.html,
+/upgrade_to_2.0-ref.html, github.com/ikatson/rqbit, github.com/anacrolix/torrent, TorrServer and
+TorrentStream-Android repos. GitHub Acceptable Use Policies.

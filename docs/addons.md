@@ -56,7 +56,8 @@ Status: **confirmed by the owner 2026-11-23** (questions asked one by one; answe
    which media3 already handles: `media3-exoplayer-hls`/`-dash` are in `android/app/build.gradle`).
    **Never** torrents (`infoHash`), Usenet (`nzbUrl`), archives (`rarUrls`, `zipUrls` …), not even
    on the GitHub APK. Those streams are dropped silently: no count, no "N hidden", no message
-   that names them.
+   that names them. **Changed 2026-11-25 (owner):** a separate GitHub build will play torrent
+   sources; the Play build stays as above. Plan: `docs/after-addons.md` section 4.3.
 3. **`externalUrl` streams** (e.g. "open in Netflix") open outside Glide: the browser, or on TV
    the addon's Android intent if it gave one. `ytId` streams (YouTube) are dropped.
 4. **"Stremio" only in one in-app help line**, never in the Play listing or screenshots (owner,

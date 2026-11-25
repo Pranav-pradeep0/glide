@@ -14,7 +14,15 @@ RN layer, competitor gap). Line numbers are from that date; re-check before edit
 - Play developer account: created on owner's personal Google account, in verification.
 - Done: `3da5cef` screens 4.30.0 (fixes reanimated #10734 SIGSEGV; reanimated 4.7.1 now unblocked).
 
-## RESUME HERE (state at 2026-11-13)
+## RESUME HERE (state at 2026-11-25)
+
+- Closed test passed; owner applying for production with 3.2.1. Then promote that build
+  (staged rollout) and set `PLAY_RELEASE_STATUS` back from `draft`.
+- Addons work (`docs/addons.md`) is on main, unpushed, unreleased.
+- **After addons: `docs/after-addons.md`** (Telegram "unofficial" wording, Play tips, a GitHub
+  build with donations and P2P sources). It reverses "Play only, no flavor split" above.
+
+## State at 2026-11-13
 
 - 3.1.1 is in Closed testing: 12 testers opted in since 2026-11-11; apply for production
   ~2026-11-25 (owner adds 2-3 spare testers so one drop-out doesn't reset the 14 days).
