@@ -146,14 +146,22 @@ list) also shows sources that are shared peer to peer, tagged **"P2P"**. Picking
 Glide's player while it downloads. Copy stays plain: "P2P", "people sharing this", never
 "torrent" in the main UI (the Settings section may say "P2P (BitTorrent)").
 
-**Engine: libtorrent4j `2.1.0-38`** (`org.libtorrent4j:libtorrent4j` +
-`libtorrent4j-android-arm64` / `-arm` / `-x86_64`, `githubImplementation` only). Not `-39`: it
-needs Android 9 (API 28); Glide's minSdk is 26. MIT, wraps libtorrent 2.1 (BSD-3); used by
-LibreTorrent. arm64/x86_64 libs are 16 KB aligned. Adds ~6 MB per ABI APK. R8: keep
-`org.libtorrent4j.swig.libtorrent_jni`. Rejected: TorrServer (GPL-3), TorrentStream-Android
-(archived 2023), librqbit and anacrolix (no Android build; we'd maintain Rust/Go bridges).
-Maintainer quiet since 2026-02: if it breaks, fall back to building libtorrent ourselves in a
-private repo like `glide-tdlib` (`docs/telegram.md`).
+**Engine: libtorrent4j `2.1.0-39`** (latest, 2026-02-07; `org.libtorrent4j:libtorrent4j` +
+`libtorrent4j-android-arm64` / `-arm` / `-x86_64`, `githubImplementation` only). It needs
+Android 9 (API 28), so the **`github` flavor sets `minSdk 28`** (owner, 2026-11-25: Android 8
+doesn't matter); the Play flavor keeps 26 (raise it too only if Play's stats show no Android 8).
+MIT, wraps libtorrent 2.1 (BSD-3), BitTorrent v2 included; LibreTorrent runs on it.
+arm64/x86_64 libs are 16 KB aligned. Adds ~6 MB per ABI APK. R8: keep
+`org.libtorrent4j.swig.libtorrent_jni`. Re-check Maven Central for a newer build before adding.
+
+Alternatives checked 2026-11-25:
+- **librqbit 9.1.0** (Rust, Apache-2.0, very active, built-in streaming that blocks until pieces
+  arrive and prioritises them): the best fallback. Costs a JNI layer + `cargo-ndk` build in a
+  private repo like `glide-tdlib`, and its streaming duplicates what `StreamWindow` already does.
+  Switch to it if libtorrent4j (one maintainer, quiet since 2026-02) breaks on a new Android/NDK.
+- Webtor "Torrent Player" engine (Rust, MPL-2.0): not published as a library; we'd vendor source.
+- anacrolix/torrent (Go, MPL-2.0): gomobile + Go runtime; no gain over the above.
+- TorrServer (GPL-3: can't ship in a closed app), TorrentStream-Android (archived 2023).
 
 **Reuse the Telegram streaming design.** `telegram/TgWindow.kt` already does "wait at the edge of
 what's downloaded, pull the download ahead of the reader, give up when nothing arrives" behind a
@@ -259,7 +267,9 @@ when native changed. Commit on `main` per AGENTS.md (no Claude trailer). Device 
   Keep the Play build, listing and in-app text free of any pointer to it; keep the repo free of
   piracy pointers. Not legal advice.
 - **IP exposure** for P2P users: told plainly once (4.3); no VPN advice in the app.
-- **libtorrent4j maintenance**: one maintainer, quiet 9 months; pinned version, fallback noted.
+- **libtorrent4j maintenance**: one maintainer, quiet 9 months; pinned version, librqbit fallback (4.3).
+- **Versions**: always the latest stable of every new dependency (owner, 2026-11-25); check Maven
+  Central / release notes at the start of each session, not this doc's numbers.
 - **TV storage/RAM**: cache cap and connection limits; measured in G5.
 
 ## 8. Sources (2026-11-25)
