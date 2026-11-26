@@ -412,3 +412,72 @@ describe('playing a title from the mock (Session 6)', () => {
         expect(await AddonService.pick(meta, next, { addonId: 'someone.else', bingeGroup: 'x' }, addonId)).toBeNull();
     });
 });
+
+describe('live TV channels from the mock (Session 6b, 8.6)', () => {
+    const { fallbackParams, filmVideoId, isFilm, nextFeed, playerParams, storedContext } = require('../../src/services/addons/play');
+    const { discoverRows } = require('../../src/services/addons/route');
+    const { livePlaylist } = require('../../scripts/mock-addon.js');
+    const feeds = async (id: string) => {
+        const { meta } = await AddonService.meta('tv', id);
+        const answers: any[] = [];
+        await AddonService.streams('tv', filmVideoId(meta), { meta }, (r: any) => answers.push({ ...r, state: 'done' }));
+        return { meta, answers, play: buildSources(answers).play };
+    };
+
+    it('lists the channel row as square tiles and skips the programme guide row', async () => {
+        await add('live');
+        const rows = discoverRows(activeAddons(store()));
+        expect(rows.map((r: any) => r.catalog.id)).toEqual(['channels']);
+        const items = await AddonService.page(rows[0]);
+        expect(items.map((i: any) => i.id)).toEqual(['gm:ch1', 'gm:ch2', 'gm:ch3']);
+        expect(items[0].posterShape).toBe('square');
+    });
+
+    it('a channel plays by its own id; its guide in `videos` is ignored', async () => {
+        await add('live');
+        const { meta, play } = await feeds('gm:ch1');
+        expect(meta.videos).toHaveLength(1);
+        expect(isFilm(meta)).toBe(true);
+        expect(filmVideoId(meta)).toBe('gm:ch1');
+        expect(play.map((s: any) => s.stream.url)).toEqual([`http://${HOST}/live/hls/ch1.m3u8`, `http://${HOST}/live/dead/ch1.m3u8`]);
+        expect(play[0].stream.headers).toEqual({ 'X-Glide-Mock': 'yes', Referer: `http://${HOST}/` });
+    });
+
+    it('a failed feed falls back to the next one once, which is not kept in history', async () => {
+        await add('live');
+        const { meta, answers, play } = await feeds('gm:ch2');
+        // The first feed is dead: its player carries the live one, with its headers.
+        const params = playerParams(meta, undefined, play[0], nextFeed(answers, play[0]));
+        expect(params.addon.fallback).toMatchObject({ url: `http://${HOST}/live/hls/ch2.m3u8`, headers: { 'X-Glide-Mock': 'yes' } });
+        expect(storedContext(params.addon).fallback).toBeUndefined();
+        const next = fallbackParams(params);
+        expect(next.videoPath).toBe(`http://${HOST}/live/hls/ch2.m3u8`);
+        expect(next.external.headers['X-Glide-Mock']).toBe('yes');
+        expect(next.addon.fallback).toBeUndefined();
+        expect(fallbackParams(next)).toBeNull();
+        // Picking the last feed wraps to the first; a channel with one feed has none.
+        expect(nextFeed(answers, play[1]).stream.url).toBe(play[0].stream.url);
+        const only = await feeds('gm:ch3');
+        expect(nextFeed(only.answers, only.play[0])).toBeUndefined();
+    });
+
+    it('the live feed needs its headers; the dead one is gone', () => {
+        expect(handle('GET', '/live/hls/ch1.m3u8', {}).status).toBe(403);
+        expect(handle('GET', '/live/hls/ch1.m3u8', { 'x-glide-mock': 'yes' }).status).toBe(200);
+        expect(handle('GET', '/live/dead/ch1.m3u8', {}).status).toBe(404);
+    });
+
+    it('the playlist is a live window that slides every 10 s and loops the film', () => {
+        const at = (s: number) => livePlaylist(s * 1000) as string;
+        const seq = (p: string) => Number(/#EXT-X-MEDIA-SEQUENCE:(\d+)/.exec(p)![1]);
+        expect(at(1000)).not.toContain('#EXT-X-ENDLIST');
+        expect(at(1000).match(/#EXTINF/g)).toHaveLength(18);
+        expect(seq(at(1009))).toBe(seq(at(1000)));
+        expect(seq(at(1010))).toBe(seq(at(1000)) + 1);
+        // Segment 63 is the film's first again, after a discontinuity.
+        const loop = at(620); // window from segment 62
+        expect(loop).toContain('#EXT-X-DISCONTINUITY\n#EXTINF:10.000,\nhttps://test-streams.mux.dev/x36xhzz/url_0/url_462/');
+        expect(loop).toContain('#EXT-X-DISCONTINUITY-SEQUENCE:0');
+        expect(at(630)).toContain('#EXT-X-DISCONTINUITY-SEQUENCE:1');
+    });
+});

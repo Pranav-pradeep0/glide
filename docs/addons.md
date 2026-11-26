@@ -598,14 +598,14 @@ changed). Device checks are batched into the device sessions. Commit per session
 - [x] **Session 6 — Title page + sources + playback.** S5, S6/S6b, player `addon` context,
   history `addon://`, Recents/Continue watching, Resume, Save for later, next episode +
   bingeGroup, external-app sources.
-- [ ] **Session 6b — Live TV.** `tv` rows (square tiles), S5b channel page, live player mode
+- [x] **Session 6b — Live TV.** `tv` rows (square tiles), S5b channel page, live player mode
   (8.6: LIVE badge, seekable window, Go live, no resume/Up Next), fallback to the next feed,
   history entry without position. Mock: an HLS "channel" (a Blender film as a looping HLS
   stream) with required headers, and a dead feed.
 - [ ] **Session 7 — TV.** S8, S9 side panel, S10 transfer server + QR, focus order everywhere.
 - [ ] **Session 8 — one device session (phone + Mi TV)** with `mock-addon.js` and the owner's own
   addons. Script-driven: add each mock variant, open rows, page, search, play film + episode,
-  next episode, placeholder, slow/failing addon, headers source, subtitles (SRT/cp1251/ASS),
+  next episode, placeholder, slow/failing addon, headers source, live channels (Go live, feed fallback), subtitles (SRT/cp1251/ASS),
   resume from Recents after the source URL changed, TV D-pad through every screen, phone→TV QR.
   Read results from logcat (`[Addons]` lines) and `uiautomator dump`, not by eye.
 - [ ] **Session 9 — paperwork.** `docs/privacy.html` (10.4), Data safety (declare, decision 15),
@@ -634,7 +634,8 @@ never (needs a YouTube extractor; against YouTube terms).
 
 Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
 
-1. Check in Session 6b: what the player does with a live HLS today (8.6).
+1. ~~Check in Session 6b: what the player does with a live HLS today (8.6).~~ Answered in
+   Session 6b (see its Status entry).
 2. ~~Adult-addon wording in the content rating questionnaire~~ Answered in Session 3
    (**unverified live**: the questionnaire is inside the Play Console, behind the owner's sign-in;
    Session 9 reads the real questions and adjusts). The IARC questionnaire has no free text: it
@@ -962,6 +963,51 @@ Next: Session 6b (live TV).
   `links`) and the running time in the info line. Shows keep the sheet for episodes. The sheet's
   caption no longer sits further in than its heading. `SourceSheet.tsx` now exports `useSources`
   and `SourceList`; `play.ts` gained `bestSource` and `credits` (tested).
+
+**2026-11-26: Session 6b done (live TV). Native API level 30.** Built:
+- What the player did with a live HLS before (question 1, read from the code): native already
+  loaded it as live (`isLive` in the load event, duration 0) and went back to the live edge when
+  it fell out of the window; JS ignored `isLive`. Progress then reported the window itself: the bar
+  showed the window's length as the end time, the place jumped back a segment at each playlist
+  refresh, history saved that place, and the resume prompt offered it next time. No Up Next
+  (credits are skipped for live, and a channel has no next episode).
+- Native (`GlidePlayerView.eventMap`): for a live stream, duration = its live point (media3's
+  default position: the window less the hold-back) and the place is capped there. Played live, the
+  place stays at the end while the window slides, so the bar reads how far behind you are and
+  "Go live" is a seek to the end. Streams that never learn a length (RTSP) are as before.
+- Player: `isLive` in the player state. The time row shows a red LIVE badge instead of the times;
+  more than 10 s behind, the time behind on the left and a "Go live" button (also plays) instead
+  of the badge. Channels (`addon.type === 'tv'`): no resume prompt. No live stream saves a place:
+  the history entry from the view count stays without one, and Recents labels it "Live".
+- Fallback (8.6): the channel page gives the player the next feed in list order (wrapping);
+  on an error (not `addon_not_ready`) the player replaces itself with that feed once, with its
+  headers, and without a further fallback; then the error card with "Choose another source". The
+  fallback lives in the route params only; `storedContext` drops it.
+- S5b (a `tv` branch of `TitleScreen`): square logo (poster, else logo, else a TV icon), name,
+  LIVE pill, addon name, description, "Watch live", feeds listed below (the film layout), the
+  footnote, "More from <addon>" (that addon's first channel row, without this channel; opening
+  one pushes a new page). No bookmark. `isChannel()` in `play.ts`: a channel is played by its own
+  id and counts as a film, so a guide in `videos` is ignored and there is no Up Next.
+- History: opening a channel from Recents always plays (last time's feed, else the only one);
+  channels stay out of Discover's Continue watching.
+- Mock: variant `live` (`http://<pc-ip>:7000/live/manifest.json`): channel 1 (live feed that needs
+  `X-Glide-Mock` + `Referer`, then a dead one), channel 2 (dead first: tests the fallback),
+  channel 3 (dead only, no logo: the error card), a Guide row needing `date` (skipped). The
+  live feed is Big Buck Bunny from Mux's public HLS test copy, 63 segments of 10 s, as a
+  3-minute window that slides every 10 s on the PC's clock and loops with a discontinuity.
+- Tests: engine.test.ts (rows, guide ignored, feeds and headers, fallback once and not stored,
+  header check, the playlist sliding and looping); play.test.ts (Continue watching, Recents route).
+Choices made:
+- The bar spans up to the live point, not the whole window: the last part of the window (the
+  hold-back) is where the player waits for new segments; seeking into it only rebuffers.
+- "Go live" shows past 10 s behind (about one segment): closer than that, the place moves in
+  segment steps anyway.
+- Rows, square tiles and skipping guide rows were already done in Session 5; unchanged.
+Left: not run on a device yet (Session 8: watch channel 1 live, pause past 10 s and Go live,
+channel 2 switching feeds, channel 3's error card, Recents → plays live, the D-pad reaching Go
+live on TV). The mock's segments come from test-streams.mux.dev; if that goes, any HLS VOD with
+even segments will do.
+Next: Session 7 (TV).
 
 ---
 

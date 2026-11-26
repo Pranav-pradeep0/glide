@@ -43,7 +43,7 @@ export const PLAYER_CONSTANTS = {
 
 export interface PlayerLoadData {
     duration: number;
-    /** A live stream: duration is 0, as it may have no known length. */
+    /** A live stream: duration is 0 here; progress then reports up to its live point (0 if none). */
     isLive?: boolean;
     /** False for a file without an index (a Matroska file without Cues): it only plays through. */
     seekable?: boolean;
@@ -286,6 +286,8 @@ export interface PlayerState {
     isSeeking: boolean;
     playerStopped: boolean;
     errorText: string | null;
+    /** A live stream: duration is its live point (native caps the position there), not a length. */
+    isLive: boolean;
 }
 
 export interface PlayerSettings {

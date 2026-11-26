@@ -240,6 +240,15 @@ describe('Continue watching (8.4)', () => {
         ]);
         expect(list.map(e => e.addon!.videoId)).toEqual(['tt1:1:2', 'tt8']);
     });
+
+    it('live channels stay out (Recents keeps them); opening one plays live, with no position kept', () => {
+        const ch = ctx('ch1', { type: 'tv', metaId: 'ch1' });
+        const watched = entry('ch1', 0, 0, 9, { videoPath: historyKey('tv', 'ch1'), addon: ch });
+        expect(continueWatching([watched])).toEqual([]);
+        expect(titleRoute({ ...watched, addon: ch }, 42)).toMatchObject({
+            type: 'tv', id: 'ch1', preview: { posterShape: 'square' }, sheet: { videoId: 'ch1', auto: true, at: 42 },
+        });
+    });
 });
 
 describe("a film's page (S5 with its sources inline)", () => {

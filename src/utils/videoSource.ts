@@ -16,6 +16,7 @@ export function sourceOf(path: string): { kind: SourceKind; label: string; icon:
         return { kind: 'network', label, icon: 'server' };
     }
     if (/^https?:/i.test(path)) {return { kind: 'link', label: 'Link', icon: 'link' };}
+    if (path.startsWith('addon://tv/')) {return { kind: 'link', label: 'Live', icon: 'tv' };}
     if (path.startsWith('addon://')) {return { kind: 'link', label: 'Addon', icon: 'compass' };}
     return { kind: 'device', label: 'Local', icon: 'hard-drive' };
 }

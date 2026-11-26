@@ -10,6 +10,8 @@
 //   setup   needs setting up on its website first
 //   adult   marked adult
 //   pwa     a website's own manifest.json, not an addon
+//   live    live TV: channels whose feed is Big Buck Bunny as a looping live HLS window (needs
+//           its headers), a dead feed, and a programme-guide row Glide should skip
 // Every request is printed. Tests import `handle` and call it without a socket.
 'use strict';
 const http = require('http');
@@ -54,6 +56,46 @@ const EPISODES = [
     released: `${f.releaseInfo}-01-01T00:00:00.000Z`, overview: f.description, film: f,
 }));
 
+// Live channels (docs/addons.md 8.6). Feeds in list order: Glide tries the next one once when a feed fails.
+const CHANNELS = [
+    { id: 'gm:ch1', name: 'Mock channel 1', poster: FILMS[0].poster, feeds: ['live', 'dead'],
+      description: 'Big Buck Bunny on a loop. Its feed needs its headers.' },
+    { id: 'gm:ch2', name: 'Mock channel 2', poster: FILMS[1].poster, feeds: ['dead', 'live'],
+      description: 'Its first feed is dead: Glide should switch to the second.' },
+    { id: 'gm:ch3', name: 'Mock channel 3', feeds: ['dead'],
+      description: 'Only a dead feed: the error card. (No logo: tests the fallback.)' },
+];
+const channelPreview = c => ({
+    id: c.id, type: 'tv', name: c.name, posterShape: 'square', description: c.description, ...(c.poster && { poster: c.poster }),
+});
+
+// Big Buck Bunny as HLS (Mux's public test copy, checked 2026-11-26): 63 segments of 10 s, then a
+// short last one, left out so every segment is 10 s and the window is plain arithmetic.
+const HLS_BASE = 'https://test-streams.mux.dev/x36xhzz/url_0/';
+const SEG_S = 10;
+const SEGS = 63;
+const WINDOW = 18; // 3 minutes kept, so there is room to fall behind and "Go live"
+
+/** A live playlist at `nowMs`: the window slides one segment every 10 s and loops the film. */
+function livePlaylist(nowMs) {
+    const first = Math.floor(nowMs / 1000 / SEG_S);
+    const lines = ['#EXTM3U', '#EXT-X-VERSION:3', `#EXT-X-TARGETDURATION:${SEG_S}`,
+        `#EXT-X-MEDIA-SEQUENCE:${first}`, `#EXT-X-DISCONTINUITY-SEQUENCE:${Math.floor(first / SEGS)}`];
+    for (let n = first; n < first + WINDOW; n++) {
+        if (n > first && n % SEGS === 0) { lines.push('#EXT-X-DISCONTINUITY'); }
+        lines.push(`#EXTINF:${SEG_S}.000,`, `${HLS_BASE}url_${462 + (n % SEGS)}/193039199_mp4_h264_aac_hd_7.ts`);
+    }
+    return `${lines.join('\n')}\n`;
+}
+
+function feedsFor(origin, c) {
+    const slug = c.id.slice(3);
+    return c.feeds.map(f => (f === 'live'
+        ? { name: 'Mock\nHD', description: 'Live feed (needs its headers)', url: `${origin}/live/hls/${slug}.m3u8`,
+            behaviorHints: { notWebReady: true, proxyHeaders: { request: { 'X-Glide-Mock': 'yes', Referer: `${origin}/` } } } }
+        : { name: 'Mock\nSD', description: 'Dead feed', url: `${origin}/live/dead/${slug}.m3u8` }));
+}
+
 const preview = f => ({
     id: f.id, type: 'movie', name: f.name, releaseInfo: f.releaseInfo, genres: f.genres,
     description: f.description, ...(f.poster && { poster: f.poster }),
@@ -90,6 +132,14 @@ const MANIFESTS = {
     adult: manifest('adult', 'Mock adult', {
         resources: ['catalog'], catalogs: [{ type: 'movie', id: 'adult', name: 'Adult row' }],
         behaviorHints: { adult: true },
+    }),
+    live: manifest('live', 'Mock live', {
+        types: ['tv'],
+        resources: ['catalog', 'meta', 'stream'],
+        catalogs: [
+            { type: 'tv', id: 'channels', name: 'Channels' },
+            { type: 'tv', id: 'guide', name: 'Guide', extra: [{ name: 'date', isRequired: true }] },
+        ],
     }),
 };
 
@@ -128,8 +178,30 @@ const cp1251 = s => Buffer.from([...s].map(ch => {
 }));
 const ASS = '[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Default,Arial,20\n\n[Events]\nFormat: Layer, Start, End, Style, Text\nDialogue: 0,0:00:01.00,0:00:04.00,Default,{\\i1}Hello in ASS.{\\i0}\n';
 
-/** Answer one request: { status, headers, body, delayMs? }. */
-function handle(method, rawUrl, headers = {}) {
+function handleLive(origin, route, headers, now) {
+    if (route.startsWith('dead/')) { return { status: 404, headers: {}, body: 'Gone' }; }
+    if (route.startsWith('hls/')) {
+        if (headers['x-glide-mock'] !== 'yes') { return { status: 403, headers: {}, body: 'Missing header' }; }
+        return { status: 200, headers: { 'Content-Type': 'application/vnd.apple.mpegurl' }, body: livePlaylist(now) };
+    }
+    const cat = /^catalog\/tv\/([^/]+?)(?:\/[^/]*)?\.json$/.exec(route);
+    if (cat) { return json({ metas: cat[1] === 'channels' ? CHANNELS.map(channelPreview) : [] }); }
+    const meta = /^meta\/tv\/([^/]+)\.json$/.exec(route);
+    if (meta) {
+        const c = CHANNELS.find(x => x.id === decodeURIComponent(meta[1]));
+        // A programme guide in `videos`: Glide ignores it (no guide in this release).
+        return json({ meta: c ? { ...channelPreview(c), videos: [{ id: `${c.id}:now`, title: 'On now', released: '2026-11-26T00:00:00.000Z' }] } : {} });
+    }
+    const st = /^stream\/tv\/([^/]+)\.json$/.exec(route);
+    if (st) {
+        const c = CHANNELS.find(x => x.id === decodeURIComponent(st[1]));
+        return json({ streams: c ? feedsFor(origin, c) : [] });
+    }
+    return { status: 404, headers: {}, body: 'Not found' };
+}
+
+/** Answer one request: { status, headers, body, delayMs? }. `now`: the live window's clock. */
+function handle(method, rawUrl, headers = {}, now = Date.now()) {
     const origin = `http://${headers.host || 'localhost:7000'}`;
     const path = rawUrl.split('?')[0];
     const [, variant, ...rest] = path.split('/');
@@ -151,6 +223,7 @@ function handle(method, rawUrl, headers = {}) {
     if (variant === 'fail') { return json({ err: 'boom' }, 500); }
     if (variant === 'html') { return { status: 200, headers: { 'Content-Type': 'text/html' }, body: HTML }; }
     if (variant === 'adult') { return json({ metas: [] }); }
+    if (variant === 'live') { return handleLive(origin, route, headers, now); }
 
     if (variant === 'subs') {
         if (route === 'file/en.srt') { return { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: SRT_EN }; }
@@ -208,7 +281,7 @@ function handle(method, rawUrl, headers = {}) {
     return { status: 404, headers: {}, body: 'Not found' };
 }
 
-module.exports = { handle, FILMS, EPISODES };
+module.exports = { handle, livePlaylist, FILMS, EPISODES, CHANNELS };
 
 if (require.main === module) {
     const port = Number(process.argv[2]) || 7000;

@@ -36,6 +36,8 @@ const BOTTOM_SCRIM = ['rgba(0,0,0,0)', 'rgba(0,0,0,0.72)'];
 const BUBBLE_WIDTH = 96;
 /** Room for a chapter name under the time. */
 const CHAPTER_BUBBLE_WIDTH = 168;
+/** Seconds behind a live stream's live point before "Go live" shows: about one segment. */
+const LIVE_SLACK = 10;
 
 /** "1:02:03" / "02:03"; -1 is the "no duration yet" sentinel. */
 const formatClock = (val: number) => {
@@ -519,6 +521,10 @@ interface PlayerControlsProps {
     /** Where the TV remote puts focus: Up and OK on Play, Down on the seek bar. */
     playRef?: React.RefObject<HostInstance | null>;
     seekBarRef?: React.RefObject<HostInstance | null>;
+    /** A live stream (docs/addons.md 8.6): LIVE instead of the end time; the bar spans up to the live point. */
+    isLive?: boolean;
+    /** Back to the live point; offered once more than LIVE_SLACK behind it. */
+    onGoLive?: () => void;
 }
 
 const NO_BOOKMARKS: number[] = [];
@@ -557,7 +563,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
     onSeekStart, onSeek, onSeekComplete, bookmarks = NO_BOOKMARKS, chapters = NO_CHAPTERS, buffering = false, isLandscape, insets, cutouts,
     onOpenBookmarks, onOpenChapters, onOpenPlaylist, onPrevious, onNext, onJumpBackward, onJumpForward,
     onLockScreen, nightModeActive = false, onToggleNightMode, muted = false, onToggleMute, orientationLocked, onToggleOrientationLock, onToggleResizeMode, resizeMode, onEnterPip,
-    showSeekButtons = false, seekDuration = 10, videoEnhancement = false, onToggleVideoEnhancement,
+    showSeekButtons = false, seekDuration = 10, videoEnhancement = false, onToggleVideoEnhancement, isLive = false, onGoLive,
     playRef, seekBarRef,
 }) => {
 
@@ -591,6 +597,14 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
         'worklet';
         return val < 0 ? formatClock(val) : `-${formatClock(val)}`;
     }, []);
+
+    // Live: behind the live point by more than a segment. Read on the UI thread, set once per change.
+    const [behind, setBehind] = useState(false);
+    useAnimatedReaction(
+        () => isLive && remaining.value > LIVE_SLACK,
+        (now, prev) => { if (now !== prev) {runOnJS(setBehind)(now);} },
+        [isLive],
+    );
 
     const hasDuration = durationSeconds > 0;
     const fallbackElapsed = hasDuration ? formatClock(currentTimeSeconds) : '--:--';
@@ -710,6 +724,25 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                 pointerEvents="box-none"
             >
                 <Animated.View style={[styles.timeRow, othersStyle]}>
+                    {isLive ? (
+                        <>
+                            {/* Live: how far behind on the left (only when behind), LIVE or Go live on the right. */}
+                            <View style={styles.endGroup}>
+                                {behind && <ReanimatedText value={remaining} formatter={remainingFormatter} fallbackText="" style={styles.timeMuted} live={timeRowLive} />}
+                            </View>
+                            {behind && onGoLive ? (
+                                <Touchable onPress={onGoLive} onPlayer hitSlop={8} accessibilityRole="button" accessibilityLabel="Go live" style={[styles.speedChip, styles.liveBadge]}>
+                                    <View style={[styles.liveDot, { backgroundColor: colors.textSecondary }]} />
+                                    <Text maxFontSizeMultiplier={metrics.playerFontScale} style={styles.speedText}>Go live</Text>
+                                </Touchable>
+                            ) : (
+                                <View style={styles.liveBadge} accessible accessibilityLabel="Live">
+                                    <View style={[styles.liveDot, { backgroundColor: colors.error }]} />
+                                    <Text maxFontSizeMultiplier={metrics.playerFontScale} style={styles.speedText}>LIVE</Text>
+                                </View>
+                            )}
+                        </>
+                    ) : (<>
                     {/* Elapsed on the left; time left / total on the right: all three, no tap to find them. */}
                     <View style={styles.endGroup}>
                         {!isLandscape && onPrevious && (
@@ -724,6 +757,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                             <IconButton icon="skip-forward" iconSize={20} onPress={onNext} accessibilityLabel="Next video" onPlayer />
                         )}
                     </View>
+                    </>)}
                 </Animated.View>
 
                 <SeekBar
@@ -908,6 +942,8 @@ const styles = StyleSheet.create({
     time: { ...type.caption, color: colors.text, fontVariant: ['tabular-nums'], includeFontPadding: false },
     timeMuted: { color: colors.textSecondary },
     endGroup: { flexDirection: 'row', alignItems: 'center' },
+    liveBadge: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.xs, minHeight: 28 },
+    liveDot: { width: 8, height: 8, borderRadius: 4 },
     seekBar: { height: 28, justifyContent: 'center' },
     track: { position: 'absolute', top: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.28)', overflow: 'hidden' },
     fill: { ...StyleSheet.absoluteFill, backgroundColor: colors.primary, transformOrigin: 'left' },

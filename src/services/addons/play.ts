@@ -31,6 +31,7 @@ export function storedContext(a: AddonPlayContext): AddonPlayContext {
     delete kept.filename;
     delete kept.videoSize;
     delete kept.videoHash;
+    delete kept.fallback;
     return kept;
 }
 
@@ -40,9 +41,13 @@ export function storedContext(a: AddonPlayContext): AddonPlayContext {
 type AnyMeta = Meta | MetaPreview;
 const videosOf = (meta: AnyMeta): Video[] => ('videos' in meta ? meta.videos : []);
 
-/** One video: no episodes, or `defaultVideoId` (the title page acts like a film). */
-export const isFilm = (meta: AnyMeta) => videosOf(meta).length === 0 || !!('defaultVideoId' in meta && meta.defaultVideoId);
-export const filmVideoId = (meta: AnyMeta) => ('defaultVideoId' in meta && meta.defaultVideoId) || meta.id;
+/** A live TV channel (8.6): played by its own id; its `videos` are a programme guide, ignored. */
+export const isChannel = (meta: { type: string }) => meta.type === 'tv';
+
+/** One video: a channel, no episodes, or `defaultVideoId` (the title page acts like a film). */
+export const isFilm = (meta: AnyMeta) =>
+    isChannel(meta) || videosOf(meta).length === 0 || !!('defaultVideoId' in meta && meta.defaultVideoId);
+export const filmVideoId = (meta: AnyMeta) => (!isChannel(meta) && 'defaultVideoId' in meta && meta.defaultVideoId) || meta.id;
 
 /** A video without a season number is in season 1. */
 export const seasonOf = (v: Video) => v.season ?? 1;
@@ -87,8 +92,8 @@ export function playName(meta: AnyMeta, video?: Video): string {
 /** The video a play of this title means: the episode, else the film itself. */
 export const videoIdOf = (meta: AnyMeta, video?: Video) => video?.id ?? filmVideoId(meta);
 
-/** VideoPlayer's params for a source (8.1). */
-export function playerParams(meta: AnyMeta, video: Video | undefined, source: Source) {
+/** VideoPlayer's params for a source (8.1); `fallback`: a channel's next feed (8.6). */
+export function playerParams(meta: AnyMeta, video: Video | undefined, source: Source, fallback?: Source) {
     const { stream } = source;
     const addon: AddonPlayContext = {
         addonId: source.addonId,
@@ -105,6 +110,10 @@ export function playerParams(meta: AnyMeta, video: Video | undefined, source: So
         filename: stream.filename,
         videoSize: stream.videoSize,
         videoHash: stream.videoHash,
+        fallback: fallback && {
+            url: fallback.stream.url!, headers: fallback.stream.headers, addonId: fallback.addonId,
+            quality: fallback.quality, bingeGroup: fallback.stream.bingeGroup,
+        },
     };
     return {
         videoPath: stream.url!,
@@ -155,11 +164,11 @@ export function mainAction(meta: AnyMeta, entries: VideoHistoryEntry[]): { label
 /** "Save for later" (8.4) keeps the title itself: a film's video, a show's own id. */
 export const savedKey = (meta: AnyMeta) => historyKey(meta.type, isFilm(meta) ? filmVideoId(meta) : meta.id);
 
-/** Discover's Continue watching: one entry per title, newest first; finished films drop out. */
+/** Discover's Continue watching: one entry per title, newest first; finished films and channels drop out. */
 export function continueWatching(entries: VideoHistoryEntry[]): VideoHistoryEntry[] {
     const seen = new Set<string>();
     return [...entries]
-        .filter(e => isAddonKey(e.videoPath) && e.addon)
+        .filter(e => isAddonKey(e.videoPath) && e.addon && !isChannel(e.addon))
         .sort((a, b) => b.lastWatchedTime - a.lastWatchedTime)
         .filter(e => {
             const k = `${e.addon!.type}/${e.addon!.metaId}`;
@@ -168,11 +177,17 @@ export function continueWatching(entries: VideoHistoryEntry[]): VideoHistoryEntr
         .filter(e => e.saved || !(e.addon!.videoId === e.addon!.metaId && isFinished(e.lastPausedPosition, e.duration)));
 }
 
-/** Where opening a history entry goes: the title page, which picks a source and resumes when there's a place to resume. */
+/**
+ * Where opening a history entry goes: the title page, which picks a source and resumes when
+ * there's a place to resume. A channel always plays (live, 8.6).
+ */
 export function titleRoute(e: VideoHistoryEntry & { addon: AddonPlayContext }, at = Date.now()) {
     const a = e.addon;
-    const preview: MetaPreview = { id: a.metaId, type: a.type, name: a.title, poster: a.poster, posterShape: 'poster', genres: [] };
-    const resume = getResumablePosition(e.lastPausedPosition, e.duration) !== null;
+    const channel = isChannel(a);
+    const preview: MetaPreview = {
+        id: a.metaId, type: a.type, name: a.title, poster: a.poster, posterShape: channel ? 'square' : 'poster', genres: [],
+    };
+    const resume = channel || getResumablePosition(e.lastPausedPosition, e.duration) !== null;
     return { type: a.type, id: a.metaId, preview, sheet: resume ? { videoId: a.videoId, auto: true, at } : undefined };
 }
 
@@ -259,6 +274,25 @@ export function bestSource(answers: Answer[], last: LastUsed | undefined): Sourc
     const { play } = buildSources(done(answers));
     const i = lastUsedIndex(play, last);
     return play[i >= 0 ? i : 0] ?? null;
+}
+
+/** A channel's feed to try when `source` fails (8.6): the next one in list order, wrapping; none if it's the only one. */
+export function nextFeed(answers: Answer[], source: Source): Source | undefined {
+    const { play } = buildSources(done(answers));
+    const at = play.findIndex(s => s.stream.url === source.stream.url);
+    return [...play.slice(at + 1), ...play.slice(0, Math.max(at, 0))].find(s => s.stream.url !== source.stream.url);
+}
+
+/** The player's params for its fallback feed, used once: the fallback has none of its own. */
+export function fallbackParams<P extends { videoPath: string; external?: { headers?: Record<string, string> }; addon?: AddonPlayContext }>(p: P): P | null {
+    const f = p.addon?.fallback;
+    if (!f || !p.addon) { return null; }
+    return {
+        ...p,
+        videoPath: f.url,
+        external: f.headers ? { headers: f.headers } : undefined,
+        addon: { ...p.addon, addonId: f.addonId, quality: f.quality, bingeGroup: f.bingeGroup, fallback: undefined },
+    };
 }
 
 /** Director and cast from the title's links, as lines for the page. */

@@ -36,6 +36,7 @@ const initialPlayerState: PlayerState = {
     isSeeking: false,
     playerStopped: false,
     errorText: null,
+    isLive: false,
 };
 
 // ─── HOOK OPTIONS ─────────────────────────────────────────────────────────────
@@ -397,6 +398,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
             isVideoLoaded: true,
             playerStopped: false,
             errorText: null,
+            isLive: !!data.isLive,
         }));
 
         durationShared.value = durationSec;

@@ -28,6 +28,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -1557,12 +1558,27 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         })
     }
 
+    /**
+     * A live stream's (position, duration) for JS: 0 up to its live point (media3's default
+     * position: the window less the hold-back) rather than the whole window. Played at the live
+     * point the position stays there while the window slides under it, where the window's own
+     * position fell back a segment at each playlist refresh. The bar reads how far behind live
+     * you are, and a seek to the duration is "Go live". Null when not live.
+     */
+    private fun liveClock(p: Player): Pair<Long, Long>? {
+        if (!p.isCurrentMediaItemLive || p.currentTimeline.isEmpty) return null
+        val livePoint = p.currentTimeline.getWindow(p.currentMediaItemIndex, Timeline.Window()).defaultPositionMs
+        if (livePoint == C.TIME_UNSET) return null
+        return p.currentPosition.coerceIn(0L, livePoint) to livePoint
+    }
+
     /** The shape every VLC event carried, so the JS handlers need no branch on engine. */
     private fun eventMap(): WritableMap {
         val p = player
         val map = Arguments.createMap()
-        val duration = p?.duration ?: C.TIME_UNSET
-        val position = p?.currentPosition ?: 0L
+        val live = p?.let { liveClock(it) }
+        val duration = live?.second ?: p?.duration ?: C.TIME_UNSET
+        val position = live?.first ?: p?.currentPosition ?: 0L
         val known = duration != C.TIME_UNSET && duration > 0
         map.putBoolean("isPlaying", p?.isPlaying ?: false)
         map.putDouble("position", if (known) position.toDouble() / duration else 0.0)

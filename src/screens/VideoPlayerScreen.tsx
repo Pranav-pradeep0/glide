@@ -93,7 +93,7 @@ import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
-import { historyKey, playerParams, storedContext } from '@/services/addons/play';
+import { fallbackParams, historyKey, isChannel, playerParams, storedContext } from '@/services/addons/play';
 import type { RootStackParamList as AppStackParamList } from '@/types';
 import { carriedAudio, carriedSubtitle } from '@/hooks/video-player/types';
 import { type HapticMark } from '@/native/HapticModule';
@@ -282,8 +282,9 @@ export default function VideoPlayerScreen({ route }: Props) {
         : tgSave.state === 'saved' ? 'saved' as const : tgSave.total ? Math.floor((tgSave.done * 100) / tgSave.total) : 0;
     // Shares and app links have history too; rtsp and the sending app's own local server don't.
     const keepsHistory = !isNetworkStream || isReplayable(historyPath);
-    // No resume prompt: nothing saved, or another app's stream, which sends its own start.
-    const noResume = !keepsHistory || (inExternalPlayer && isNetworkStream);
+    // No resume prompt: nothing saved, another app's stream, which sends its own start, or a live
+    // channel, which always plays from now (docs/addons.md 8.6).
+    const noResume = !keepsHistory || (inExternalPlayer && isNetworkStream) || (!!addon && isChannel(addon));
 
     const [orientationLocked, setOrientationLocked] = React.useState(carry?.orientationLocked ?? false);
 
@@ -697,7 +698,9 @@ export default function VideoPlayerScreen({ route }: Props) {
 
         if (!keepsHistory) {return;}
 
-        if (player.state.duration > 0) {
+        // Live: a place in a moving window means nothing later. The entry (from the view count)
+        // stays as "watched recently" without a position (docs/addons.md 8.6).
+        if (player.state.duration > 0 && !player.state.isLive) {
             // Exiting before the player opened at the saved position would overwrite it with 0.
             // Only until then: a scrub back to 0:00 afterwards is a real position to keep.
             // In the credits is finished: no resume prompt, and Recents moves on.
@@ -740,6 +743,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         updatePlaybackPosition,
         setStopFrame,
         player.state.duration,
+        player.state.isLive,
         player.currentTimeRef,
         player.resumePosRef,
         tracksHook.savedAudioTrack,
@@ -887,6 +891,12 @@ export default function VideoPlayerScreen({ route }: Props) {
     // Play on the idle player is the retry: native prepares it again from where it failed.
     const handleRetry = useCallback(() => {
         player.clearError();
+        player.play();
+    }, [player]);
+
+    // Live: the bar ends at the live point, so going live is a seek to its end.
+    const handleGoLive = useCallback(() => {
+        player.commitSeek(player.state.duration);
         player.play();
     }, [player]);
 
@@ -1146,6 +1156,14 @@ export default function VideoPlayerScreen({ route }: Props) {
     useEffect(() => {
         if (addon && player.state.errorText === 'addon_not_ready') { chooseSource(addon.videoId, 'notReady'); }
     }, [addon, player.state.errorText, chooseSource]);
+    // A live feed that fails: the channel's next feed, once; then the error card (docs/addons.md 8.6).
+    const fallingBack = !!addon?.fallback && !!player.state.errorText && player.state.errorText !== 'addon_not_ready';
+    useEffect(() => {
+        const next = fallingBack && fallbackParams(route.params);
+        if (!next) { return; }
+        if (__DEV__) { console.log('[Addons] Live feed failed, trying the next one'); }
+        appNavigation.replace('VideoPlayer', next as AppStackParamList['VideoPlayer']);
+    }, [fallingBack, route.params, appNavigation]);
 
     // Up next starts looking for the next episode's source, so Play rarely waits.
     const advancing = useRef(false);
@@ -1723,6 +1741,8 @@ export default function VideoPlayerScreen({ route }: Props) {
                     seekDuration={seekDuration}
                     playRef={playButtonRef}
                     seekBarRef={seekBarRef}
+                    isLive={player.state.isLive}
+                    onGoLive={handleGoLive}
                 />
             )}
 
@@ -1935,7 +1955,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                 </View>
             )}
 
-            {!pipPresentationActive && !!player.state.errorText && (
+            {!pipPresentationActive && !!player.state.errorText && !fallingBack && (
                 <PlayerErrorCard
                     code={player.state.errorText}
                     server={/^smb:\/\/([^/]+)/.exec(videoPath)?.[1]}

@@ -1,5 +1,6 @@
 // A title from the user's addons (docs/addons.md S5): details, Play / Resume, Save for later,
-// seasons and episodes, and the source sheet (S6). The TV layout (S9) is Session 7.
+// seasons and episodes, and the source sheet (S6). A live channel (S5b, 8.6) gets its logo, LIVE,
+// Watch live, its feeds and more channels. The TV layout (S9) is Session 7.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -9,16 +10,17 @@ import Feather from '@react-native-vector-icons/feather';
 import { Button, Chip, Gradient, IconButton, Touchable } from '@/components/ui';
 import { EmptyState, ProgressLine, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
+import { PosterRow, RowHeader } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import {
-    autoPick, bestSource, credits, filmVideoId, historyKey, isFilm, lastUsedFor, mainAction, playName, playerParams, savedKey,
-    seasonEpisodes, seasonLabel, seasonOf, seasons,
+    autoPick, bestSource, credits, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, playName, playerParams,
+    savedKey, seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
-import { targets } from '@/services/addons/route';
+import { discoverRows, targets } from '@/services/addons/route';
 import type { Source } from '@/services/addons/streams';
-import type { Meta, MetaPreview, Video } from '@/services/addons/types';
+import type { Meta, MetaPreview, Row, Video } from '@/services/addons/types';
 import { useActiveAddons } from '@/store/addonStore';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { metrics, type } from '@/theme/theme';
@@ -35,6 +37,9 @@ const BACKDROP = 260;
 /** Until the details come: asks nothing. */
 const NO_META: MetaPreview = { id: '', type: '', name: '', posterShape: 'poster', genres: [] };
 const THUMB_W = 136;
+/** Room above a channel's logo for the floating back arrow. */
+const CHANNEL_TOP = 64;
+const LOGO = IS_TV ? 120 : 96;
 
 export default function TitleScreen({ navigation, route }: Props) {
     const { type: kind, id, preview, sheet } = route.params;
@@ -79,18 +84,28 @@ export default function TitleScreen({ navigation, route }: Props) {
 
     const openSheet = useCallback((videoId: string) => navigation.setParams({ sheet: { videoId, at: Date.now() } }), [navigation]);
     const closeSheet = useCallback(() => navigation.setParams({ sheet: undefined }), [navigation]);
-    const play = useCallback((source: Source, video?: Video) => {
-        if (meta) { navigation.navigate('VideoPlayer', playerParams(meta, video, source)); }
-    }, [navigation, meta]);
-    const playFromSheet = useCallback((source: Source, video?: Video) => {
-        closeSheet();
-        play(source, video);
-    }, [closeSheet, play]);
-
     // A film's sources sit under Play (S5): asked once the details are in, and again when the
     // player sends us back for another source (`sheet.at`: fresh links).
     const filmSources = useSources(meta ?? NO_META, meta && film ? filmVideoId(meta) : '', details?.addonId,
         !!meta && film && details?.loading === false, sheet?.at);
+    const channel = !!meta && isChannel(meta);
+    // A channel's player also gets its next feed, tried once if this one fails (8.6).
+    const play = useCallback((source: Source, video?: Video) => {
+        if (!meta) { return; }
+        const fallback = isChannel(meta) ? nextFeed(filmSources.answers ?? [], source) : undefined;
+        navigation.navigate('VideoPlayer', playerParams(meta, video, source, fallback));
+    }, [navigation, meta, filmSources.answers]);
+    const playFromSheet = useCallback((source: Source, video?: Video) => {
+        closeSheet();
+        play(source, video);
+    }, [closeSheet, play]);
+    // S5b: the channel's addon (the one with its details, else the first with feeds) and its first channel row.
+    const channelAddon = details?.addonId ?? filmSources.answers?.find(a => a.state === 'done' && a.streams.length)?.addonId;
+    const moreRow = useMemo(
+        () => (channel && active ? discoverRows(active).find(r => r.addonId === channelAddon && r.catalog.type === 'tv') : undefined),
+        [channel, active, channelAddon],
+    );
+    const addonName = channel ? active?.find(a => a.id === channelAddon)?.manifest.name : undefined;
     const best = bestSource(filmSources.answers ?? [], last);
     const autoPlayed = useRef<number | null>(null);
     // Resume from Recents or Continue watching: last time's source as soon as it answers.
@@ -124,6 +139,7 @@ export default function TitleScreen({ navigation, route }: Props) {
     }
 
     const picture = meta.background ?? meta.poster;
+    const logo = meta.poster ?? meta.logo;
     const cast = credits(meta);
     const filmLoading = !filmSources.answers || filmSources.answers.some(a => a.state === 'loading');
     const count = 'videos' in meta ? meta.videos.length : 0;
@@ -138,12 +154,31 @@ export default function TitleScreen({ navigation, route }: Props) {
 
     const header = (
         <View>
-            <View style={{ height: BACKDROP + insets.top, backgroundColor: colors.surfaceVariant }}>
-                {picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
-                <Gradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0)', colors.background]} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
-            </View>
-            <View style={styles.top}>
-                <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">{meta.name}</Text>
+            {channel ? (
+                <View style={[styles.channelHead, { paddingTop: insets.top + (IS_TV ? metrics.space.xl : CHANNEL_TOP) }]}>
+                    <View style={[styles.logo, { backgroundColor: colors.surfaceVariant }]}>
+                        {logo
+                            ? <Image source={{ uri: logo }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
+                            : <Feather name="tv" size={32} color={colors.textTertiary} />}
+                    </View>
+                    <View style={styles.flex}>
+                        <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">{meta.name}</Text>
+                        <View style={styles.liveLine}>
+                            <View style={[styles.livePill, { backgroundColor: colors.error }]}>
+                                <Text style={[type.caption, styles.liveText]}>LIVE</Text>
+                            </View>
+                            {!!addonName && <Text style={[type.caption, styles.flex, { color: colors.textSecondary }]} numberOfLines={1}>{addonName}</Text>}
+                        </View>
+                    </View>
+                </View>
+            ) : (
+                <View style={{ height: BACKDROP + insets.top, backgroundColor: colors.surfaceVariant }}>
+                    {picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                    <Gradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0)', colors.background]} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+                </View>
+            )}
+            <View style={[styles.top, channel && styles.topChannel]}>
+                {!channel && <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">{meta.name}</Text>}
                 {!!info && <Text style={[type.caption, { color: colors.textSecondary }]}>{info}</Text>}
                 {!!meta.description && (
                     <Touchable onPress={() => setMore(m => !m)} scaleTo={1} accessibilityLabel={more ? 'Show less' : 'Show more'} accessibilityHint={meta.description}>
@@ -155,7 +190,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                         <Text style={[type.body, styles.flex, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
                     ) : main ? (
                         <Button
-                            label={main.label}
+                            label={channel ? 'Watch live' : main.label}
                             icon="play"
                             variant="primary"
                             size="lg"
@@ -167,13 +202,16 @@ export default function TitleScreen({ navigation, route }: Props) {
                             style={styles.flex}
                         />
                     ) : <View style={styles.flex} />}
-                    <IconButton
-                        icon="bookmark"
-                        variant="filled"
-                        active={saved}
-                        onPress={toggleSaved}
-                        accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
-                    />
+                    {/* A channel has nothing to come back to later: Recents keeps it once watched. */}
+                    {!channel && (
+                        <IconButton
+                            icon="bookmark"
+                            variant="filled"
+                            active={saved}
+                            onPress={toggleSaved}
+                            accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
+                        />
+                    )}
                 </View>
                 {film && !noSources && !details.loading && (
                     <View style={styles.sources}>
@@ -188,6 +226,11 @@ export default function TitleScreen({ navigation, route }: Props) {
                             onTryAgain={filmSources.tryAgain}
                             onManage={manage}
                         />
+                        {channel && (
+                            <Text style={[type.caption, { color: colors.textTertiary }]}>
+                                Live channels play from now. You can go back a little, as far as the channel allows.
+                            </Text>
+                        )}
                     </View>
                 )}
                 {(cast.director || cast.cast) && (
@@ -207,6 +250,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                     </View>
                 )}
             </View>
+            {moreRow && <MoreChannels row={moreRow} current={meta.id} onOpen={item => navigation.push('Title', { type: item.type, id: item.id, preview: item })} />}
         </View>
     );
 
@@ -269,6 +313,23 @@ export default function TitleScreen({ navigation, route }: Props) {
     );
 }
 
+/** S5b's "More from <addon>": the first page of that addon's first channel row, without this channel. */
+function MoreChannels({ row, current, onOpen }: { row: Row; current: string; onOpen: (item: MetaPreview) => void }) {
+    const [items, setItems] = useState<MetaPreview[]>([]);
+    useEffect(() => {
+        const abort = new AbortController();
+        AddonService.page(row, {}, abort.signal).then(list => setItems(list.filter(i => i.id !== current)), () => {});
+        return () => abort.abort();
+    }, [row, current]);
+    if (!items.length) { return null; }
+    return (
+        <View style={styles.more}>
+            <RowHeader title={`More from ${row.addonName}`} />
+            <PosterRow items={items} shape="square" onPress={onOpen} />
+        </View>
+    );
+}
+
 const styles = StyleSheet.create({
     flex: { flex: 1 },
     center: { alignItems: 'center', justifyContent: 'center' },
@@ -288,4 +349,11 @@ const styles = StyleSheet.create({
     },
     progress: { position: 'absolute', left: 0, right: 0, bottom: 0 },
     back: { position: 'absolute', left: metrics.space.sm },
+    channelHead: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md, paddingHorizontal: metrics.gutter },
+    logo: { width: LOGO, height: LOGO, borderRadius: metrics.radius.md, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+    liveLine: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm, marginTop: metrics.space.xs },
+    livePill: { borderRadius: metrics.radius.sm, paddingHorizontal: metrics.space.sm, paddingVertical: 2 },
+    liveText: { color: '#fff', fontWeight: '700' },
+    topChannel: { marginTop: metrics.space.md },
+    more: { gap: metrics.space.sm, paddingTop: metrics.space.md },
 });
