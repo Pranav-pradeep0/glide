@@ -34,16 +34,19 @@ interface PosterProps {
     /** Fixed width in a row; absent, the tile fills its grid cell. */
     width?: number;
     onPress: (item: MetaPreview) => void;
+    /** TV: the D-pad reached this tile (S8 shows its details). */
+    onFocusItem?: (item: MetaPreview) => void;
 }
 
 /** A tile with the addon's picture (downscaled to the tile, 7.5), else its name on a fill; name and year under it. */
-export const PosterCard = React.memo(function Poster({ item, shape, width, onPress }: PosterProps) {
+export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem }: PosterProps) {
     const { colors } = useTheme();
     const [failed, setFailed] = useState(false);
     const picture = !failed && item.poster;
     return (
         <Touchable
             onPress={() => onPress(item)}
+            onFocus={onFocusItem && (() => onFocusItem(item))}
             accessibilityLabel={item.name}
             accessibilityHint={item.releaseInfo}
             style={[styles.card, width !== undefined && { width }]}
@@ -87,7 +90,7 @@ export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: s
 const rowHeight = (shape: PosterShape) => tileWidth(shape) * TILE_RATIO[shape] + metrics.space.sm + TEXT_H + FOCUS_ROOM * 2;
 
 /** A lazy horizontal row of posters (7.5: only the tiles near the screen are drawn). */
-export function PosterRow({ items, shape, onPress }: { items: MetaPreview[]; shape: PosterShape; onPress: (item: MetaPreview) => void }) {
+export function PosterRow({ items, shape, onPress, onFocusItem }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem'> & { items: MetaPreview[] }) {
     const width = tileWidth(shape);
     return (
         <View style={{ height: rowHeight(shape) }}>
@@ -95,7 +98,7 @@ export function PosterRow({ items, shape, onPress }: { items: MetaPreview[]; sha
                 horizontal
                 data={items}
                 keyExtractor={i => `${i.type}/${i.id}`}
-                renderItem={({ item }) => <PosterCard item={item} shape={shape} width={width} onPress={onPress} />}
+                renderItem={({ item }) => <PosterCard item={item} shape={shape} width={width} onPress={onPress} onFocusItem={onFocusItem} />}
                 ItemSeparatorComponent={Gap}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.rowContent}

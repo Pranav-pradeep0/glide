@@ -3,6 +3,7 @@ package com.glide.app
 import android.content.ClipboardManager
 import android.content.Intent
 import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
@@ -11,12 +12,15 @@ import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
+import com.glide.app.player.BackgroundWork
+import com.glide.app.smb.PhoneSignIn
 
 /**
  * Build info for JS: [API_LEVEL] (shown in Settings > Version), version and the .env strings.
  * Also text shared to Glide (an addon link from the share sheet): [takeSharedText] for the
  * text that started the app, [EVENT_SHARED_TEXT] for text shared while it runs. And the
- * clipboard's text, for the Add addon sheet's Paste button and copied-link offer.
+ * clipboard's text, for the Add addon sheet's Paste button and copied-link offer. And, on a TV,
+ * the page a phone sends an addon link from ([servePhoneLink]).
  */
 class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -56,6 +60,25 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
         promise.resolve(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(reactApplicationContext)?.toString())
     }
 
+    /**
+     * TV: serves [PhoneSignIn.addonForm] on the LAN and resolves `{ url, qr }`, `qr` a PNG data
+     * URI (docs/addons.md S10). Each link the phone sends arrives as an [EVENT_PHONE_LINK] event.
+     */
+    @ReactMethod
+    fun servePhoneLink(promise: Promise) = BackgroundWork.submit(promise) {
+        val url = PhoneSignIn.start(PhoneSignIn.addonForm) { sent ->
+            reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                ?.emit(EVENT_PHONE_LINK, sent["link"])
+        }
+        promise.resolve(Arguments.createMap().apply {
+            putString("url", url)
+            putString("qr", PhoneSignIn.qrPng(url))
+        })
+    }
+
+    @ReactMethod
+    fun stopPhoneLink() = PhoneSignIn.stop()
+
     // Required by NativeEventEmitter.
     @ReactMethod fun addListener(eventName: String) = Unit
     @ReactMethod fun removeListeners(count: Double) = Unit
@@ -68,8 +91,9 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
 
     companion object {
         const val NAME = "GlideNative"
-        const val API_LEVEL = 30
+        const val API_LEVEL = 31
         const val EVENT_SHARED_TEXT = "GlideSharedText"
+        const val EVENT_PHONE_LINK = "GlidePhoneLink"
     }
 
     class Package : ReactPackage {

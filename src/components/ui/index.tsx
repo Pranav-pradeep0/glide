@@ -267,22 +267,26 @@ export function Button({
         : variant === 'ghost' ? colors.primary
         : colors.text;
     const height = size === 'lg' ? 48 : 40;
+    const off = !!(disabled || loading);
     return (
         <Touchable
-            onPress={onPress}
-            disabled={disabled || loading}
+            onPress={off ? undefined : onPress}
+            // TV: a disabled view can't hold the D-pad focus, so it would drop it (or miss
+            // `preferFocus` while loading). It stays focusable there and ignores OK instead.
+            disabled={off && !IS_TV}
             preferFocus={preferFocus}
             onPlayer={onPlayer}
             hitSlop={size === 'md' ? 4 : 0}
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel ?? withBadge(label, badge)}
-            accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
+            accessibilityState={{ disabled: off, busy: !!loading }}
             style={[
                 styles.button,
                 { height, borderRadius: height / 2, backgroundColor: bg },
                 icon && styles.buttonWithIcon,
                 block && styles.block,
                 style,
+                IS_TV && disabled && styles.disabled,
             ]}
         >
             {loading
@@ -720,6 +724,8 @@ interface SheetProps {
     onPlayer?: boolean;
     /** Fraction of the window the sheet may grow to. */
     maxHeight?: number;
+    /** TV: a full-height panel at the right edge instead, like the player's (docs/addons.md S9). */
+    side?: boolean;
 }
 
 /** The keyboard's height, from inside the Modal's own window (KeyboardInsetView.kt). */
@@ -732,11 +738,13 @@ export const SHEET_EXIT_MS = 200;
  * Bottom sheet: scrim fade, spring up, drag the handle or header down to dismiss.
  * Stays mounted while animating out. 640 dp max width, centred on tablets and landscape.
  */
-export function Sheet({ visible, onClose, title, onBack, children, onPlayer, maxHeight = 0.9 }: SheetProps) {
+export function Sheet({ visible, onClose, title, onBack, children, onPlayer, maxHeight = 0.9, side }: SheetProps) {
     const { colors } = useUiTheme(onPlayer);
     const insets = useSafeAreaInsets();
     const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-    const sheetWidth = Math.min(windowWidth, 640);
+    // The panel slides in from the right; `offset` and `sheetHeight` are then horizontal.
+    const panel = IS_TV && !!side;
+    const sheetWidth = panel ? Math.min(480, windowWidth * 0.5) + insets.right : Math.min(windowWidth, 640);
     const [mounted, setMounted] = useState(visible);
     const offset = useSharedValue(windowHeight);
     const sheetHeight = useSharedValue(windowHeight);
@@ -788,6 +796,7 @@ export function Sheet({ visible, onClose, title, onBack, children, onPlayer, max
     const bottomPad = Math.max(insets.bottom, metrics.space.lg);
     const sheetStyle = useAnimatedStyle(() => {
         const kb = keyboard.value;
+        if (panel) { return { transform: [{ translateX: offset.value }] }; }
         return {
             transform: [{ translateY: offset.value }],
             bottom: kb,
@@ -811,7 +820,7 @@ export function Sheet({ visible, onClose, title, onBack, children, onPlayer, max
                 </Animated.View>
                 <Animated.View
                     onLayout={e => {
-                        const height = e.nativeEvent.layout.height;
+                        const height = panel ? e.nativeEvent.layout.width : e.nativeEvent.layout.height;
                         sheetHeight.value = height;
                         if (visible && !measured.current) {
                             measured.current = true;
@@ -825,8 +834,9 @@ export function Sheet({ visible, onClose, title, onBack, children, onPlayer, max
                         {
                             backgroundColor: colors.cardElevated,
                             width: sheetWidth,
-                            left: (windowWidth - sheetWidth) / 2,
+                            left: panel ? windowWidth - sheetWidth : (windowWidth - sheetWidth) / 2,
                         },
+                        panel && [styles.sheetSide, { paddingTop: insets.top + metrics.space.md, paddingRight: insets.right + metrics.space.lg, paddingBottom: bottomPad }],
                         sheetStyle,
                     ]}
                 >
@@ -1235,6 +1245,7 @@ const styles = StyleSheet.create({
         borderTopRightRadius: metrics.radius.sheet,
         paddingHorizontal: metrics.space.lg,
     },
+    sheetSide: { top: 0, borderTopRightRadius: 0, borderBottomLeftRadius: metrics.radius.sheet },
     keyboardInset: { position: 'absolute', width: 0, height: 0 },
     sheetGrip: { paddingTop: metrics.space.sm, paddingBottom: metrics.space.xs },
     handle: { width: 32, height: 4, borderRadius: 2, alignSelf: 'center', marginBottom: metrics.space.sm },

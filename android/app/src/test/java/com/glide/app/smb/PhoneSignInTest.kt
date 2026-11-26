@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.TimeUnit
 
@@ -31,7 +32,7 @@ class PhoneSignInTest {
     @Test
     fun formPostArrivesAsALogin() {
         val logins = ArrayBlockingQueue<Map<String, String>>(1)
-        val url = PhoneSignIn.start("192.168.1.37") { logins.add(it) }
+        val url = PhoneSignIn.start(PhoneSignIn.smbForm("192.168.1.37")) { logins.add(it) }
 
         val form = URL(url).openConnection() as HttpURLConnection
         assertEquals(200, form.responseCode)
@@ -51,5 +52,20 @@ class PhoneSignInTest {
 
         PhoneSignIn.stop()
         assertTrue(runCatching { (URL(url).openConnection() as HttpURLConnection).responseCode }.isFailure)
+    }
+
+    @Test
+    fun addonLinkArrivesWhole() {
+        val links = ArrayBlockingQueue<Map<String, String>>(1)
+        val url = PhoneSignIn.start(PhoneSignIn.addonForm) { links.add(it) }
+        assertTrue((URL(url).openConnection() as HttpURLConnection).inputStream.bufferedReader().readText().contains("name=\"link\""))
+
+        // A link with settings built in runs to a few KB.
+        val link = "https://addon.example/" + "eyJrZXkiOiJ2YWx1ZSJ9".repeat(300) + "/manifest.json"
+        val post = URL(url).openConnection() as HttpURLConnection
+        post.doOutput = true
+        post.outputStream.write("link=${URLEncoder.encode(link, "UTF-8")}".toByteArray())
+        assertEquals(200, post.responseCode)
+        assertEquals(mapOf("link" to link), links.poll(2, TimeUnit.SECONDS))
     }
 }

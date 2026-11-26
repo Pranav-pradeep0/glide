@@ -146,7 +146,7 @@ class SmbModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(c
      */
     @ReactMethod
     fun servePhoneSignIn(host: String, promise: Promise) = BackgroundWork.submit(promise) {
-        val url = PhoneSignIn.start(host) { login ->
+        val url = PhoneSignIn.start(PhoneSignIn.smbForm(host)) { login ->
             reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
                 ?.emit(PHONE_LOGIN, Arguments.makeNativeMap(login))
         }

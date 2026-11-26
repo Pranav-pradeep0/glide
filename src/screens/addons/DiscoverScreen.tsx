@@ -1,4 +1,5 @@
-// Discover (docs/addons.md S4, S8): rows from the user's addons, type chips, search, See all.
+// Discover (docs/addons.md S4, S8): rows from the user's addons, type chips, search, See all. On TV
+// the focused poster's details sit above the rows.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -11,6 +12,7 @@ import { EmptyState, ListHeader, joinMeta, timeLabel } from '@/components/VideoR
 import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
+import { typeLabel } from '@/services/addons/parse';
 import { rowId, tileShape, typeChips } from '@/services/addons/discover';
 import { continueWatching } from '@/services/addons/play';
 import { discoverRows } from '@/services/addons/route';
@@ -21,6 +23,7 @@ import { useActiveAddons } from '@/store/addonStore';
 import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
+import { IS_TV } from '@/utils/tv';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 /** A row's first page: items, or it didn't answer. Absent while loading. */
@@ -35,6 +38,9 @@ export default function DiscoverScreen() {
     const rows = useMemo(() => active && discoverRows(active), [active]);
     const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
     const [kind, setKind] = useState<string | null>(null);
+    // TV (S8): the poster the D-pad is on; it stays shown while focus is on a button or chip.
+    const [spot, setSpot] = useState<MetaPreview | null>(null);
+    const onFocusItem = IS_TV ? setSpot : undefined;
     const asked = useRef(new Set<string>());
     const history = useVideoHistoryStore(s => s.history);
     // Continue watching (8.4): addon titles from history, newest first, saved ones too.
@@ -110,10 +116,10 @@ export default function DiscoverScreen() {
                 />
                 {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} />
                     : 'error' in l ? <RowError onRetry={() => retry(row)} />
-                    : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} />}
+                    : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onFocusItem={onFocusItem} />}
             </View>
         );
-    }, [loaded, navigation, retry, openTitle]);
+    }, [loaded, navigation, retry, openTitle, onFocusItem]);
 
     const header = (
         <View style={styles.top}>
@@ -134,7 +140,7 @@ export default function DiscoverScreen() {
             {resumeItems.length > 0 && (
                 <View style={styles.row}>
                     <RowHeader title="Continue watching" />
-                    <PosterRow items={resumeItems} shape="poster" onPress={openResume} />
+                    <PosterRow items={resumeItems} shape="poster" onPress={openResume} onFocusItem={onFocusItem} />
                 </View>
             )}
         </View>
@@ -143,6 +149,7 @@ export default function DiscoverScreen() {
     return (
         <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
             <ListHeader title="Discover" />
+            {IS_TV && !nothing && <Spotlight item={spot} />}
             {nothing ? (
                 <EmptyState
                     icon="compass"
@@ -166,7 +173,25 @@ export default function DiscoverScreen() {
     );
 }
 
+const SPOT_H = (type.heading.lineHeight ?? 24) + (type.caption.lineHeight ?? 16) + (type.body.lineHeight ?? 20) * 2 + metrics.space.xs * 2;
+
+/** TV (S8): the focused poster's name, year · type · genres · rating and plot; a fixed height, so the rows don't jump. */
+function Spotlight({ item }: { item: MetaPreview | null }) {
+    const { colors } = useTheme();
+    const info = item && joinMeta(item.releaseInfo, typeLabel(item.type), item.genres.slice(0, 3).join(', '), item.imdbRating && `★ ${item.imdbRating}`);
+    return (
+        <View style={styles.spot} accessibilityLiveRegion="polite">
+            {item && <>
+                <Text style={[type.heading, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
+                {!!info && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{info}</Text>}
+                {!!item.description && <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={2}>{item.description}</Text>}
+            </>}
+        </View>
+    );
+}
+
 const styles = StyleSheet.create({
+    spot: { height: SPOT_H, gap: metrics.space.xs, paddingHorizontal: metrics.gutter, maxWidth: '70%', overflow: 'hidden' },
     flex: { flex: 1 },
     top: { gap: metrics.space.md, paddingBottom: metrics.space.lg },
     search: {

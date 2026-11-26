@@ -18,17 +18,20 @@ import java.security.SecureRandom
 import kotlin.concurrent.thread
 
 /**
- * TV sign-in from a phone (docs/network-shares.md, step (d)): while the TV's sign-in sheet is
- * open, a page on the LAN where the phone's keyboard types the login. Plain http, like a
- * router's page; the URL carries a random token, and nothing listens once the sheet closes.
+ * Typing on the TV from a phone: while a TV sheet is open, a page on the LAN where the phone's
+ * keyboard fills a [Form]: the SMB login (docs/network-shares.md, step (d)) or an addon link
+ * (docs/addons.md S10). Plain http, like a router's page; the URL carries a random token, and
+ * nothing listens once the sheet closes.
  */
 object PhoneSignIn {
+    /** What the page asks for: [fields] are passed on as sent, [html] is the form, [sent] the reply. */
+    class Form(val title: String, val fields: List<String>, val html: String, val sent: String)
     private const val TAG = "GlideSmb"
     private var server: ServerSocket? = null
 
-    /** Serves the form for [host] (empty: the phone types the IP) and returns its URL. Replaces a running one. */
+    /** Serves [form] and returns its URL; each one sent reaches [onSend]. Replaces a running one. */
     @Synchronized
-    fun start(host: String, onLogin: (Map<String, String>) -> Unit): String {
+    fun start(form: Form, onSend: (Map<String, String>) -> Unit): String {
         stop()
         val ip = Discovery.ownAddress() ?: throw IOException("Not connected to a network")
         val token = token()
@@ -39,7 +42,7 @@ object PhoneSignIn {
                 val client = runCatching { socket.accept() }.getOrNull() ?: break
                 // A thread each: browsers open spare connections and send nothing on them.
                 thread(isDaemon = true) {
-                    runCatching { client.use { serve(it, token, host, onLogin) } }.onFailure { Log.w(TAG, "phone sign-in", it) }
+                    runCatching { client.use { serve(it, token, form, onSend) } }.onFailure { Log.w(TAG, "phone sign-in", it) }
                 }
             }
         }
@@ -80,7 +83,7 @@ object PhoneSignIn {
         return String(CharArray(8) { abc[random.nextInt(abc.length)] })
     }
 
-    private fun serve(client: Socket, token: String, host: String, onLogin: (Map<String, String>) -> Unit) {
+    private fun serve(client: Socket, token: String, form: Form, onSend: (Map<String, String>) -> Unit) {
         client.soTimeout = 5000
         val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
         val (method, path) = input.readLine()?.split(' ')?.takeIf { it.size >= 2 } ?: return
@@ -90,19 +93,18 @@ object PhoneSignIn {
             if (line.isEmpty()) break
             if (line.startsWith("content-length:", ignoreCase = true)) length = line.substringAfter(':').trim().toIntOrNull() ?: 0
         }
+        // 16 KB: addon links with their settings built in run to a few KB.
         val page = when {
             path != "/$token" -> return reply(client, "404 Not Found", page("Not found", "<p>Open the address shown on your TV.</p>"))
-            method == "POST" && length in 1..4096 -> {
+            method == "POST" && length in 1..16384 -> {
                 val body = CharArray(length).also { var n = 0; while (n < length) { val r = input.read(it, n, length - n); if (r < 0) break; n += r } }
                 val fields = String(body).split('&').associate {
                     URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8")
                 }
-                onLogin(listOf("host", "user", "password", "domain").associateWith { fields[it].orEmpty() })
-                page("Sent to your TV", "<div class=\"card\"><svg class=\"tick\" viewBox=\"0 0 24 24\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg>" +
-                    "<p>Look at the TV: it signs in and shows your shares.</p></div>" +
-                    "<p class=\"note\">Wrong password? <a href=\"/$token\">Try again</a></p>")
+                onSend(form.fields.associateWith { fields[it].orEmpty() })
+                page("Sent to your TV", form.sent)
             }
-            else -> form(host)
+            else -> page(form.title, form.html)
         }
         reply(client, "200 OK", page)
     }
@@ -116,22 +118,49 @@ object PhoneSignIn {
         }
     }
 
-    private fun form(host: String): String {
-        val field = { label: String, name: String, type: String, extra: String ->
-            "<label>$label<input name=\"$name\" type=\"$type\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" $extra></label>"
-        }
+    private val tick = "<svg class=\"tick\" viewBox=\"0 0 24 24\"><path d=\"M5 12.5l4.5 4.5L19 7.5\"/></svg>"
+
+    private fun field(label: String, name: String, type: String, extra: String) =
+        "<label>$label<input name=\"$name\" type=\"$type\" autocapitalize=\"none\" autocorrect=\"off\" spellcheck=\"false\" $extra></label>"
+
+    // Disabled once sent, so a second tap doesn't send it twice.
+    private fun form(fields: String, note: String) =
+        "<form method=\"post\" autocomplete=\"off\" onsubmit=\"var b=this.querySelector('button');b.disabled=true;b.textContent='Sending…'\">" +
+            "<div class=\"card\">$fields</div><button>Send to TV</button></form><p class=\"note\">$note</p>"
+
+    /** The SMB login for [host] (empty: the phone types the IP). */
+    fun smbForm(host: String): Form {
         val server = if (host.isEmpty()) field("IP address", "host", "text", "inputmode=\"decimal\" placeholder=\"192.168.1.5\" required")
         else "<p>Signing in to <b>${escape(host)}</b></p>"
-        // Disabled once sent, so a second tap doesn't send the login twice.
-        return page("Sign in", "<form method=\"post\" autocomplete=\"off\" onsubmit=\"var b=this.querySelector('button');b.disabled=true;b.textContent='Sending…'\">" +
-            "<div class=\"card\">$server" +
-            field("Username", "user", "text", "placeholder=\"Empty for guest\" autocomplete=\"off\"") +
-            field("Password", "password", "password", "autocomplete=\"off\"") +
-            field("Domain (optional)", "domain", "text", "") +
-            "</div><button>Send to TV</button></form>" +
-            "<p class=\"note\">Windows 11 needs your Windows username and password. This page is on your home Wi-Fi " +
-            "and isn't encrypted, like your router's settings page.</p>")
+        return Form(
+            "Sign in",
+            listOf("host", "user", "password", "domain"),
+            form(
+                server +
+                    field("Username", "user", "text", "placeholder=\"Empty for guest\" autocomplete=\"off\"") +
+                    field("Password", "password", "password", "autocomplete=\"off\"") +
+                    field("Domain (optional)", "domain", "text", ""),
+                "Windows 11 needs your Windows username and password. This page is on your home Wi-Fi " +
+                    "and isn't encrypted, like your router's settings page.",
+            ),
+            // href="": this page again, as a fresh form.
+            "<div class=\"card\">$tick<p>Look at the TV: it signs in and shows your shares.</p></div>" +
+                "<p class=\"note\">Wrong password? <a href=\"\">Try again</a></p>",
+        )
     }
+
+    /** One addon link (docs/addons.md S10). The TV checks it and asks before adding it. */
+    val addonForm = Form(
+        "Add an addon",
+        listOf("link"),
+        form(
+            field("Addon link", "link", "url", "placeholder=\"https://\" required"),
+            "Paste the addon's link. It can hold your sign-in for the addon: it travels over your home " +
+                "Wi-Fi unencrypted, like your router's settings page, and the TV keeps it encrypted.",
+        ),
+        "<div class=\"card\">$tick<p>Look at the TV: it checks the addon and shows what it adds.</p></div>" +
+            "<p class=\"note\">Wrong link? <a href=\"\">Send another</a></p>",
+    )
 
     // The app's look (src/theme/colors.ts, theme.ts, NetworkScreen's Field and the primary Button).
     // Inputs are 16 px so iPhones don't zoom in on focus.

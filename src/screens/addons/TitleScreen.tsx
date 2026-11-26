@@ -1,8 +1,9 @@
 // A title from the user's addons (docs/addons.md S5): details, Play / Resume, Save for later,
 // seasons and episodes, and the source sheet (S6). A live channel (S5b, 8.6) gets its logo, LIVE,
-// Watch live, its feeds and more channels. The TV layout (S9) is Session 7.
+// Watch live, its feeds and more channels. TV (S9): the backdrop at the right, the details in a
+// column at the left, episodes under them, and the sheet as a panel at the right edge.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -40,11 +41,14 @@ const THUMB_W = 136;
 /** Room above a channel's logo for the floating back arrow. */
 const CHANNEL_TOP = 64;
 const LOGO = IS_TV ? 120 : 96;
+/** TV: the backdrop's share of the screen's width, at the right. */
+const TV_BACKDROP = 0.62;
 
 export default function TitleScreen({ navigation, route }: Props) {
     const { type: kind, id, preview, sheet } = route.params;
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
+    const { width: windowWidth } = useWindowDimensions();
     const [details, setDetails] = useState<Details | null>(preview ? { meta: preview, loading: true } : null);
     const [failed, setFailed] = useState(false);
     const [more, setMore] = useState(false);
@@ -152,8 +156,9 @@ export default function TitleScreen({ navigation, route }: Props) {
         meta.imdbRating && `★ ${meta.imdbRating}`,
     );
 
+    const tvBackdropHeight = windowWidth * TV_BACKDROP * 9 / 16;
     const header = (
-        <View>
+        <View style={IS_TV && !channel && { minHeight: tvBackdropHeight }}>
             {channel ? (
                 <View style={[styles.channelHead, { paddingTop: insets.top + (IS_TV ? metrics.space.xl : CHANNEL_TOP) }]}>
                     <View style={[styles.logo, { backgroundColor: colors.surfaceVariant }]}>
@@ -171,13 +176,20 @@ export default function TitleScreen({ navigation, route }: Props) {
                         </View>
                     </View>
                 </View>
+            ) : IS_TV ? (
+                // Faded into the page on its left and bottom edges, so the text over it stays readable.
+                <View style={[styles.tvBackdrop, { width: windowWidth * TV_BACKDROP, height: tvBackdropHeight }]}>
+                    {picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                    <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0)']} locations={[0, 0.5]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+                    <Gradient colors={['rgba(0,0,0,0)', colors.background]} locations={[0.5, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+                </View>
             ) : (
                 <View style={{ height: BACKDROP + insets.top, backgroundColor: colors.surfaceVariant }}>
                     {picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
                     <Gradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0)', colors.background]} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
                 </View>
             )}
-            <View style={[styles.top, channel && styles.topChannel]}>
+            <View style={[styles.top, channel && styles.topChannel, IS_TV && styles.topTv, IS_TV && !channel && [styles.topTvFilm, { paddingTop: insets.top + metrics.space.xxl }]]}>
                 {!channel && <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">{meta.name}</Text>}
                 {!!info && <Text style={[type.caption, { color: colors.textSecondary }]}>{info}</Text>}
                 {!!meta.description && (
@@ -355,5 +367,9 @@ const styles = StyleSheet.create({
     livePill: { borderRadius: metrics.radius.sm, paddingHorizontal: metrics.space.sm, paddingVertical: 2 },
     liveText: { color: '#fff', fontWeight: '700' },
     topChannel: { marginTop: metrics.space.md },
+    // TV: the details stay left of the backdrop's picture.
+    topTv: { maxWidth: '55%' },
+    topTvFilm: { marginTop: 0 },
+    tvBackdrop: { position: 'absolute', top: 0, right: 0 },
     more: { gap: metrics.space.sm, paddingTop: metrics.space.md },
 });

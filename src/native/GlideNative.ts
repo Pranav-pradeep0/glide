@@ -11,8 +11,31 @@ const native = NativeModules.GlideNative as
           setCrashReportsEnabled: (enabled: boolean) => void;
           takeSharedText?: () => Promise<string | null>;
           readClipboard?: () => Promise<string | null>;
+          servePhoneLink?: () => Promise<PhonePage>;
+          stopPhoneLink?: () => void;
       }
     | undefined;
+
+/** A page on the LAN a phone fills in for the TV: its address and a QR code of it (PNG data URI). */
+export interface PhonePage { url: string; qr: string }
+
+/**
+ * TV: serves the page a phone sends an addon link from (docs/addons.md S10) until `stop`;
+ * `onLink` gets each link sent. Null on an APK without it (API level < 31).
+ */
+export function servePhoneLink(onLink: (link: string) => void): { page: Promise<PhonePage>; stop: () => void } | null {
+    const serve = native?.servePhoneLink;
+    if (!serve) { return null; }
+    const sub = new NativeEventEmitter(NativeModules.GlideNative).addListener('GlidePhoneLink', (link: unknown) => {
+        if (typeof link === 'string' && link.trim()) { onLink(link.trim()); }
+    });
+    const page = serve();
+    const stop = () => {
+        sub.remove();
+        page.finally(() => native?.stopPhoneLink?.()).catch(() => {});
+    };
+    return { page, stop };
+}
 
 /** The clipboard's text, or null. Android only lets the app on screen read it. */
 export function readClipboard(): Promise<string | null> {

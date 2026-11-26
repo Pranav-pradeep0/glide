@@ -602,7 +602,7 @@ changed). Device checks are batched into the device sessions. Commit per session
   (8.6: LIVE badge, seekable window, Go live, no resume/Up Next), fallback to the next feed,
   history entry without position. Mock: an HLS "channel" (a Blender film as a looping HLS
   stream) with required headers, and a dead feed.
-- [ ] **Session 7 — TV.** S8, S9 side panel, S10 transfer server + QR, focus order everywhere.
+- [x] **Session 7 — TV.** S8, S9 side panel, S10 transfer server + QR, focus order everywhere.
 - [ ] **Session 8 — one device session (phone + Mi TV)** with `mock-addon.js` and the owner's own
   addons. Script-driven: add each mock variant, open rows, page, search, play film + episode,
   next episode, placeholder, slow/failing addon, headers source, live channels (Go live, feed fallback), subtitles (SRT/cp1251/ASS),
@@ -1008,6 +1008,44 @@ channel 2 switching feeds, channel 3's error card, Recents → plays live, the D
 live on TV). The mock's segments come from test-streams.mux.dev; if that goes, any HLS VOD with
 even segments will do.
 Next: Session 7 (TV).
+
+**2026-11-26: Session 7 done (TV). Native API level 31.** Built:
+- S10 phone → TV: the LAN page the TV's SMB sign-in already served (`smb/PhoneSignIn.kt`, QR by
+  zxing, already a dependency) now takes a `Form`: the SMB login or one addon link. New
+  `GlideNative.servePhoneLink`/`stopPhoneLink` and the `GlidePhoneLink` event; JS
+  `servePhoneLink()` in `src/native/GlideNative.ts` (null on an older APK, so no QR there). On TV
+  the Add addon sheet shows the QR and the address above the link field while it is open; a link
+  sent from the phone fills the field and is checked, and Install stays on the TV. The phone's
+  page says the link travels unencrypted on the home Wi-Fi, like the SMB one. On TV the "needs
+  setup" steps say to use the phone when the TV has no browser and to send the new link by QR.
+  Gradle test: a 6 KB link arrives whole.
+- S9: `Sheet` has a `side` option: on TV a full-height panel at the right edge, sliding in from the
+  right (phones: the bottom sheet as before). The episode source sheet uses it; the Last used
+  source still takes the focus, Back closes it. The TV title page: the backdrop in the right 62%,
+  faded into the page on its left and bottom, the details in a column on the left (55%), the
+  episodes under them. Channels keep their logo layout, in the same left column.
+- S8: Discover on TV shows the focused poster's name, year · type · genres · rating and two lines
+  of its description above the rows (fixed height, so the rows don't move; it keeps the last
+  poster while focus is on a chip or button). `PosterRow`/`PosterCard` gained `onFocusItem`.
+- Focus: `Button` stays focusable on TV while `disabled` or `loading` and ignores OK instead (dimmed
+  when disabled). Before, the title page's Play, which loads while sources come in, couldn't take
+  the first focus, and the Add sheet's Check link dropped the focus while checking. Phones
+  unchanged. The other addon screens were read through for D-pad stops: no other change needed.
+Choices made:
+- One page server for both forms instead of a second one (9.3 planned a new one): same code,
+  same look, one thing to test.
+- The address keeps the 8-letter code (about 40 bits) instead of the planned 128-bit one: it can
+  be typed off the screen when the camera won't scan. A guessed code can only fill the TV's field;
+  nothing is added without OK on the TV, and nothing listens once the sheet closes.
+- The server runs while the sheet is open (not "one link or 5 minutes"), so a wrong link can be
+  sent again; the page's "Send another" opens the form again. Posts up to 16 KB (was 4 KB) for
+  links with settings built in.
+- S10 is the Add sheet on TV, not a separate `TvAddAddonScreen`: the sheet already had the field,
+  preview and Install.
+Left: not run on a TV yet (Session 8: QR from the phone on the Mi TV, a long AIOStreams-style link,
+the side panel's focus and Back, the TV title page with and without a backdrop, Discover's
+details line while moving through rows).
+Next: Session 8 (device session).
 
 ---
 

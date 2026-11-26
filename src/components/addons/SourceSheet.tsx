@@ -1,6 +1,6 @@
 // Sources for a video (docs/addons.md S6, S6b): every addon asked at once, sources as each
 // answers, filter chips, Last used, Retry per addon, "Open in another app". Shown inline under a
-// film's Play (S5) and as a sheet for an episode. A side panel on TV is Session 7.
+// film's Play (S5) and as a sheet for an episode; on TV the sheet is a panel at the right (S9).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Feather from '@react-native-vector-icons/feather';
@@ -196,7 +196,7 @@ export function SourceSheet({ request, ...rest }: SheetProps) {
     const [shown, setShown] = useState(request);
     if (request && request !== shown) { setShown(request); }
     return (
-        <Sheet visible={!!request} onClose={rest.onClose} title="Choose a source">
+        <Sheet visible={!!request} onClose={rest.onClose} title="Choose a source" side>
             {shown && <SheetBody key={shown.at} request={shown} {...rest} />}
         </Sheet>
     );

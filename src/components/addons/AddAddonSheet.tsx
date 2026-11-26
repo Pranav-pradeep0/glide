@@ -1,9 +1,10 @@
-// The Add addon sheet (docs/addons.md 5.1; design S2, S2b sources only, S2c needs setup, S2d adult).
+// The Add addon sheet (docs/addons.md 5.1; design S2, S2b sources only, S2c needs setup, S2d adult,
+// S10 on TV: a QR code for sending the link from a phone).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Image, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, IconName, ListGroup, ListRow, Sheet, showSnackbar, useUiTheme } from '@/components/ui';
-import { readClipboard } from '@/native/GlideNative';
+import { readClipboard, servePhoneLink, type PhonePage } from '@/native/GlideNative';
 import { AddonService, type Preview } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import { capabilities, offerLabels } from '@/services/addons/route';
@@ -56,12 +57,26 @@ export function AddAddonSheet({ visible, onClose, link, onAdultSetting }: Props)
         setResult(p);
         setChecking(false);
     }, []);
-    const check = (input: string) => {
+    const check = useCallback((input: string) => {
         setText(input);
         setResult(null);
         setChecking(true);
         fetchPreview(input).then(show);
-    };
+    }, [fetchPreview, show]);
+
+    // TV (S10): while the sheet is open, a phone on the same Wi-Fi can send the link instead of
+    // the remote typing it. A link sent is checked here; Install stays on the TV.
+    const [phone, setPhone] = useState<PhonePage | null>(null);
+    useEffect(() => {
+        if (!visible || !IS_TV) { return; }
+        const served = servePhoneLink(l => check(sharedAddonLink(l) ?? l));
+        if (!served) { return; }
+        served.page.then(setPhone, () => setPhone(null));
+        return () => {
+            served.stop();
+            setPhone(null);
+        };
+    }, [visible, check]);
 
     // Once each time the sheet opens, and on coming back from the addon's website (S2c).
     const offerClipboard = useCallback(async () => {
@@ -130,6 +145,18 @@ export function AddAddonSheet({ visible, onClose, link, onAdultSetting }: Props)
     return (
         <Sheet visible={visible} onClose={onClose} title="Add addon">
             <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                {phone && (!found || found.status === 'needsSetup') && (
+                    <View style={styles.phone}>
+                        <Image source={{ uri: phone.qr }} style={styles.qr} accessibilityLabel="QR code" />
+                        <View style={styles.flex}>
+                            <Text style={[type.row, { color: colors.text }]}>Send the link from your phone</Text>
+                            <Text style={[type.body, { color: colors.textSecondary }]}>
+                                Scan the code with your phone's camera, or open {phone.url}
+                            </Text>
+                            <Text style={[type.caption, { color: colors.textTertiary }]}>Or type it below.</Text>
+                        </View>
+                    </View>
+                )}
                 <View style={styles.field}>
                     <Text style={[type.label, styles.fieldLabel, { color: colors.textSecondary }]}>Addon link</Text>
                     <View style={[styles.input, { backgroundColor: colors.fill, borderColor: focused ? colors.primary : colors.fill }]}>
@@ -211,7 +238,11 @@ function Found({ p }: { p: Found }) {
                     <Text style={[type.body, { color: colors.textSecondary }]}>
                         This addon needs your settings before it can work. Its website gives you a new link with them built in.
                     </Text>
-                    <Steps steps={[
+                    <Steps steps={IS_TV ? [
+                        'Open its website and choose your settings. No browser on this TV? Use your phone.',
+                        'Copy the link it gives you at the end.',
+                        'Send it with the QR code above, or type it.',
+                    ] : [
                         'Open its website and choose your settings.',
                         'Copy the link it gives you at the end.',
                         'Come back: Glide offers to add it.',
@@ -370,6 +401,8 @@ const styles = StyleSheet.create({
         height: 52, borderRadius: metrics.radius.pill, borderWidth: 2, paddingLeft: metrics.space.lg, paddingRight: 4,
     },
     inputText: { flex: 1, paddingVertical: 0 },
+    phone: { flexDirection: 'row', gap: metrics.space.lg, alignItems: 'center' },
+    qr: { width: 176, height: 176, borderRadius: metrics.radius.md },
     checking: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
     panel: { borderRadius: metrics.radius.card, padding: metrics.space.lg, gap: metrics.space.md },
     header: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
