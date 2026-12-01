@@ -37,6 +37,7 @@ const initialPlayerState: PlayerState = {
     playerStopped: false,
     errorText: null,
     isLive: false,
+    seekable: true,
 };
 
 // ─── HOOK OPTIONS ─────────────────────────────────────────────────────────────
@@ -137,8 +138,11 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
     // its thumb (a layout prop) every frame kept the main thread re-laying out the screen
     // for the whole film: video on a 1 GB TV stuttered. Progress ticks set the position then.
     const liveClock = options.liveClock ?? true;
+    // Live: none. Played at 1x the distance from the live point doesn't change, and native
+    // reports it as is (pinned to the end while at live).
+    const isLiveShared = useSharedValue(false);
     const clock = useFrameCallback(() => {
-        if (isPlayingShared.value && !isScrubbingShared.value && durationShared.value > 0) {
+        if (isPlayingShared.value && !isScrubbingShared.value && durationShared.value > 0 && !isLiveShared.value) {
             const now = Date.now();
             const elapsed = (now - lastSyncTimestamp.value) / 1000;
             let predicted = lastSyncPosition.value + elapsed * playbackRateShared.value;
@@ -399,11 +403,18 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
             playerStopped: false,
             errorText: null,
             isLive: !!data.isLive,
+            seekable: data.seekable !== false,
         }));
 
         durationShared.value = durationSec;
         durationRef.current = durationSec;
         seekableShared.value = data.seekable !== false;
+        isLiveShared.value = !!data.isLive;
+        // Live opens at the live point, not at 0.
+        if (data.isLive) {
+            currentTimeShared.value = durationSec;
+            currentTimeRef.current = durationSec;
+        }
 
         const { onAudioTracksLoaded, onSubtitleTracksLoaded } = optsRef.current;
 
@@ -449,7 +460,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
             lastSyncPosition.value = validResumeTime;
             lastSyncTimestamp.value = Date.now();
         }
-    }, [durationShared, seekableShared, currentTimeShared, lastSyncPosition, lastSyncTimestamp]);
+    }, [durationShared, seekableShared, currentTimeShared, lastSyncPosition, lastSyncTimestamp, isLiveShared]);
 
     /**
      * handleProgress — Player position update during playback.
@@ -463,6 +474,12 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
 
         const timeSec = (data.currentTime ?? 0) / 1000;
         const durSec = (data.duration ?? 0) / 1000;
+
+        // Live can stop mid-play: an ended playlist plays out as a normal video.
+        if (data.isLive !== undefined && data.isLive !== isLiveShared.value) {
+            isLiveShared.value = data.isLive;
+            setState(prev => ({ ...prev, isLive: !!data.isLive }));
+        }
 
         if (durSec <= 1) {return;}
 
@@ -488,11 +505,12 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         const predicted = lastSyncPosition.value + elapsed * playbackRateShared.value;
         const drift = Math.abs(timeSec - predicted);
 
-        if (drift > 1.0 || !isPlayingShared.value || !liveClockRef.current) {
+        // Live has no clock to predict with (see isLiveShared): every tick is the place as is.
+        if (drift > 1.0 || !isPlayingShared.value || !liveClockRef.current || isLiveShared.value) {
             lastSyncPosition.value = timeSec;
             lastSyncTimestamp.value = now;
             // A stopped clock shows the reported position as is.
-            if (drift > 2.0 || !isPlayingShared.value || !liveClockRef.current) {currentTimeShared.value = timeSec;}
+            if (drift > 2.0 || !isPlayingShared.value || !liveClockRef.current || isLiveShared.value) {currentTimeShared.value = timeSec;}
         }
 
         if (data.isPlaying !== false && !state.paused && !isPlayingShared.value) {
@@ -506,7 +524,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         // tick renders nothing. Only a genuine duration change reaches React state.
         syncDuration(durSec);
     }, [currentTimeShared, syncDuration, isScrubbingShared, lastSyncPosition, lastSyncTimestamp,
-        isPlayingShared, state.paused, playbackRateShared]);
+        isPlayingShared, state.paused, playbackRateShared, isLiveShared]);
 
     /**
      * handleEnd — video reached end.

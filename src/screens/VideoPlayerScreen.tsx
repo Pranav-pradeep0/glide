@@ -254,8 +254,9 @@ export default function VideoPlayerScreen({ route }: Props) {
 
     const source = useMemo(() => {
         if (NavigationService.isNetworkStream(videoPath)) {
-            // `addon`: native waits up to 60 s for a debrid link and refuses its placeholder clip.
-            return { uri: videoPath, isNetwork: true, headers: external?.headers, addon: !!addon };
+            // `addon`: native waits up to 60 s for a debrid link and refuses its placeholder clip;
+            // `live`: a channel, which should fail in seconds instead (docs/addons.md 8.6).
+            return { uri: videoPath, isNetwork: true, headers: external?.headers, addon: !!addon, live: !!addon && isChannel(addon) };
         }
         if (videoPath.startsWith('content://')) {
             return { uri: videoPath, isNetwork: false };
@@ -1003,7 +1004,8 @@ export default function VideoPlayerScreen({ route }: Props) {
             return;
         }
         gestures.sharedValues.seekTime.value = newTime;
-        hud.showSeekHUD(newTime, 'backward', null, false);
+        // Live: the seek bar already reads the time behind live; the HUD would show a clock time.
+        if (!player.state.isLive) { hud.showSeekHUD(newTime, 'backward', null, false); }
         showControls();
         scheduleAutoHide();
     }, [player, hud, gestures, seekDuration, scheduleAutoHide, showControls]);
@@ -1026,7 +1028,8 @@ export default function VideoPlayerScreen({ route }: Props) {
             return;
         }
         gestures.sharedValues.seekTime.value = newTime;
-        hud.showSeekHUD(newTime, 'forward', null, false);
+        // Live: the seek bar already reads the time behind live; the HUD would show a clock time.
+        if (!player.state.isLive) { hud.showSeekHUD(newTime, 'forward', null, false); }
         showControls();
         scheduleAutoHide();
     }, [player, hud, gestures, seekDuration, scheduleAutoHide, showControls]);
@@ -1742,6 +1745,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     playRef={playButtonRef}
                     seekBarRef={seekBarRef}
                     isLive={player.state.isLive}
+                    noSeekBar={player.state.isLive && !player.state.seekable}
                     onGoLive={handleGoLive}
                 />
             )}

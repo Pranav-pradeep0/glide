@@ -1,5 +1,6 @@
 package com.glide.app.player
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,6 +36,28 @@ class PlayerErrorPolicyTest {
         assertFalse(PlayerErrorPolicy.shouldRejoinLiveEdge(2005, 0))
         // A window that keeps outrunning the player gives up instead of looping.
         assertFalse(PlayerErrorPolicy.shouldRejoinLiveEdge(1002, PlayerErrorPolicy.MAX_IO_RETRIES))
+    }
+
+    @Test
+    fun `a live feed that played reconnects through blips a file would not retry`() {
+        // 404/503 between playlist updates, a dropped socket, behind the window: all rejoin.
+        for (code in listOf(2000, 2001, 2004, 2005, 1002)) {
+            assertTrue("live error $code should reconnect", PlayerErrorPolicy.shouldReconnectLive(code, 0))
+        }
+        assertFalse(PlayerErrorPolicy.shouldReconnectLive(4001, 0)) // a decoder failure is not the network
+        assertFalse(PlayerErrorPolicy.shouldReconnectLive(2000, PlayerErrorPolicy.MAX_LIVE_RECONNECTS))
+    }
+
+    @Test
+    fun `live reconnects back off 1, 2, 4, 8 s and stay at 8`() {
+        assertEquals(listOf(1000L, 2000L, 4000L, 8000L, 8000L), (0..4).map { PlayerErrorPolicy.liveReconnectDelayMs(it) })
+    }
+
+    @Test
+    fun `live counts as live within about one segment, at least 10 s`() {
+        assertEquals(10_000L, PlayerErrorPolicy.liveSlackMs(0))
+        assertEquals(10_000L, PlayerErrorPolicy.liveSlackMs(6_000))
+        assertEquals(15_000L, PlayerErrorPolicy.liveSlackMs(10_000))
     }
 
     @Test

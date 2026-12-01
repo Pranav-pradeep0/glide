@@ -315,14 +315,17 @@ export function usePlayerGestures(options: UsePlayerGesturesOptions): UsePlayerG
     // Speed
     const speedHoldRef = useRef(false);
 
+    // Live plays at 1x (native holds it there): holding for 2x would show a speed that isn't.
+    const live = player.state.isLive;
     const handleSpeedChange = useCallback((rate: number, isGestureActive?: boolean) => {
+        if (live) { return; }
         if (isGestureActive && !speedHoldRef.current) {
             speedHoldRef.current = true;
             haptic('longPress');
         }
         onTemporarySpeedChange?.(rate);
         hud.showSpeedHUD(rate, isGestureActive);
-    }, [hud, onTemporarySpeedChange]);
+    }, [hud, onTemporarySpeedChange, live]);
 
     const handleSpeedReset = useCallback(() => {
         if (speedHoldRef.current) {

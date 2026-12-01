@@ -61,6 +61,10 @@ export interface PlayerProgressData {
     duration: number;
     position: number;
     remainingTime?: number;
+    /** Live now (false once an ended playlist plays out as a normal video). */
+    isLive?: boolean;
+    /** Live: at the live point (native snaps the place to it within about a segment). */
+    atLive?: boolean;
 }
 
 export interface PlayerBufferingEvent {
@@ -288,6 +292,8 @@ export interface PlayerState {
     errorText: string | null;
     /** A live stream: duration is its live point (native caps the position there), not a length. */
     isLive: boolean;
+    /** False for a file without an index, and for live with too little (or no) window to go back in. */
+    seekable: boolean;
 }
 
 export interface PlayerSettings {

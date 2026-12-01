@@ -1047,6 +1047,14 @@ the side panel's focus and Back, the TV title page with and without a backdrop, 
 details line while moving through rows).
 Next: Session 8 (device session).
 
+Live playback fixes (2026-12-01), after comparing with YouTube, Twitch, TiviMate and media3:
+- Channels open at the live point, stay at 1x and reconnect at the live edge after a drop
+  (1/2/4/8 s backoff, 15 s stall watchdog); a .ts or RTSP feed that "ends" reopens.
+- Channels fail in 10 s, not 60; a failed feed walks all the channel's other feeds once each.
+- The seek bar shows only with 30 s or more to go back in, and reads time behind live; no hold
+  for 2x, no speed chip, no clock-time jump readout on live.
+Later: channel up/down on TV (no public spec; needs the row's channel list).
+
 ---
 
 ## 14. Sources (2026-11-23)

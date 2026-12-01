@@ -443,20 +443,27 @@ describe('live TV channels from the mock (Session 6b, 8.6)', () => {
         expect(play[0].stream.headers).toEqual({ 'X-Glide-Mock': 'yes', Referer: `http://${HOST}/` });
     });
 
-    it('a failed feed falls back to the next one once, which is not kept in history', async () => {
+    it('a failed feed falls back to each other feed once, which are not kept in history', async () => {
         await add('live');
         const { meta, answers, play } = await feeds('gm:ch2');
         // The first feed is dead: its player carries the live one, with its headers.
         const params = playerParams(meta, undefined, play[0], nextFeed(answers, play[0]));
-        expect(params.addon.fallback).toMatchObject({ url: `http://${HOST}/live/hls/ch2.m3u8`, headers: { 'X-Glide-Mock': 'yes' } });
+        expect(params.addon.fallback).toMatchObject([{ url: `http://${HOST}/live/hls/ch2.m3u8`, headers: { 'X-Glide-Mock': 'yes' } }]);
         expect(storedContext(params.addon).fallback).toBeUndefined();
         const next = fallbackParams(params);
         expect(next.videoPath).toBe(`http://${HOST}/live/hls/ch2.m3u8`);
         expect(next.external.headers['X-Glide-Mock']).toBe('yes');
         expect(next.addon.fallback).toBeUndefined();
         expect(fallbackParams(next)).toBeNull();
+        // Several feeds: each is tried once, in order.
+        const many = { ...params, addon: { ...params.addon, fallback: [{ url: 'a', addonId: 'x' }, { url: 'b', addonId: 'y' }] } };
+        const a = fallbackParams(many);
+        expect([a.videoPath, a.addon.addonId, a.addon.fallback]).toEqual(['a', 'x', [{ url: 'b', addonId: 'y' }]]);
+        const b = fallbackParams(a);
+        expect([b.videoPath, b.addon.fallback]).toEqual(['b', undefined]);
+        expect(fallbackParams(b)).toBeNull();
         // Picking the last feed wraps to the first; a channel with one feed has none.
-        expect(nextFeed(answers, play[1]).stream.url).toBe(play[0].stream.url);
+        expect(nextFeed(answers, play[1]).map((s: any) => s.stream.url)).toEqual([play[0].stream.url]);
         const only = await feeds('gm:ch3');
         expect(nextFeed(only.answers, only.play[0])).toBeUndefined();
     });

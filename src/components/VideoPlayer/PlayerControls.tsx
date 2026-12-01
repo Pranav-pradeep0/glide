@@ -36,8 +36,8 @@ const BOTTOM_SCRIM = ['rgba(0,0,0,0)', 'rgba(0,0,0,0.72)'];
 const BUBBLE_WIDTH = 96;
 /** Room for a chapter name under the time. */
 const CHAPTER_BUBBLE_WIDTH = 168;
-/** Seconds behind a live stream's live point before "Go live" shows: about one segment. */
-const LIVE_SLACK = 10;
+/** Native snaps the place to the live point within about a segment: any gap left means behind. */
+const LIVE_SLACK = 1;
 
 /** "1:02:03" / "02:03"; -1 is the "no duration yet" sentinel. */
 const formatClock = (val: number) => {
@@ -183,12 +183,14 @@ interface SeekBarProps {
     focusRef?: React.RefObject<HostInstance | null>;
     /** The controls are up. Hidden, the bar holds still: it stays mounted only to fade. */
     live: boolean;
+    /** A live stream: the bar ends at the live point; places read as "-0:42" behind it. */
+    behindLive?: boolean;
 }
 
 const SeekBar: React.FC<SeekBarProps> = ({
     currentTime, duration, isScrubbing, seekable, onSeekRefused, seekPreviewTime, grow, dragging, swipeSeeking, swipeSeekStart,
     screenReader, onStepBackward, onStepForward,
-    bookmarks, chapters, durationSeconds, buffering, onSeekStart, onSeek, onSeekComplete, focusRef, live,
+    bookmarks, chapters, durationSeconds, buffering, onSeekStart, onSeek, onSeekComplete, focusRef, live, behindLive = false,
 }) => {
     // Remote focus: a ring around the thumb, as on the other controls.
     const [tvFocused, setTvFocused] = useState(false);
@@ -288,12 +290,23 @@ const SeekBar: React.FC<SeekBarProps> = ({
         () => {
             if (!screenReader || duration.value <= 0) {return '';}
             const t = isScrubbing.value ? seekPreviewTime.value : currentTime.value;
+            if (behindLive) {
+                const behind = duration.value - t;
+                return behind < 1 ? 'Live' : `${formatClock(behind)} behind live`;
+            }
             const name = chapterAt(t);
             return `${formatClock(t)} of ${formatClock(duration.value)}${name ? `, ${name}` : ''}`;
         },
         (next, prev) => {
             if (next !== prev) {runOnJS(setA11yValue)(next);}
-        }, [screenReader, chapters]);
+        }, [screenReader, chapters, behindLive]);
+
+    // Live: a place reads as how far behind live it is, never as time since the window began.
+    const liveTime = useCallback((t: number) => {
+        'worklet';
+        const behind = duration.value - t;
+        return behind < 1 ? 'LIVE' : `-${formatClock(behind)}`;
+    }, [duration]);
 
     const toTime = (x: number) => {
         'worklet';
@@ -363,7 +376,7 @@ const SeekBar: React.FC<SeekBarProps> = ({
                 }}
             >
                 <Animated.View style={[styles.bubble, bubbleStyle]} pointerEvents="none">
-                    <ReanimatedText value={seekPreviewTime} formatter={formatClock} style={styles.bubbleTime} />
+                    <ReanimatedText value={seekPreviewTime} formatter={behindLive ? liveTime : formatClock} style={styles.bubbleTime} />
                     <ReanimatedText value={delta} formatter={formatDelta} style={styles.bubbleDelta} />
                     {chapters.length > 0 && (
                         <ReanimatedText value={seekPreviewTime} formatter={chapterAt} style={styles.bubbleChapter} numberOfLines={1} />
@@ -523,8 +536,10 @@ interface PlayerControlsProps {
     seekBarRef?: React.RefObject<HostInstance | null>;
     /** A live stream (docs/addons.md 8.6): LIVE instead of the end time; the bar spans up to the live point. */
     isLive?: boolean;
-    /** Back to the live point; offered once more than LIVE_SLACK behind it. */
+    /** Back to the live point; offered once behind it. */
     onGoLive?: () => void;
+    /** Live with little or no window to go back in: LIVE only, no seek bar or skip buttons. */
+    noSeekBar?: boolean;
 }
 
 const NO_BOOKMARKS: number[] = [];
@@ -563,7 +578,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
     onSeekStart, onSeek, onSeekComplete, bookmarks = NO_BOOKMARKS, chapters = NO_CHAPTERS, buffering = false, isLandscape, insets, cutouts,
     onOpenBookmarks, onOpenChapters, onOpenPlaylist, onPrevious, onNext, onJumpBackward, onJumpForward,
     onLockScreen, nightModeActive = false, onToggleNightMode, muted = false, onToggleMute, orientationLocked, onToggleOrientationLock, onToggleResizeMode, resizeMode, onEnterPip,
-    showSeekButtons = false, seekDuration = 10, videoEnhancement = false, onToggleVideoEnhancement, isLive = false, onGoLive,
+    showSeekButtons = false, seekDuration = 10, videoEnhancement = false, onToggleVideoEnhancement, isLive = false, onGoLive, noSeekBar = false,
     playRef, seekBarRef,
 }) => {
 
@@ -667,7 +682,8 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                     <IconButton icon="bookmark" onPress={onAddBookmark} accessibilityLabel="Add bookmark" onPlayer />
                 )}
                 {/* Portrait: ⋮ opens the same panel, and the title needs the room. */}
-                {isLandscape && (
+                {/* Live plays at 1x: no speed to show. */}
+                {isLandscape && !isLive && (
                     <Touchable
                         onPress={onOpenPlayback}
                         onPlayer
@@ -698,7 +714,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
 
             {/* Centre transport. Portrait's Previous / Next sit at the ends of the time row. */}
             <Animated.View style={[styles.center, !isLandscape && styles.centerPortrait, othersStyle]} pointerEvents="box-none">
-                {showSeekButtons && (
+                {showSeekButtons && !noSeekBar && (
                     <SkipButton seconds={seekDuration} onPress={onJumpBackward} />
                 )}
                 {/* The TV remote's focus target: kept as a view, so it can be found to focus Play inside it. */}
@@ -713,7 +729,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                         </Animated.View>
                     </Touchable>
                 </View>
-                {showSeekButtons && (
+                {showSeekButtons && !noSeekBar && (
                     <SkipButton forward seconds={seekDuration} onPress={onJumpForward} />
                 )}
             </Animated.View>
@@ -760,7 +776,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                     </>)}
                 </Animated.View>
 
-                <SeekBar
+                {!noSeekBar && <SeekBar
                     currentTime={currentTime}
                     duration={duration}
                     isScrubbing={isScrubbingShared}
@@ -782,8 +798,9 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                     onSeek={onSeek}
                     onSeekComplete={onSeekComplete}
                     focusRef={seekBarRef}
+                    behindLive={isLive}
                     live={showControls}
-                />
+                />}
 
                 <Animated.View style={[styles.tools, othersStyle]}>
                     {/* Landscape: Previous and Next bracket the row, one at each end. */}

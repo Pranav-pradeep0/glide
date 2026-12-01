@@ -130,8 +130,8 @@ export interface AddonPlayContext {
     filename?: string;
     videoSize?: number;
     videoHash?: string;
-    /** A live channel's next feed, tried once if this one fails (8.6). Memory only, like the headers. */
-    fallback?: { url: string; headers?: Record<string, string>; addonId: string; quality?: string; bingeGroup?: string };
+    /** A live channel's other feeds, each tried once in order if the one playing fails (8.6). Memory only, like the headers. */
+    fallback?: { url: string; headers?: Record<string, string>; addonId: string; quality?: string; bingeGroup?: string }[];
 }
 
 /** A row on Discover: one catalogue of one addon. */

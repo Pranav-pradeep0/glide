@@ -62,6 +62,31 @@ object PlayerErrorPolicy {
         errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW &&
             retriesSoFar < MAX_IO_RETRIES
 
+    /** Reconnects a live feed that already played gets before JS is told (and tries another feed). */
+    const val MAX_LIVE_RECONNECTS = 5
+
+    /**
+     * A live feed that played and then dropped: IPTV servers blip (a 503, a 404 between
+     * playlist updates, a closed socket) and come back. Any IO failure or falling behind the
+     * window is worth rejoining at the live edge, as TiviMate and Plex do; a feed that never
+     * played goes through [shouldRetry], so a dead one fails fast and the next feed is tried.
+     */
+    fun shouldReconnectLive(errorCode: Int, reconnectsSoFar: Int): Boolean =
+        (errorCode in IO_ERROR_CODES || errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) &&
+            reconnectsSoFar < MAX_LIVE_RECONNECTS
+
+    /** 1, 2, 4, 8, 8 s: about 23 s in all before giving up. */
+    fun liveReconnectDelayMs(reconnectsSoFar: Int): Long = 1000L shl reconnectsSoFar.coerceAtMost(3)
+
+    /** How long a live feed may buffer before it counts as dropped. */
+    const val LIVE_STALL_MS = 15_000L
+
+    /**
+     * Within this much of a live stream's live point counts as live: about one segment, since
+     * the place moves in segment steps as the playlist refreshes (at least 10 s).
+     */
+    fun liveSlackMs(targetDurationMs: Long): Long = maxOf(10_000L, targetDurationMs * 3 / 2)
+
     /**
      * Media with audio of which no track has a decoder (ALAC, say, which the FFmpeg extension
      * is not built with). ExoPlayer then plays on in silence, or selects the track anyway and

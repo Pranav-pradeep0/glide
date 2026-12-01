@@ -92,8 +92,8 @@ export function playName(meta: AnyMeta, video?: Video): string {
 /** The video a play of this title means: the episode, else the film itself. */
 export const videoIdOf = (meta: AnyMeta, video?: Video) => video?.id ?? filmVideoId(meta);
 
-/** VideoPlayer's params for a source (8.1); `fallback`: a channel's next feed (8.6). */
-export function playerParams(meta: AnyMeta, video: Video | undefined, source: Source, fallback?: Source) {
+/** VideoPlayer's params for a source (8.1); `fallback`: a channel's other feeds, in order (8.6). */
+export function playerParams(meta: AnyMeta, video: Video | undefined, source: Source, fallback?: Source[]) {
     const { stream } = source;
     const addon: AddonPlayContext = {
         addonId: source.addonId,
@@ -110,10 +110,10 @@ export function playerParams(meta: AnyMeta, video: Video | undefined, source: So
         filename: stream.filename,
         videoSize: stream.videoSize,
         videoHash: stream.videoHash,
-        fallback: fallback && {
-            url: fallback.stream.url!, headers: fallback.stream.headers, addonId: fallback.addonId,
-            quality: fallback.quality, bingeGroup: fallback.stream.bingeGroup,
-        },
+        fallback: fallback?.map(f => ({
+            url: f.stream.url!, headers: f.stream.headers, addonId: f.addonId,
+            quality: f.quality, bingeGroup: f.stream.bingeGroup,
+        })),
     };
     return {
         videoPath: stream.url!,
@@ -276,22 +276,23 @@ export function bestSource(answers: Answer[], last: LastUsed | undefined): Sourc
     return play[i >= 0 ? i : 0] ?? null;
 }
 
-/** A channel's feed to try when `source` fails (8.6): the next one in list order, wrapping; none if it's the only one. */
-export function nextFeed(answers: Answer[], source: Source): Source | undefined {
+/** A channel's feeds to try when `source` fails (8.6): the rest in list order, wrapping; none if it's the only one. */
+export function nextFeed(answers: Answer[], source: Source): Source[] | undefined {
     const { play } = buildSources(done(answers));
     const at = play.findIndex(s => s.stream.url === source.stream.url);
-    return [...play.slice(at + 1), ...play.slice(0, Math.max(at, 0))].find(s => s.stream.url !== source.stream.url);
+    const rest = [...play.slice(at + 1), ...play.slice(0, Math.max(at, 0))].filter(s => s.stream.url !== source.stream.url);
+    return rest.length ? rest : undefined;
 }
 
-/** The player's params for its fallback feed, used once: the fallback has none of its own. */
+/** The player's params for the next fallback feed; it carries the ones still untried, so each is tried once. */
 export function fallbackParams<P extends { videoPath: string; external?: { headers?: Record<string, string> }; addon?: AddonPlayContext }>(p: P): P | null {
-    const f = p.addon?.fallback;
+    const [f, ...rest] = p.addon?.fallback ?? [];
     if (!f || !p.addon) { return null; }
     return {
         ...p,
         videoPath: f.url,
         external: f.headers ? { headers: f.headers } : undefined,
-        addon: { ...p.addon, addonId: f.addonId, quality: f.quality, bingeGroup: f.bingeGroup, fallback: undefined },
+        addon: { ...p.addon, addonId: f.addonId, quality: f.quality, bingeGroup: f.bingeGroup, fallback: rest.length ? rest : undefined },
     };
 }
 

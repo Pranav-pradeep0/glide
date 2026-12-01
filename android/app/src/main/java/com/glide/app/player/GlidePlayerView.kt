@@ -47,6 +47,7 @@ import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -105,6 +106,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     private var requestHeaders: Map<String, String> = emptyMap()
     /** From an addon: long timeouts and placeholder detection ([AddonSource]). */
     private var addonSource = false
+    /** An addon's live channel: short timeouts instead of the addon's 60 s, so a dead feed fails fast. */
+    private var liveSource = false
     private var pausedProp = false
     private var rateProp = 1.0f
     private var mutedProp = false
@@ -167,6 +170,44 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     /** Consecutive recoverable IO failures; reset once playback is healthy again. */
     private var ioRetries = 0
     private val ioRetry = Runnable { player?.prepare() }
+
+    /** This media played as live: a drop is then reconnected rather than reported ([PlayerErrorPolicy.shouldReconnectLive]). */
+    private var playedLive = false
+    /** Live without a manifest (a `.ts` channel, RTSP): it "ends" when the server closes the connection. */
+    private var liveProgressive = false
+    private var liveReconnects = 0
+    /** Back to the live edge: a progressive feed is opened afresh, as what it loaded is behind now. */
+    private val liveReconnect = Runnable {
+        val p = player ?: return@Runnable
+        val uri = sourceUri
+        if (liveProgressive && uri != null) p.setMediaItem(buildMediaItem(uri)) else p.seekToDefaultPosition()
+        p.prepare()
+    }
+    /** A live feed buffering this long counts as dropped (a server that stops sending without closing). */
+    private val liveStall = Runnable {
+        val p = player ?: return@Runnable
+        if (p.playbackState != Player.STATE_BUFFERING) return@Runnable
+        if (liveReconnects < PlayerErrorPolicy.MAX_LIVE_RECONNECTS) {
+            scheduleLiveReconnect("stalled")
+        } else {
+            Log.w(TAG, "live feed stalled, giving up")
+            p.stop()
+            keepScreenOn = false
+            emit(EVENT_ERROR, eventMap().apply {
+                putString("type", "Error")
+                putString("error", "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT")
+            })
+        }
+    }
+
+    private fun scheduleLiveReconnect(why: String) {
+        val delay = PlayerErrorPolicy.liveReconnectDelayMs(liveReconnects)
+        liveReconnects++
+        Log.w(TAG, "live feed dropped ($why), back to the live edge in ${delay}ms ($liveReconnects/${PlayerErrorPolicy.MAX_LIVE_RECONNECTS})")
+        progressHandler.removeCallbacks(liveStall)
+        emitBuffering(true)
+        progressHandler.postDelayed(liveReconnect, delay)
+    }
 
     /** Opened at a resume point that has not played yet; see shouldRestartFromBeginning. */
     private var openingAtResumePoint = false
@@ -285,18 +326,25 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     /**
      * Progress events, only while playing ([restartProgress] starts it). Off screen nothing
      * is drawn from them; JS only keeps the resume point, so they slow to one every 5 s.
+     * Paused on a live stream they go on once a second: the window slides on, so "how far
+     * behind" keeps growing.
      */
     private val progressTick = object : Runnable {
         override fun run() {
-            if (player?.isPlaying != true || progressIntervalMs <= 0) return
+            val p = player ?: return
+            if (!ticks(p) || progressIntervalMs <= 0) return
             emit(EVENT_PROGRESS, eventMap())
-            progressHandler.postDelayed(this, if (hostStopped) BACKGROUND_PROGRESS_MS else progressIntervalMs)
+            val next = if (hostStopped) BACKGROUND_PROGRESS_MS else if (p.isPlaying) progressIntervalMs else PAUSED_LIVE_PROGRESS_MS
+            progressHandler.postDelayed(this, next)
         }
     }
 
+    private fun ticks(p: Player) = p.isPlaying || (p.playbackState == Player.STATE_READY && isLiveNow(p))
+
     private fun restartProgress() {
         progressHandler.removeCallbacks(progressTick)
-        if (player?.isPlaying == true && progressIntervalMs > 0) progressHandler.post(progressTick)
+        val p = player ?: return
+        if (ticks(p) && progressIntervalMs > 0) progressHandler.post(progressTick)
     }
 
     init {
@@ -403,12 +451,16 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             ?.toHashMap()?.mapValues { it.value.toString() }.orEmpty()
 
         val addon = src.hasKey("addon") && !src.isNull("addon") && src.getBoolean("addon")
+        val live = src.hasKey("live") && !src.isNull("live") && src.getBoolean("live")
 
-        if (uri == sourceUri && startMs == startPositionMs && headers == requestHeaders && addon == addonSource && player != null) {
+        if (uri == sourceUri && startMs == startPositionMs && headers == requestHeaders && addon == addonSource &&
+            live == liveSource && player != null
+        ) {
             return
         }
         requestHeaders = headers
         addonSource = addon
+        liveSource = live
         if (uri != sourceUri) {
             // Track ids index this media's tracks; they mean nothing for another file.
             chosenAudioTrack = null
@@ -457,7 +509,19 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     fun setRate(rate: Float) {
         if (rate <= 0f) return
         rateProp = rate
-        player?.playbackParameters = PlaybackParameters(rate)
+        applyRate()
+    }
+
+    /**
+     * Live plays at 1x: faster runs into the live edge and stalls over and over, and any speed
+     * but 1x turns off media3's gentle catch-up to the live point.
+     */
+    private fun effectiveRate(): Float = if (player?.let { isLiveNow(it) } == true) 1f else rateProp
+
+    private fun applyRate() {
+        val p = player ?: return
+        val rate = effectiveRate()
+        if (p.playbackParameters.speed != rate) p.playbackParameters = PlaybackParameters(rate)
         audioDelayProcessor?.delayMs = delayInContentMs()
     }
 
@@ -465,7 +529,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
      * The delay runs before Sonic in the sink, so it is measured in content time: at 2x a
      * 200 ms delay would be heard as 100 ms. Scaled up by the speed to stay what was asked.
      */
-    private fun delayInContentMs(): Int = Math.round(audioDelayMs * rateProp)
+    private fun delayInContentMs(): Int = Math.round(audioDelayMs * effectiveRate())
 
     fun setMuted(muted: Boolean) {
         mutedProp = muted
@@ -628,6 +692,10 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         MediaItem.Builder()
             .setUri(uri)
             .setMimeType(streamMimeType(uri))
+            // Live only: lets media3 play up to 3% faster or slower to hold its distance from
+            // the live point, so a stall doesn't leave it further behind for good. (It needs the
+            // feed's clock times, EXT-X-PROGRAM-DATE-TIME; without them "Go live" is the remedy.)
+            .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(0.97f).setMaxPlaybackSpeed(1.03f).build())
             .setMediaMetadata(
                 MediaMetadata.Builder()
                     .setTitle(videoTitle)
@@ -892,8 +960,20 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         if (p.playbackState == Player.STATE_IDLE) {
             p.prepare()
         }
+        // Live: a seek to (about) the live point is "Go live", done the way media3 means it, so
+        // a stale duration from JS can't land short. At live already, nothing to do: a seek to
+        // here would throw away the buffer and spin. Other live seeks go to a segment start.
+        val clock = liveClock(p)
+        if (clock != null && positionMs >= clock.livePoint - liveSlackMs(p)) {
+            p.setScrubbingModeEnabled(false)
+            if (!clock.atLive) {
+                Log.d(TAG, "seek to the live edge")
+                p.seekToDefaultPosition()
+            }
+            return
+        }
         p.setScrubbingModeEnabled(!exact)
-        p.setSeekParameters(if (exact) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
+        p.setSeekParameters(if (exact && clock == null) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
         val target = positionMs.coerceIn(0L, duration)
         Log.d(TAG, "seek to ${target}ms of ${duration}ms exact=$exact")
         p.seekTo(target)
@@ -910,6 +990,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         // A pending IO retry would prepare it again, and with playWhenReady still set the
         // stopped video played on behind the next one or after leaving.
         progressHandler.removeCallbacks(ioRetry)
+        progressHandler.removeCallbacks(liveReconnect)
+        progressHandler.removeCallbacks(liveStall)
         p.playWhenReady = false
         p.stop()
         Log.d(TAG, "stopPlayer")
@@ -963,7 +1045,9 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(requestHeaders)
         val httpSource: DataSource.Factory = if (addonSource) {
-            http.setConnectTimeoutMs(AddonSource.TIMEOUT_MS).setReadTimeoutMs(AddonSource.TIMEOUT_MS)
+            // A live channel has no debrid link to wait for: a dead feed should fail in seconds.
+            val timeout = if (liveSource) LIVE_TIMEOUT_MS else AddonSource.TIMEOUT_MS
+            http.setConnectTimeoutMs(timeout).setReadTimeoutMs(timeout)
             DataSource.Factory { AddonSource.Checked(http.createDataSource()) }
         } else {
             http
@@ -1016,6 +1100,9 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         loadEmitted = false
         lastBuffering = null
         ioRetries = 0
+        playedLive = false
+        liveProgressive = false
+        liveReconnects = 0
         openingAtResumePoint = startPositionMs != C.TIME_UNSET
         silentAudioReported = false
         tracksKnown = false
@@ -1116,17 +1203,32 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         override fun onPlaybackStateChanged(state: Int) {
             val p = player ?: return
             Log.d(TAG, "state=${stateName(state)} duration=${p.duration}")
+            progressHandler.removeCallbacks(liveStall)
             when (state) {
-                Player.STATE_BUFFERING -> emitBuffering(true)
+                Player.STATE_BUFFERING -> {
+                    emitBuffering(true)
+                    if (playedLive && p.playWhenReady) progressHandler.postDelayed(liveStall, PlayerErrorPolicy.LIVE_STALL_MS)
+                }
                 Player.STATE_READY -> {
                     // Healthy again: forgive earlier network failures so a long session
                     // is not killed by three unrelated hiccups hours apart.
                     ioRetries = 0
+                    liveReconnects = 0
+                    if (isLiveNow(p) && !playedLive) {
+                        playedLive = true
+                        liveProgressive = p.currentManifest == null
+                    }
                     openingAtResumePoint = false
                     emitBuffering(false)
                     maybeEmitLoad()
+                    restartProgress()
                 }
                 Player.STATE_ENDED -> {
+                    // A `.ts` channel or RTSP "ends" when the server closes the connection: reconnect.
+                    if (liveProgressive && liveReconnects < PlayerErrorPolicy.MAX_LIVE_RECONNECTS) {
+                        scheduleLiveReconnect("connection closed")
+                        return
+                    }
                     // Snap the UI to the end before announcing it, as the VLC path did.
                     emit(EVENT_PROGRESS, Arguments.createMap().apply {
                         putBoolean("isPlaying", false)
@@ -1139,6 +1241,11 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 }
                 else -> Unit
             }
+        }
+
+        // Live is known (or stops: an ended playlist) only once the timeline says so.
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            applyRate()
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -1358,6 +1465,12 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 return
             }
 
+            // A live feed that played and dropped: rejoin at the live edge with backoff, then tell JS.
+            if (playedLive && PlayerErrorPolicy.shouldReconnectLive(error.errorCode, liveReconnects)) {
+                scheduleLiveReconnect("${error.errorCodeName}")
+                return
+            }
+
             if (PlayerErrorPolicy.shouldRetry(error.errorCode, ioRetries)) {
                 ioRetries++
                 Log.w(TAG, "recoverable IO error, retry $ioRetries/${PlayerErrorPolicy.MAX_IO_RETRIES}")
@@ -1445,9 +1558,12 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         if (!tracksKnown) return
         loadEmitted = true
         val info = Arguments.createMap()
-        info.putDouble("duration", if (live) 0.0 else duration.toDouble())
+        val clock = if (live) liveClock(p) else null
+        info.putDouble("duration", if (live) (clock?.livePoint ?: 0L).toDouble() else duration.toDouble())
         info.putBoolean("isLive", live)
-        info.putBoolean("seekable", p.isCurrentMediaItemSeekable)
+        // Live with under 30 s to go back in (or none: a `.ts` channel, RTSP) gets no seek bar,
+        // only LIVE, as most players do.
+        info.putBoolean("seekable", p.isCurrentMediaItemSeekable && (!live || (clock?.livePoint ?: 0L) >= MIN_LIVE_WINDOW_MS))
         val trackArray = Arguments.createArray()
         audioTracks.forEachIndexed { id, (mediaTrackGroup, index, isSelected) ->
             trackArray.pushMap(Arguments.createMap().apply {
@@ -1565,25 +1681,50 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
      * position fell back a segment at each playlist refresh. The bar reads how far behind live
      * you are, and a seek to the duration is "Go live". Null when not live.
      */
-    private fun liveClock(p: Player): Pair<Long, Long>? {
-        if (!p.isCurrentMediaItemLive || p.currentTimeline.isEmpty) return null
+    private fun liveClock(p: Player): LiveClock? {
+        if (!isLiveNow(p) || p.currentTimeline.isEmpty) return null
         val livePoint = p.currentTimeline.getWindow(p.currentMediaItemIndex, Timeline.Window()).defaultPositionMs
-        if (livePoint == C.TIME_UNSET) return null
-        return p.currentPosition.coerceIn(0L, livePoint) to livePoint
+        if (livePoint == C.TIME_UNSET || livePoint <= 0) return null
+        // Within about a segment of the live point is live: the place moves in segment steps as
+        // the playlist refreshes, which made LIVE and "Go live" flicker.
+        val behind = (livePoint - p.currentPosition).coerceAtLeast(0L)
+        val atLive = behind < liveSlackMs(p)
+        return LiveClock(if (atLive) livePoint else livePoint - behind, livePoint, atLive)
+    }
+
+    private data class LiveClock(val position: Long, val livePoint: Long, val atLive: Boolean)
+
+    /**
+     * Live now: a live HLS/DASH window still being added to, or a progressive feed (a `.ts`
+     * channel, RTSP) without a length. Once an HLS playlist ends (EXT-X-ENDLIST) media3 keeps
+     * isLive but drops isDynamic: it then plays out as a normal video.
+     */
+    private fun isLiveNow(p: Player): Boolean =
+        p.isCurrentMediaItemLive && (p.isCurrentMediaItemDynamic || p.currentManifest == null)
+
+    /** About one segment of the live playlist, at least 10 s ([PlayerErrorPolicy.liveSlackMs]). */
+    private fun liveSlackMs(p: Player): Long {
+        val targetUs = (p.currentManifest as? HlsManifest)?.mediaPlaylist?.targetDurationUs ?: 0L
+        return PlayerErrorPolicy.liveSlackMs(targetUs / 1000)
     }
 
     /** The shape every VLC event carried, so the JS handlers need no branch on engine. */
     private fun eventMap(): WritableMap {
         val p = player
         val map = Arguments.createMap()
-        val live = p?.let { liveClock(it) }
-        val duration = live?.second ?: p?.duration ?: C.TIME_UNSET
-        val position = live?.first ?: p?.currentPosition ?: 0L
+        val live = p != null && isLiveNow(p)
+        val clock = if (live) liveClock(p!!) else null
+        val duration = clock?.livePoint ?: p?.duration ?: C.TIME_UNSET
+        val position = clock?.position ?: p?.currentPosition ?: 0L
         val known = duration != C.TIME_UNSET && duration > 0
         map.putBoolean("isPlaying", p?.isPlaying ?: false)
         map.putDouble("position", if (known) position.toDouble() / duration else 0.0)
         map.putDouble("currentTime", position.toDouble())
         map.putDouble("duration", if (known) duration.toDouble() else 0.0)
+        // Live: whether it still is (an ended playlist turns into a normal video), and whether
+        // the place is at the live point. Without a window there is nothing to be behind.
+        map.putBoolean("isLive", live)
+        if (live) map.putBoolean("atLive", clock?.atLive ?: true)
         return map
     }
 
@@ -1619,6 +1760,13 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
     companion object {
         const val TAG = "GlidePlayer"
+
+        /** Live: less than this to go back in shows no seek bar, only LIVE. */
+        private const val MIN_LIVE_WINDOW_MS = 30_000L
+        /** Connect/read timeout for an addon's live channel. */
+        private const val LIVE_TIMEOUT_MS = 10_000
+        /** Paused on live, "how far behind" still grows: a tick a second. */
+        private const val PAUSED_LIVE_PROGRESS_MS = 1000L
 
         /** Media3's IO/source failures. Everything in the 2000 block is worth retrying. */
 
