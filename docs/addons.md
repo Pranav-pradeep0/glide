@@ -1120,6 +1120,9 @@ safety), 9899234 (enforcement), 14151465 (production access); blog.stremio.com/w
 4. Owner: Data safety and content rating, answers in the Session 9 status entry above.
 5. Upload the build (tag), then "Send for review" once for all of it.
 6. After approval: publish with a staged rollout starting at 20%.
+- If a copyright complaint or Play warning comes in: no server switch (decided 2026-12-01). Set
+  `ADDONS_ENABLED = false` (or block the addon's host) on the release branch and send it with
+  `scripts/ota.sh`; phones pick it up on next start (~30 min). Then answer Google/the sender.
 
 ---
 
