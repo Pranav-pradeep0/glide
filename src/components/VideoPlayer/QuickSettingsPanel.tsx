@@ -207,6 +207,7 @@ export const QuickSettingsPanel: React.FC<QuickSettingsPanelProps> = memo((props
             <View style={styles.chips}>
                 {SPEED_CHIPS.map(rate => (
                     <Chip
+                        style={styles.chipFill}
                         key={rate}
                         label={formatRate(rate)}
                         selected={props.playbackRate === rate}
@@ -474,6 +475,8 @@ const styles = StyleSheet.create({
     speedLabel: { color: colors.textSecondary },
     speedValue: { color: colors.text, fontVariant: ['tabular-nums'] },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: metrics.space.sm },
+    // Chips stretch to fill each line, so a row of them spans the card like the theme switch.
+    chipFill: { flexGrow: 1 },
     slider: { height: 40, marginTop: metrics.space.xs },
     sliderFlex: { flex: 1 },
     group: { marginTop: metrics.space.lg },

@@ -63,7 +63,7 @@ const SUBTITLE_STYLES = [
 ] as const;
 
 const THEME_MODES: { key: ThemeMode; label: string }[] = [
-    { key: 'system', label: IS_TV ? 'Follow TV' : 'Follow phone' },
+    { key: 'system', label: 'Device' },
     { key: 'light', label: 'Light' },
     { key: 'dark', label: 'Dark' },
 ];
@@ -470,6 +470,7 @@ export default function SettingsScreen() {
                                     { key: 'seek_backward', label: `Backward ${settings.seekDuration} s` },
                                 ].map((opt) => (
                                     <Chip
+                                        style={styles.chipFill}
                                         key={opt.key}
                                         label={opt.label}
                                         selected={settings.shakeAction === opt.key}
@@ -515,6 +516,7 @@ export default function SettingsScreen() {
                             <View style={styles.chips}>
                                 {HAPTIC_PRESETS.map(p => (
                                     <Chip
+                                        style={styles.chipFill}
                                         key={p.key}
                                         label={p.label}
                                         selected={hapticPresetAt(hapticSettings.strength).key === p.key}
@@ -551,6 +553,7 @@ export default function SettingsScreen() {
                                 { key: 'sans-serif', label: 'System' },
                             ].map((opt) => (
                                 <Chip
+                                    style={styles.chipFill}
                                     key={opt.key}
                                     label={opt.label}
                                     selected={settings.subtitleFontFamily === opt.key}
@@ -593,6 +596,7 @@ export default function SettingsScreen() {
                         <View style={styles.chips}>
                             {SUBTITLE_STYLES.map(opt => (
                                 <Chip
+                                    style={styles.chipFill}
                                     key={opt.key}
                                     label={opt.label}
                                     selected={subtitleStyle === opt.key}
@@ -850,6 +854,8 @@ const styles = StyleSheet.create({
     blockHeader: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
     slider: { width: '100%', height: metrics.touch },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: metrics.space.sm },
+    // Chips stretch to fill each line, so a row of them spans the card like the theme switch.
+    chipFill: { flexGrow: 1 },
     swatchRow: { gap: metrics.space.xs },
     swatchRing: {
         width: metrics.touch,
