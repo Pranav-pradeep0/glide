@@ -16,7 +16,7 @@ interface PagerProps {
     index: number;
     /** A swipe settled on another page. */
     onIndexChange: (index: number) => void;
-    /** One render function per page. A page is built the first time it is reached, or a swipe heads its way. */
+    /** One render function per page. A page and its neighbours are built while the pager is at rest. */
     pages: (() => React.ReactNode)[];
     /** Fractional page under the finger (1.5 is halfway from the second to the third), for an indicator to follow. */
     position?: SharedValue<number>;
@@ -32,6 +32,17 @@ export function Pager({ index, onIndexChange, pages, position, scrollEnabled = t
     const build = useCallback((...pageIndexes: number[]) => {
         setBuilt(prev => (pageIndexes.every(i => prev.has(i)) ? prev : new Set([...prev, ...pageIndexes])));
     }, []);
+
+    // A page settled on, waiting to be reported until the pager is at rest.
+    const settled = useRef<number | null>(null);
+    // React work mid-swipe (a page mounting, the screen re-rendering for a new tab) lays the
+    // pages out again under the native pager, which can leave it stuck between two pages.
+    // So neighbours are built and the new page reported only once it is at rest.
+    const neighbours = useCallback((page: number) => [page - 1, page, page + 1].filter(i => i >= 0 && i < pages.length), [pages.length]);
+    useEffect(() => {
+        const id = requestIdleCallback(() => build(...neighbours(current.current)));
+        return () => cancelIdleCallback(id);
+    }, [build, neighbours]);
 
     useEffect(() => {
         if (index === current.current) { return; }
@@ -71,15 +82,15 @@ export function Pager({ index, onIndexChange, pages, position, scrollEnabled = t
             scrollEnabled={scrollEnabled}
             onPageScroll={onPageScroll as unknown as (e: PagerViewOnPageScrollEvent) => void}
             onPageScrollStateChanged={(e: PageScrollStateChangedNativeEvent) => {
-                if (e.nativeEvent.pageScrollState === 'dragging') {
-                    build(...[current.current - 1, current.current + 1].filter(i => i >= 0 && i < pages.length));
-                }
+                if (e.nativeEvent.pageScrollState !== 'idle') { return; }
+                build(...neighbours(current.current));
+                const page = settled.current;
+                settled.current = null;
+                if (page !== null) { onIndexChange(page); }
             }}
             onPageSelected={(e: PagerViewOnPageSelectedEvent) => {
-                const page = e.nativeEvent.position;
-                current.current = page;
-                build(page);
-                onIndexChange(page);
+                current.current = e.nativeEvent.position;
+                settled.current = e.nativeEvent.position;
             }}
         >
             {pages.map((render, i) => (
