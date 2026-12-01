@@ -1076,6 +1076,31 @@ Owner, Play Console (not done by the agent; behind the owner's sign-in):
 - Before tagging: the 3.3.0 notes, and the timing against the production re-application
   (`docs/play-launch-backlog.md`, re-apply ≥ 2026-12-10).
 
+**2026-12-01: safest way to ship addons on Play (research; sources in the session's report, key
+ones below).** Plan:
+1. Production access first. Every build before it (fix updates for the re-application) is built
+   with `ADDONS_ENABLED = false`. Addons ship only in a later full Play release, never turned on
+   by OTA (Device and Network Abuse: OTA JS "must not allow potential violations"). OTA may only
+   turn things off.
+2. One review for everything: turn on Managed publishing; change listing, Data safety, content
+   rating, privacy policy and upload the build, then "Send for review" once; publish after
+   approval with a staged rollout. A rejection keeps the old version live and isn't a strike;
+   a removal is (answer/9899234).
+3. Listing: "bring your own sources" wording, no Stremio/live TV/IPTV/channels/free; a disclaimer
+   like TiviMate/Kodi/Nuvio: "Glide does not host or provide any content. Sources you add are run
+   by third parties not affiliated with Glide. Only use sources you have the right to watch."
+   Screenshots: Blender films only, credited.
+4. In the app: a one-time notice with that text when adding the first addon (accept to go on);
+   a Terms of use page; a copyright contact (email) in the app and on the privacy page.
+5. Remote off switch (and a host blocklist) for addons, checked at start, so a takedown can be
+   answered in hours without a release.
+6. Biggest real risk is rights-holder complaints, not Play's review: 36 IPTV players were pulled
+   from Play in India in March 2026 (JioStar court order). Live TV is the riskiest part; owner
+   decides whether it ships later.
+Sources: support.google.com/googleplay/android-developer answers 9888072 (IP), 9888379 (Device
+and Network Abuse), 9859654 (Managed publishing), 9859655 (content rating), 10787469 (Data
+safety), 9899234 (enforcement), 14151465 (production access); blog.stremio.com/were-back-on-google-play/.
+
 ---
 
 ## 14. Sources (2026-11-23)
