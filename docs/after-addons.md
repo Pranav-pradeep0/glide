@@ -50,6 +50,11 @@ Telegram).
 
 ---
 
+**Done 2026-12-01** (owner's wording): "Glide isn't an official Telegram app. It only shows the
+videos in your chats. You can't send messages or share media from it." On the sign-in screen
+(every step, phone and TV), the README and the store listing file. Left: the 3.2 money line once
+tips ship.
+
 ## 3. Tips on the Play build
 
 ### 3.1 Rules (checked 2026-11-25)

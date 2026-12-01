@@ -38,8 +38,8 @@ Get it on Google Play.
 
 ### Telegram
 - Sign in to watch or download the videos in your chats, groups and Saved Messages.
-- Glide is an unofficial app that uses the Telegram API. It isn't made by or affiliated with
-  Telegram.
+- Glide isn't an official Telegram app. It only shows the videos in your chats. You can't send
+  messages or share media from it.
 
 ### Addons
 - Add an addon by pasting its link. Then browse and search what it offers and play it in Glide,

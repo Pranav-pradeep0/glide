@@ -226,6 +226,10 @@ function SignIn({ auth }: { auth: TgAuth }) {
     const heading = <>
         <Text style={[type.title, !side && styles.center, { color: colors.text }]} accessibilityRole="header">{title}</Text>
         {!!lead && <Text style={[type.body, !side && styles.center, { color: colors.textSecondary }]}>{lead}</Text>}
+        {/* Telegram API Terms 2.2: an unofficial app must say so in its intro (docs/after-addons.md 2). */}
+        <Text style={[type.caption, !side && styles.center, { color: colors.textTertiary }]}>
+            Glide isn't an official Telegram app. It only shows the videos in your chats. You can't send messages or share media from it.
+        </Text>
     </>;
     // Where the login goes and how to undo it, said plainly. TV has no browser for the policy.
     const footer = (
