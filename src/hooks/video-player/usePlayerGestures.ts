@@ -328,13 +328,15 @@ export function usePlayerGestures(options: UsePlayerGesturesOptions): UsePlayerG
     }, [hud, onTemporarySpeedChange, live]);
 
     const handleSpeedReset = useCallback(() => {
+        // Live: the hold was ignored, so there is nothing to undo or announce.
+        if (live && !speedHoldRef.current) { return; }
         if (speedHoldRef.current) {
             speedHoldRef.current = false;
             haptic('gestureEnd');
         }
         onTemporarySpeedChange?.(null);
         hud.showSpeedHUD(basePlaybackRate, false);
-    }, [basePlaybackRate, hud, onTemporarySpeedChange]);
+    }, [basePlaybackRate, hud, onTemporarySpeedChange, live]);
 
     // Zoom
     const handleZoomStart = useCallback(() => {

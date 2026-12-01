@@ -247,7 +247,9 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         }
 
         const duration = state.duration || 0;
-        const unseekable = state.isVideoLoaded && !seekableShared.value;
+        // Go live is always allowed: a short live window hides the bar, but pausing still falls behind.
+        const goLive = isLiveShared.value && timeInSeconds >= duration;
+        const unseekable = state.isVideoLoaded && !seekableShared.value && !goLive;
         if (unseekable) {optsRef.current.onSeekRefused?.();}
         if (!state.isVideoLoaded || duration <= 0 || unseekable) {
             // Refusing the seek must still end the gesture. The touch is over either way,
@@ -292,7 +294,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         isScrubbingShared.value = false;
         return true;
     }, [state.duration, state.isVideoLoaded, state.playerStopped, applySeekToNative,
-        currentTimeShared, lastSyncPosition, lastSyncTimestamp, isScrubbingShared, seekableShared]);
+        currentTimeShared, lastSyncPosition, lastSyncTimestamp, isScrubbingShared, seekableShared, isLiveShared]);
 
     /** setIsSeeking — marks scrub start/end for UI feedback. */
     const setIsSeeking = useCallback((seeking: boolean) => {
@@ -480,6 +482,10 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
             isLiveShared.value = data.isLive;
             setState(prev => ({ ...prev, isLive: !!data.isLive }));
         }
+        if (data.seekable !== undefined && data.seekable !== seekableShared.value) {
+            seekableShared.value = data.seekable;
+            setState(prev => ({ ...prev, seekable: !!data.seekable }));
+        }
 
         if (durSec <= 1) {return;}
 
@@ -524,7 +530,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         // tick renders nothing. Only a genuine duration change reaches React state.
         syncDuration(durSec);
     }, [currentTimeShared, syncDuration, isScrubbingShared, lastSyncPosition, lastSyncTimestamp,
-        isPlayingShared, state.paused, playbackRateShared, isLiveShared]);
+        isPlayingShared, state.paused, playbackRateShared, isLiveShared, seekableShared]);
 
     /**
      * handleEnd — video reached end.

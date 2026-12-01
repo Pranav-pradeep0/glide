@@ -139,6 +139,7 @@ const SKIP_PROMPT_SECONDS = 8;
 const TV_SEEK_LINGER_MS = 800;
 /** A file without an index (a Matroska file without Cues) only plays through. */
 const UNSEEKABLE_MESSAGE = "Can't seek in this video: the file has no index";
+const UNSEEKABLE_LIVE_MESSAGE = "This channel can't go back";
 
 // ============================================================================
 // COMPONENT
@@ -418,7 +419,8 @@ export default function VideoPlayerScreen({ route }: Props) {
      */
     const tracksRef = useRef<UsePlayerTracksReturn | null>(null);
     const showToastRef = useRef<(message: string) => void>(() => { });
-    const handleSeekRefused = useCallback(() => showToastRef.current(UNSEEKABLE_MESSAGE), []);
+    const isLiveRef = useRef(false);
+    const handleSeekRefused = useCallback(() => showToastRef.current(isLiveRef.current ? UNSEEKABLE_LIVE_MESSAGE : UNSEEKABLE_MESSAGE), []);
     // Leaves like Back does, so an "Open with" video closes its Activity instead of going black.
     const handleGoBackRef = useRef<() => void>(() => { });
 
@@ -455,6 +457,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         playbackRate: effectivePlaybackRate,
         liveClock: ui.state.controlsVisible && !ui.state.locked,
     });
+    isLiveRef.current = player.state.isLive;
 
     // PIP Mode State from native listener
     const isInPipMode = usePipModeListener(playerActivity);
@@ -1797,6 +1800,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     onClose={handleQSClose}
                     playbackRate={basePlaybackRate}
                     onPlaybackRateChange={handlePlaybackRateChange}
+                    live={player.state.isLive}
                     muted={settingsHook.settings.muted}
                     onToggleMute={settingsHook.toggleMute}
                     repeat={settingsHook.settings.repeat}

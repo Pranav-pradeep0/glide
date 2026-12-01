@@ -51,6 +51,8 @@ interface QuickSettingsPanelProps {
     onClose: () => void;
     playbackRate: number;
     onPlaybackRateChange: (rate: number) => void;
+    /** Live plays at 1x: no speed controls. */
+    live?: boolean;
     muted: boolean;
     onToggleMute: () => void;
     repeat: boolean;
@@ -185,6 +187,7 @@ export const QuickSettingsPanel: React.FC<QuickSettingsPanelProps> = memo((props
 
     const renderMain = () => (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
+            {!props.live && <>
             <View style={[styles.speedHead, IS_TV && styles.centerY]}>
                 <Text style={[type.label, styles.speedLabel]}>Speed</Text>
                 {/* TV: the D-pad can't drag the slider. The chips cover the usual speeds, − and + the rest. */}
@@ -227,6 +230,7 @@ export const QuickSettingsPanel: React.FC<QuickSettingsPanelProps> = memo((props
                 thumbTintColor={colors.primary}
                 accessibilityLabel="Playback speed"
             />}
+            </>}
 
             <ListGroup inset onPlayer style={styles.group}>
                 <ListRow icon="volume-2" title="Audio" value={props.audioValue} chevron onPress={props.onOpenAudio} onPlayer />

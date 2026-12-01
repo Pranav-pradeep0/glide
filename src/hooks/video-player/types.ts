@@ -65,6 +65,8 @@ export interface PlayerProgressData {
     isLive?: boolean;
     /** Live: at the live point (native snaps the place to it within about a segment). */
     atLive?: boolean;
+    /** Can change on live: the window grows past 30 s, or the playlist ends. */
+    seekable?: boolean;
 }
 
 export interface PlayerBufferingEvent {

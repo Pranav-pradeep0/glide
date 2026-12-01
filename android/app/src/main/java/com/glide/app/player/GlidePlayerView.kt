@@ -176,6 +176,10 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     /** Live without a manifest (a `.ts` channel, RTSP): it "ends" when the server closes the connection. */
     private var liveProgressive = false
     private var liveReconnects = 0
+    /** Live got 30 s or more to go back in: the seek bar stays from then on (no flicker as the window wobbles). */
+    private var liveSeekable = false
+    /** When a pause began (elapsedRealtime), 0 while playing: see [setPaused]. */
+    private var pausedAtMs = 0L
     /** Back to the live edge: a progressive feed is opened afresh, as what it loaded is behind now. */
     private val liveReconnect = Runnable {
         val p = player ?: return@Runnable
@@ -186,7 +190,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     /** A live feed buffering this long counts as dropped (a server that stops sending without closing). */
     private val liveStall = Runnable {
         val p = player ?: return@Runnable
-        if (p.playbackState != Player.STATE_BUFFERING) return@Runnable
+        // Paused while buffering: nothing is waiting on it; reconnecting would lose the place.
+        if (p.playbackState != Player.STATE_BUFFERING || !p.playWhenReady) return@Runnable
         if (liveReconnects < PlayerErrorPolicy.MAX_LIVE_RECONNECTS) {
             scheduleLiveReconnect("stalled")
         } else {
@@ -486,7 +491,19 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     fun setPaused(paused: Boolean) {
         pausedProp = paused
         val p = player ?: return
+        if (paused && p.playWhenReady) pausedAtMs = android.os.SystemClock.elapsedRealtime()
         if (!paused) {
+            // A `.ts` channel or RTSP has no "Go live" (no window to seek in): after a pause it
+            // would play on from where it stopped, behind for good, so it is opened afresh.
+            val uri = sourceUri
+            if (liveProgressive && uri != null && pausedAtMs > 0 && p.playbackState != Player.STATE_IDLE &&
+                android.os.SystemClock.elapsedRealtime() - pausedAtMs >= PROGRESSIVE_REOPEN_AFTER_PAUSE_MS
+            ) {
+                Log.d(TAG, "live feed resumed after a pause, reopening at live")
+                p.setMediaItem(buildMediaItem(uri))
+                p.prepare()
+            }
+            pausedAtMs = 0L
             // ExoPlayer ignores play when ENDED (restart it) or IDLE after a final error or
             // stopPlayer (prepare it), as Media3's own play button does.
             when (p.playbackState) {
@@ -504,6 +521,12 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         // player left in it stays silently suppressed.
         p.setScrubbingModeEnabled(false)
         p.playWhenReady = !paused
+        // The stall check is armed only by a play that buffers: one already buffering when play
+        // was pressed needs it too.
+        progressHandler.removeCallbacks(liveStall)
+        if (!paused && playedLive && p.playbackState == Player.STATE_BUFFERING) {
+            progressHandler.postDelayed(liveStall, PlayerErrorPolicy.LIVE_STALL_MS)
+        }
     }
 
     fun setRate(rate: Float) {
@@ -1103,6 +1126,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         playedLive = false
         liveProgressive = false
         liveReconnects = 0
+        liveSeekable = false
+        pausedAtMs = 0L
         openingAtResumePoint = startPositionMs != C.TIME_UNSET
         silentAudioReported = false
         tracksKnown = false
@@ -1561,9 +1586,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         val clock = if (live) liveClock(p) else null
         info.putDouble("duration", if (live) (clock?.livePoint ?: 0L).toDouble() else duration.toDouble())
         info.putBoolean("isLive", live)
-        // Live with under 30 s to go back in (or none: a `.ts` channel, RTSP) gets no seek bar,
-        // only LIVE, as most players do.
-        info.putBoolean("seekable", p.isCurrentMediaItemSeekable && (!live || (clock?.livePoint ?: 0L) >= MIN_LIVE_WINDOW_MS))
+        info.putBoolean("seekable", seekableNow(p, clock))
         val trackArray = Arguments.createArray()
         audioTracks.forEachIndexed { id, (mediaTrackGroup, index, isSelected) ->
             trackArray.pushMap(Arguments.createMap().apply {
@@ -1692,6 +1715,18 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         return LiveClock(if (atLive) livePoint else livePoint - behind, livePoint, atLive)
     }
 
+    /**
+     * Live with under 30 s to go back in (or none: a `.ts` channel, RTSP) gets no seek bar, only
+     * LIVE, as most players do. Sent on every tick: a window can grow past 30 s after opening, and
+     * a playlist that ends plays out as a normal, seekable video.
+     */
+    private fun seekableNow(p: Player, clock: LiveClock?): Boolean {
+        if (!p.isCurrentMediaItemSeekable) return false
+        if (!isLiveNow(p)) return true
+        if ((clock?.livePoint ?: 0L) >= MIN_LIVE_WINDOW_MS) liveSeekable = true
+        return liveSeekable
+    }
+
     private data class LiveClock(val position: Long, val livePoint: Long, val atLive: Boolean)
 
     /**
@@ -1725,6 +1760,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         // the place is at the live point. Without a window there is nothing to be behind.
         map.putBoolean("isLive", live)
         if (live) map.putBoolean("atLive", clock?.atLive ?: true)
+        if (p != null) map.putBoolean("seekable", seekableNow(p, clock))
         return map
     }
 
@@ -1767,6 +1803,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         private const val LIVE_TIMEOUT_MS = 10_000
         /** Paused on live, "how far behind" still grows: a tick a second. */
         private const val PAUSED_LIVE_PROGRESS_MS = 1000L
+        /** A `.ts`/RTSP channel paused this long reopens at live on play. */
+        private const val PROGRESSIVE_REOPEN_AFTER_PAUSE_MS = 10_000L
 
         /** Media3's IO/source failures. Everything in the 2000 block is worth retrying. */
 
