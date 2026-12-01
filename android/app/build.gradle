@@ -131,10 +131,13 @@ android {
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
         // Release, optimised the same, plus src/bench (AutoSyncBenchActivity): timings that match
-        // what people get, which a debug build (~10x slower) can't give. Never shipped.
+        // what people get, which a debug build (~10x slower) can't give. Also the owner's test
+        // install beside the Play app (assembleBench). Never shipped.
         bench {
             initWith release
             signingConfig signingConfigs.debug
+            // Its own app ("Glide Test", src/bench/res), so it installs next to the Play one.
+            applicationIdSuffix ".test"
             matchingFallbacks = ['release']
         }
     }

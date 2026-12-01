@@ -13,7 +13,7 @@ import kotlin.concurrent.thread
 
 /**
  * Auto-sync timing on every film in a folder, no UI (the bench build only, optimised like release):
- * `adb shell am start -n com.glide.player/com.glide.app.player.AutoSyncBenchActivity [--es dir /sdcard/Movies]`.
+ * `adb shell am start -n com.glide.player.test/com.glide.app.player.AutoSyncBenchActivity [--es dir /sdcard/Movies]`.
  * Each film's first text subtitle picks the clips the way SubtitleAutoSync.ts does; every
  * [CONFIGS] entry then runs [SubtitleSyncModule.align] and logs one line (tag AutoSyncBench).
  */
