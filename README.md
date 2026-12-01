@@ -126,6 +126,20 @@ Key files:
 - `C:\glide\src\store\videoIndexStore.ts`
 - `C:\glide\src\components\VideoOptionsBottomSheet.tsx`
 
+## 9) Addons
+
+Works with Stremio addons: paste an addon link to browse its catalogues, play its sources and use
+its subtitles. Glide ships with no addons and plays direct web links only.
+
+- Discover tab with rows, See all and search; title, episode and live channel pages.
+- Source list per title; the next episode keeps the same source when it can.
+- Subtitles from addons for local, network share and Telegram videos too.
+- On Android TV, send an addon link from a phone by QR code over the local network.
+
+Key files:
+- `C:\glide\src\services\addons\AddonService.ts`
+- `C:\glide\docs\addons.md`
+
 ## Comparison to Typical Players
 
 Compared to mainstream players, Glide focuses less on just playing video and more on extracting meaning and context from it.

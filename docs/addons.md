@@ -608,7 +608,7 @@ changed). Device checks are batched into the device sessions. Commit per session
   next episode, placeholder, slow/failing addon, headers source, live channels (Go live, feed fallback), subtitles (SRT/cp1251/ASS),
   resume from Recents after the source URL changed, TV D-pad through every screen, phone→TV QR.
   Read results from logcat (`[Addons]` lines) and `uiautomator dump`, not by eye.
-- [ ] **Session 9 — paperwork.** `docs/privacy.html` (10.4), Data safety (declare, decision 15),
+- [x] **Session 9 — paperwork.** (Session 8 skipped by the owner, 2026-12-01.) `docs/privacy.html` (10.4), Data safety (declare, decision 15),
   content rating questionnaire (portal + adult opt-in), listing text (no "Stremio", no "free
   movies", no "live TV channels" wording that suggests TV networks), screenshots (mock addon + Blender
   films), release notes `release-notes/X.Y.Z.txt` (≤ 500 chars), README line.
@@ -680,7 +680,7 @@ Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
 - [x] Confirm "no accounts" (section 1) (2026-11-23).
 - [ ] Have one or two of your own addon links ready for Session 8 (e.g. a media-server bridge or
       a subtitles addon). The mock covers everything else.
-- [ ] Session 9: Play Console Data safety + content rating answers (I'll draft; you submit).
+- [ ] Session 9: Play Console Data safety + content rating answers (drafted 2026-12-01 in Status; you submit).
 
 ---
 
@@ -1054,6 +1054,27 @@ Live playback fixes (2026-12-01), after comparing with YouTube, Twitch, TiviMate
 - The seek bar shows only with 30 s or more to go back in, and reads time behind live; no hold
   for 2x, no speed chip, no clock-time jump readout on live.
 Later: channel up/down on TV (no public spec; needs the row's channel list).
+
+**2026-12-01: Session 9 done (paperwork), Session 8 skipped (owner).** Written:
+- `docs/privacy.html`: Addons row (search words, opened title, IMDb id + file name + size for
+  subtitles on local/share/Telegram videos, links kept encrypted, nothing to Glide's server),
+  "Send a link to your TV" row (LAN only), a choice line and a "no addons built in" line.
+- Store listing (`glide-play-screenshots/store-listing.txt`, old text kept as
+  `store-listing-3.2.txt`): an Addons paragraph, neutral words only. Owner pastes it.
+- README section 9; `release-notes/3.3.0.txt` (draft, 367 chars; owner approves).
+
+Owner, Play Console (not done by the agent; behind the owner's sign-in):
+- **Data safety** → add: App activity → *In-app search history* and *Other actions* (titles
+  opened): collected, not shared, processed ephemerally, required
+  only if addons are used → "users can choose", purpose **App functionality**. Encrypted in
+  transit and deletion: keep the current answers (an addon may use plain http).
+- **Content rating**: re-run the questionnaire with open question 2's answers (section 11):
+  app's own content none; unrestricted internet / users can find content **Yes**; users interact
+  **No**; adult addons off by default behind a switch with an 18+ confirm.
+- **Screenshots**: none taken (no device on adb). Keep the current ones; if adding one, use
+  `scripts/mock-addon.js` with Blender films only, no real posters or channel names.
+- Before tagging: the 3.3.0 notes, and the timing against the production re-application
+  (`docs/play-launch-backlog.md`, re-apply ≥ 2026-12-10).
 
 ---
 
