@@ -1045,7 +1045,7 @@ Choices made:
 Left: not run on a TV yet (Session 8: QR from the phone on the Mi TV, a long AIOStreams-style link,
 the side panel's focus and Back, the TV title page with and without a backdrop, Discover's
 details line while moving through rows).
-Next: Session 8 (device session).
+Next: Session 8 (device session). Skipped by the owner 2026-12-01; see the entries below.
 
 Live playback fixes (2026-12-01), after comparing with YouTube, Twitch, TiviMate and media3:
 - Channels open at the live point, stay at 1x and reconnect at the live edge after a drop

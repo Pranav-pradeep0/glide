@@ -14,11 +14,36 @@ RN layer, competitor gap). Line numbers are from that date; re-check before edit
 - Play developer account: created on owner's personal Google account, in verification.
 - Done: `3da5cef` screens 4.30.0 (fixes reanimated #10734 SIGSEGV; reanimated 4.7.1 now unblocked).
 
-## RESUME HERE (state at 2026-11-25)
+## RESUME HERE (state at 2026-12-01)
 
-- Closed test passed; owner applying for production with 3.2.1. Then promote that build
-  (staged rollout) and set `PLAY_RELEASE_STATUS` back from `draft`.
-- Addons work (`docs/addons.md`) is on main, unpushed, unreleased.
+Order of next tasks (owner agreed 2026-12-01):
+1. **Tester feedback (from 2026-12-02).** Owner asks testers what is broken or annoying; agent
+   fixes what they report.
+2. **1-2 fix updates before 2026-12-10**, built with `ADDONS_ENABLED = false`
+   (`src/utils/constants.ts`): no addons reach Play before production access. Release notes name
+   the tester-reported fixes. They also carry the Telegram "not an official app" line
+   (`docs/after-addons.md` 2); owner pastes the new Telegram sentence into the Play listing, but
+   **not** the Addons paragraph.
+3. **Re-apply for production ≥ 2026-12-10**, naming those updates and fixes. Then promote
+   (staged rollout) and set `PLAY_RELEASE_STATUS` back from `draft`.
+4. **4.0.0 = addons + fixes**, only after production access: `ADDONS_ENABLED = true`, then the
+   release-day checklist in `docs/addons.md` (13. Status, 2026-12-01 entries).
+5. **Tips on Play**, then **the GitHub build** (`docs/after-addons.md` 3 and 4).
+
+Done 2026-12-01: addons paperwork (privacy page, listing text, README rewrite, 4.0.0 notes draft,
+Console answers), Play safety plan and owner decisions (`docs/addons.md`), Telegram line on the
+sign-in screen. All on main, not pushed.
+
+## State at 2026-11-25
+
+- **2026-11-26: production access refused** ("testers not engaged", "act on feedback through
+  updates"). Likely cause: opt-ins 11-11 but no new build until 3.2.0/3.2.1 on 11-22/23.
+  New 14 days from 11-26 → re-apply **≥ 2026-12-10**. Meanwhile: testers open Glide every few
+  days; collect written feedback (Play private feedback or a form); ship 2-3 spaced updates
+  (~12-01, ~12-05, ~12-09) whose notes name tester-reported fixes; answer the application
+  questions with dates, counts and those fixes. Then promote (staged rollout) and set
+  `PLAY_RELEASE_STATUS` back from `draft`.
+- Addons work (`docs/addons.md`) is on main, unpushed, unreleased (as of 2026-12-01: still).
 - **After addons: `docs/after-addons.md`** (Telegram "unofficial" wording, Play tips, a GitHub
   build with donations and P2P sources). It reverses "Play only, no flavor split" above.
 
