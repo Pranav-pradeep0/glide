@@ -1,4 +1,4 @@
-Glide 3.3: addons.
+Glide 4.0: addons.
 - Add your own sources with an addon link, then browse, search and play what they offer
 - New Discover tab once an addon has something to show
 - Subtitles from your addons, also for videos on your phone, shares and Telegram

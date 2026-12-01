@@ -1061,7 +1061,7 @@ Later: channel up/down on TV (no public spec; needs the row's channel list).
   "Send a link to your TV" row (LAN only), a choice line and a "no addons built in" line.
 - Store listing (`glide-play-screenshots/store-listing.txt`, old text kept as
   `store-listing-3.2.txt`): an Addons paragraph, neutral words only. Owner pastes it.
-- README section 9; `release-notes/3.3.0.txt` (draft, 367 chars; owner approves).
+- README section 9; `release-notes/4.0.0.txt` (draft, 367 chars; owner approves).
 
 Owner, Play Console (not done by the agent; behind the owner's sign-in):
 - **Data safety** → add: App activity → *In-app search history* and *Other actions* (titles
@@ -1100,6 +1100,26 @@ ones below).** Plan:
 Sources: support.google.com/googleplay/android-developer answers 9888072 (IP), 9888379 (Device
 and Network Abuse), 9859654 (Managed publishing), 9859655 (content rating), 10787469 (Data
 safety), 9899234 (enforcement), 14151465 (production access); blog.stremio.com/were-back-on-google-play/.
+
+**Owner decisions on that plan (2026-12-01):**
+- Nothing goes to Play until production access is approved. Then addons ship with the bug fixes
+  in one full release (4.0.0). No OTA switching-on.
+- Live TV ships in that release. If Play rejects the update over it, take live TV out of the
+  Play build and send it again.
+- In-app notice: no pop-up. A subtle line under the Settings › Addons card: "Addons are made by
+  other people, not by Glide, and Glide doesn't host any content. Only add ones you trust, and
+  only watch what you have the right to." (done 2026-12-01).
+- Terms of use page: not needed.
+
+**Play release checklist for the addons release (owner + agent, on the day):**
+1. Agent: copyright contact (glidemediaplayer@gmail.com) in Settings › About and on
+   `docs/privacy.html`; push the privacy page.
+2. Owner, Play Console: turn on Managed publishing first.
+3. Owner: store listing from `glide-play-screenshots/store-listing.txt` (with the disclaimer
+   paragraph and the copyright email); screenshots Blender films only.
+4. Owner: Data safety and content rating, answers in the Session 9 status entry above.
+5. Upload the build (tag), then "Send for review" once for all of it.
+6. After approval: publish with a staged rollout starting at 20%.
 
 ---
 

@@ -76,7 +76,8 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
                     </Text>
                     <Steps steps={["Copy the addon's link.", 'Choose Add addon and paste it.', 'Check what it offers, then install.']} />
                     <Text style={[type.caption, { color: colors.textTertiary }]}>
-                        Addons are made by other people, not by Glide. Only add ones you trust.
+                        Addons are made by other people, not by Glide, and Glide doesn't host any content. Only add ones
+                        you trust, and only watch what you have the right to.
                     </Text>
                 </Card>
 
