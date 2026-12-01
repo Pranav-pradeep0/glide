@@ -1,5 +1,4 @@
 import { useState, useMemo, useEffect, useRef, useCallback, type RefObject } from 'react';
-import { AppState } from 'react-native';
 import { formatTime } from './types';
 import { RECAP_AVAILABLE } from '@/utils/constants';
 
@@ -22,7 +21,6 @@ interface UseResumePlaybackOptions {
     /** The long-pause prompt offers to resume from here, not from where the video was opened. */
     onPromptPosition: (seconds: number) => void;
     onPlay: () => void;
-    onPause: () => void;
     onSeekToStart: () => void;
     onRecap: () => void;
     onRestartPersist: () => void;
@@ -42,7 +40,6 @@ export function useResumePlayback({
     currentTimeRef,
     onPromptPosition,
     onPlay,
-    onPause,
     onSeekToStart,
     onRecap,
     onRestartPersist,
@@ -53,7 +50,6 @@ export function useResumePlayback({
 
     // Blocked means resume: the media already opens at the saved position.
     const [resumeModalVisible, setResumeModalVisible] = useState(shouldResume && !promptBlocked);
-    const lastPauseTimeRef = useRef<number | null>(null);
 
     const resumeModalData = useMemo(() => {
         if (!resumePosition) { return null; }
@@ -73,34 +69,18 @@ export function useResumePlayback({
         };
     }, [resumePosition, savedDuration, imdbId, albumName, noResume, isRecapEligible, recapChecked]);
 
-    // A long break, paused 5+ minutes: offer Continue watching (and Recap). Time spent in the
+    // A long break, paused 5+ minutes: offer Continue watching (and Recap) the moment it becomes
+    // one, so Play or a return to Glide never shows the video moving before the prompt. In the
+    // background the timer waits and fires on return, before anything plays. Time spent in the
     // prompt or in Recap is not a break, or Resume after a slow read would ask again.
-    const promptAfterBreak = useCallback(() => {
-        const since = lastPauseTimeRef.current;
-        lastPauseTimeRef.current = null;
-        if (since === null || noResume || promptBlocked || Date.now() - since <= RECAP_INACTIVITY_THRESHOLD) { return false; }
-        onPromptPosition(currentTimeRef.current);
-        setResumeModalVisible(true);
-        return true;
-    }, [noResume, promptBlocked, onPromptPosition, currentTimeRef]);
-
     useEffect(() => {
-        if (resumeModalVisible || recapVisible) { lastPauseTimeRef.current = null; return; }
-        if (isPaused) { lastPauseTimeRef.current ??= Date.now(); return; }
-        // Played after a break nobody was asked about (no return to the app in between).
-        if (promptAfterBreak()) { onPause(); }
-    }, [isPaused, resumeModalVisible, recapVisible, promptAfterBreak, onPause]);
-
-    // Back in the app after a long time away (the video paused when it was minimised): ask
-    // now, rather than after Play, which used to start the video only to pause it again.
-    const pausedRef = useRef(isPaused);
-    pausedRef.current = isPaused;
-    useEffect(() => {
-        const sub = AppState.addEventListener('change', (state) => {
-            if (state === 'active' && pausedRef.current) { promptAfterBreak(); }
-        });
-        return () => sub.remove();
-    }, [promptAfterBreak]);
+        if (!isPaused || resumeModalVisible || recapVisible || noResume || promptBlocked) { return; }
+        const id = setTimeout(() => {
+            onPromptPosition(currentTimeRef.current);
+            setResumeModalVisible(true);
+        }, RECAP_INACTIVITY_THRESHOLD);
+        return () => clearTimeout(id);
+    }, [isPaused, resumeModalVisible, recapVisible, noResume, promptBlocked, onPromptPosition, currentTimeRef]);
 
     // Closing the prompt any way (X, outside, Back) carries on playing, like Resume.
     const closeResumeModal = useCallback(() => {

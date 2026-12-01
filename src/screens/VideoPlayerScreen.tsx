@@ -607,7 +607,6 @@ export default function VideoPlayerScreen({ route }: Props) {
         currentTimeRef: player.currentTimeRef,
         onPromptPosition: setPromptPosition,
         onPlay: player.play,
-        onPause: player.pause,
         onSeekToStart: () => {
             player.clearResumePosition();
             player.commitSeek(0);
