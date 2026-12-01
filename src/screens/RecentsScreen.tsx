@@ -215,7 +215,7 @@ export default function RecentsScreen() {
                 if (typeof item === 'string') { layout.span = 2; }
             }}
             numColumns={grid ? 2 : 1}
-            key={`${viewMode}-${sortBy}`}
+            key={viewMode}
             ListHeaderComponent={header}
             contentContainerStyle={listContentStyle(grid)}
             refreshControl={

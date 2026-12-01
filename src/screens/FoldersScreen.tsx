@@ -209,12 +209,6 @@ export default function FoldersScreen() {
         flashListRef.current?.scrollToOffset({ offset: foldersY.current, animated: true });
     }, []);
 
-    const sort = useCallback((key: SortByOption) => {
-        setSortBy(key);
-        // The list remounts for the new order; wait a tick so it has it before scrolling to it.
-        setTimeout(scrollToFolders, 100);
-    }, [scrollToFolders, setSortBy]);
-
     const [hiddenFolders] = useHiddenFolders();
     const sortedAlbums = useMemo(() => {
         return albums.filter(a => !hiddenFolders.has(a.id)).sort((a, b) =>
@@ -264,7 +258,7 @@ export default function FoldersScreen() {
             {/* y is from the header's top, which sits the list's top padding down. */}
             <View onLayout={e => { foldersY.current = e.nativeEvent.layout.y + paddingTop; }}>
                 <SectionTitle title="Local folders">
-                    <SortButton options={SORT_OPTIONS} value={sortBy} onChange={sort} />
+                    <SortButton options={SORT_OPTIONS} value={sortBy} onChange={setSortBy} />
                 </SectionTitle>
             </View>
         </View>
@@ -312,7 +306,7 @@ export default function FoldersScreen() {
                     ListHeaderComponent={header}
                     keyExtractor={(item: VideoFolder) => item.id || item.title}
                     numColumns={grid ? metrics.grid.columns : 1}
-                    key={`${viewMode}-${sortBy}`}
+                    key={viewMode}
                     contentContainerStyle={listContentStyle(grid)}
                     refreshControl={
                         <RefreshControl
