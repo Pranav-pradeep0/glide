@@ -296,5 +296,8 @@ done. Emulator, AVD and hypervisor driver package downloaded but not set up: the
 admin install (`C:\Android\sdk\extras\google\Android_Emulator_Hypervisor_Driver\silent_install.bat`).
 Baseline numbers and `scripts/mem-profile.sh` still to do.
 **Session 0.2 part 1 (same `API_LEVEL` 32):** "{App} stopped" card done (loopback + 2001/2002
-after retries; sender label from `callingActivity`/`referrer`; Close first). Still to do in 0.2:
-loopback buffer, credits/thumbnail hold, cache clear on player open, and the §6.3 checks on the TV.
+after retries; sender label from `callingActivity`/`referrer`; Close first). **Part 2:** low memory +
+loopback → 8 MB / 15–30 s buffer; no credits frame reading; image cache cleared on `openMedia`.
+`ThumbnailService.hold` skipped: the player's own panels (chapters, playlist, up next) request
+thumbnails, so a hold blanks them; 0.3's single worker (LIFO, newest first) covers it. Left in 0.2:
+the §6.3 checks, on the owner's TV (no emulator, owner's call 2026-12-03).

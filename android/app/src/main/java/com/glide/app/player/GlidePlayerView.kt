@@ -1037,6 +1037,10 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
         emit(EVENT_LOAD_START, Arguments.createMap())
 
+        // Low memory: the library's images aren't on screen while a film plays; free them.
+        if (com.glide.app.LowMemory.on && com.facebook.react.modules.fresco.FrescoModule.hasBeenInitialized())
+            com.facebook.drawee.backends.pipeline.Fresco.getImagePipeline().clearMemoryCaches()
+
         // MODE_ON keeps platform decoders first and falls back to the FFmpeg extension only
         // where the device has none. On the test device that is every one of AC-3, E-AC-3,
         // DTS and TrueHD, which otherwise select no track and play silently with no error.
@@ -1099,6 +1103,12 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 // on a typical phone, still tens of seconds of a film.
                 .setTargetBufferBytes(context.getSystemService(ActivityManager::class.java).memoryClass * (1 shl 20) / 4)
                 .apply {
+                    // Low memory + a server on this device (Stremio): it already holds the film, so
+                    // read ahead little and leave RAM for it; Android kills it first when short.
+                    if (com.glide.app.LowMemory.on && PlayerErrorPolicy.isLoopback(uri)) {
+                        setTargetBufferBytes(8 shl 20)
+                        setBufferDurationsMs(15_000, 30_000, 2_500, 5_000)
+                    }
                     // Telegram takes ~3 s to answer from a new spot; starting on 1 s of video (media3:
                     // 2.5 s, 5 s after a stall) takes ~1.5 s off each jump (docs/telegram.md seek matrix).
                     if (uri.startsWith("tg://")) setBufferDurationsMs(
@@ -1662,8 +1672,9 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             emitCredits(it)
             return
         }
-        // Frames over the network would download the film's end.
-        if (!isLocalUri(uri)) return
+        // Frames over the network would download the film's end. Low memory: up to 240 decodes
+        // beside playback make it stutter; the end of the film stands in (chapters still count).
+        if (!isLocalUri(uri) || com.glide.app.LowMemory.on) return
         credits = CreditsAnalysis.start(context, uri, durationMs) { start ->
             progressHandler.post { if (sourceUri == uri && player != null) emitCredits(start) }
         }
