@@ -213,6 +213,11 @@ memory gets Stremio killed during "Open with". Do these first.
   play record fields and outcome rules (§5); local stage-timing log (title opened → first source
   → first frame) behind the existing debug logging. Jest: one test per check and per tie-break,
   "missing label = neutral", last-used gone/failed cases.
+  **2026-12-03 part 1:** `describe()` reads source type, CAM/IMAX/10-bit/3D/HDR10+, languages,
+  Multi, ready marker, release group, bytes; `rank.ts` has `rankSources` (§4.1–4.2) and
+  `recommended` (§3), 26 jest cases. Left: device capability query (plugs into
+  `deviceProblem`), measured-speed store, play record storage and outcomes, stage-timing log,
+  hooking the ranking into Play/`SourceSheet` (Session 3 shows it).
 - [ ] **Session 2 — Fallback and errors.** §6: multi-hop fallback for films/episodes with
   position kept, status line + Cancel, 15 s no-frame and 10 s too-slow checks, 3-try stop, the
   mid-film buffering prompt, error card order + Details + wording (`PlayerErrorCard.tsx`,

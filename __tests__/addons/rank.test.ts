@@ -1,0 +1,121 @@
+import { describe, expect, it } from '@jest/globals';
+import { parseStreams } from '../../src/services/addons/parse';
+import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
+import { rankSources, recommended } from '../../src/services/addons/rank';
+
+const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
+let n = 0;
+const src = (addonId: string, name: string, title = '', hints: object = {}) =>
+    ({ addonId, addonName: addonId, streams: parseStreams({ streams: [{ name, title, url: `https://x/${n++}`, behaviorHints: hints }] }) });
+const order = (results: ReturnType<typeof src>[], ctx = {}) =>
+    rankSources(buildSources(results).play, ctx).ranked.map(s => s.stream.name);
+
+describe('label parsing (§4.3)', () => {
+    it.each([
+        ['Film.2160p.BluRay.REMUX.HEVC.mkv', 'Remux'],
+        ['Film.1080p.BluRay.x264', 'Blu-ray'],
+        ['Film.1080p.BDRip', 'Blu-ray'],
+        ['Film.1080p.WEB-DL.DDP5.1', 'WEB-DL'],
+        ['Film.720p.WEBRip', 'WEBRip'],
+        ['Show.S01E01.720p.HDTV', 'HDTV'],
+        ['Film.2024.HDCAM.x264', 'CAM'],
+        ['Film.2024.TELESYNC', 'CAM'],
+        ['Film.2024.HDTS', 'CAM'],
+        ['Film.2160p.IMAX.WEB-DL', 'IMAX'],
+        ['Film.1080p.10bit.x265', '10-bit'],
+        ['Film.1080p.3D.HSBS', '3D'],
+        ['Film.2160p.HDR10+.WEB', 'HDR10+'],
+    ])('%s → %s', (title, tag) => {
+        expect(one({ name: 'A', title }).tags).toContain(tag);
+    });
+
+    it('does not read a .ts file or DTS audio as a camera copy', () => {
+        expect(one({ name: 'A', title: 'Film 1080p DTS-HD', behaviorHints: { filename: 'film.ts' } }).tags).not.toContain('CAM');
+    });
+
+    it('reads audio language, multi, the ready marker, release group and size', () => {
+        const s = one({
+            name: '[RD+] Torrentio\n1080p',
+            title: 'Film.2023.1080p.WEB-DL.H.264-FLUX\n👤 12 💾 4.2 GB ⚙️ X\nMulti Audio 🇬🇧 / 🇮🇹',
+            behaviorHints: { filename: 'Film.2023.1080p.WEB-DL.DDP5.1.H.264-FLUX.mkv' },
+        });
+        expect(s.languages).toEqual(['en', 'it']);
+        expect(s.multi).toBe(true);
+        expect(s.ready).toBe(true);
+        expect(s.releaseGroup).toBe('FLUX');
+        expect(s.bytes).toBe(4.2e9);
+        expect(one({ name: '[RD download] Torrentio\n4k' }).ready).toBe(false);
+        expect(one({ name: 'Comet', title: 'Uncached' }).ready).toBe(false);
+        expect(one({ name: 'Plain 1080p' }).ready).toBeUndefined();
+    });
+});
+
+describe('ranking (§4.1–4.2)', () => {
+    it('groups by quality level, best first', () => {
+        expect(order([src('a', '720p'), src('a', '4k'), src('a', '1080p')])).toEqual(['4k', '1080p', '720p']);
+    });
+
+    it('never auto-picks not-ready, 3D, over-limit or hidden sources, and says why', () => {
+        const { ranked, excluded } = rankSources(buildSources([
+            src('a', '[RD download] 1080p'), src('a', '1080p 3D'), src('a', '1080p big', '💾 30 GB'), src('a', '1080p DV'), src('a', '1080p ok'),
+        ]).play, { maxBytes: 20e9, hideTags: ['DV'] });
+        expect(ranked.map(s => s.stream.name)).toEqual(['1080p ok']);
+        expect(excluded.map(e => e.reason)).toEqual(['Not ready yet', '3D', 'Bigger than your limit', 'Hidden by your settings']);
+    });
+
+    it('keeps CAM only when nothing else is left', () => {
+        expect(order([src('a', '1080p CAM'), src('a', '720p WEB-DL')])).toEqual(['720p WEB-DL']);
+        expect(order([src('a', '1080p CAM')])).toEqual(['1080p CAM']);
+    });
+
+    it('asks the device', () => {
+        const { ranked, excluded } = rankSources(buildSources([src('a', '4k AV1'), src('a', '1080p')]).play,
+            { deviceProblem: s => (s.quality === '4K' && s.tags.includes('AV1') ? 'Too heavy for this device' : undefined) });
+        expect(ranked.map(s => s.stream.name)).toEqual(['1080p']);
+        expect(excluded[0].reason).toBe('Too heavy for this device');
+    });
+
+    it('puts what worked here first, and a failure last, within a level', () => {
+        const r = [src('a', '1080p one', '', { bingeGroup: 'g1' }), src('a', '1080p two', '', { bingeGroup: 'g2' }), src('a', '1080p three', '', { bingeGroup: 'g3' })];
+        expect(order(r, { worked: [{ addonId: 'a', bingeGroup: 'g2' }], failed: [{ addonId: 'a', bingeGroup: 'g1' }] }))
+            .toEqual(['1080p two', '1080p three', '1080p one']);
+        // One failure takes the bonus away.
+        expect(order(r, { worked: [{ addonId: 'a', bingeGroup: 'g2' }], failed: [{ addonId: 'a', bingeGroup: 'g2' }] }))
+            .toEqual(['1080p one', '1080p three', '1080p two']);
+    });
+
+    it('prefers the language, treating no label and Multi as a match', () => {
+        expect(order([src('a', '1080p 🇮🇹'), src('a', '1080p plain'), src('a', '1080p Multi')], { language: 'en' }))
+            .toEqual(['1080p plain', '1080p Multi', '1080p 🇮🇹']);
+    });
+
+    it('prefers the better source type, then the larger file that fits the connection', () => {
+        expect(order([src('a', '1080p WEBRip'), src('a', '1080p Remux'), src('a', '1080p WEB-DL')])).toEqual(['1080p Remux', '1080p WEB-DL', '1080p WEBRip']);
+        // 120 min: 4 GB ≈ 0.56 MB/s, 20 GB ≈ 2.8 MB/s; the connection does 1 MB/s.
+        expect(order([src('a', '1080p big', '💾 20 GB'), src('a', '1080p small', '💾 4 GB'), src('a', '1080p tiny', '💾 1 GB')], { runtimeMin: 120, speedBps: 1e6 }))
+            .toEqual(['1080p small', '1080p tiny', '1080p big']);
+        // No speed measured: the check is skipped, larger first.
+        expect(order([src('a', '1080p small', '💾 4 GB'), src('a', '1080p big', '💾 20 GB')])).toEqual(['1080p big', '1080p small']);
+    });
+
+    it('fits HDR to the display', () => {
+        const r = [src('a', '4k HDR'), src('a', '4k SDR')];
+        expect(order(r, { hdr: true })).toEqual(['4k HDR', '4k SDR']);
+        expect(order(r)).toEqual(['4k SDR', '4k HDR']);
+    });
+
+    it("falls back to each addon's own order, then the user's addon order", () => {
+        expect(order([src('a', '1080p a1'), src('a', '1080p a2'), src('b', '1080p b1')])).toEqual(['1080p a1', '1080p b1', '1080p a2']);
+    });
+});
+
+describe('recommended (§3)', () => {
+    const ranked = rankSources(buildSources([src('a', '4k'), src('a', '4k two'), src('a', '1080p'), src('a', '720p'), src('a', 'SD 480p')]).play).ranked;
+    it('takes the best of each level, at most 3, preferred level first', () => {
+        expect(recommended(ranked).map(s => s.stream.name)).toEqual(['4k', '1080p', '720p']);
+        expect(recommended(ranked, '1080p').map(s => s.stream.name)).toEqual(['1080p', '720p', 'SD 480p']);
+    });
+    it('is empty with only one or two sources', () => {
+        expect(recommended(ranked.slice(0, 2))).toEqual([]);
+    });
+});
