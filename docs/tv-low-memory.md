@@ -301,3 +301,9 @@ loopback → 8 MB / 15–30 s buffer; no credits frame reading; image cache clea
 `ThumbnailService.hold` skipped: the player's own panels (chapters, playlist, up next) request
 thumbnails, so a hold blanks them; 0.3's single worker (LIFO, newest first) covers it. Left in 0.2:
 the §6.3 checks, on the owner's TV (no emulator, owner's call 2026-12-03).
+**Session 0.3 part 1:** thumbnails 1 native thread + 1 JS worker on low memory
+(`SimpleThumbnailModule.decodeThreads`, executor now lazy); `useLessMotion()` (system reduced
+motion or low memory) in `Touchable` grow, Skeleton, HUD, double-tap ripple; rail opens without
+the spring, stack/tab animations `none`, Recents blur backdrop off (no thumbnail fetched) on low
+memory. Left: image `fadeDuration` (many call sites; measure first), TDLib close, §6.3 checks on
+the TV.

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { useLessMotion } from '@/hooks/useLessMotion';
 import { StyleSheet, View } from 'react-native';
 import { Feather } from '@react-native-vector-icons/feather';
 import Animated, {
@@ -6,7 +7,6 @@ import Animated, {
     FadeOut,
     ReduceMotion,
     useAnimatedStyle,
-    useReducedMotion,
     useSharedValue,
     withDelay,
     withSequence,
@@ -39,7 +39,7 @@ interface DoubleTapRippleProps {
 
 /** Touch-point pulse plus a side readout ("▸▸ 20s") that bumps on every tap of the run. */
 export const DoubleTapRipple: React.FC<DoubleTapRippleProps> = React.memo(({ show, side, seconds, x, y, at }) => {
-    const reduceMotion = useReducedMotion();
+    const reduceMotion = useLessMotion();
     const pulseScale = useSharedValue(0);
     const pulseOpacity = useSharedValue(0);
     const bump = useSharedValue(1);
@@ -104,7 +104,7 @@ interface PlayPauseFlashProps {
 
 /** Centre glyph when play state changes with controls hidden (centre double tap, media keys). */
 export const PlayPauseFlash: React.FC<PlayPauseFlashProps> = React.memo(({ paused, controlsVisible }) => {
-    const reduceMotion = useReducedMotion();
+    const reduceMotion = useLessMotion();
     const opacity = useSharedValue(0);
     const scale = useSharedValue(1);
     const prevPaused = useRef(paused);

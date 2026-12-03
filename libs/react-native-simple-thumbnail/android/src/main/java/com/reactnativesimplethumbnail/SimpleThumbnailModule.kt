@@ -319,12 +319,14 @@ class SimpleThumbnailModule(reactContext: ReactApplicationContext) : ReactContex
         /**
          * Two decodes at a time, at background priority so they never compete with the
          * playback decoder. ThumbnailService runs four workers; the rest queue here.
+         * The app sets [decodeThreads] to 1 on low-memory devices, before the first thumbnail.
          */
-        private val executor = Executors.newFixedThreadPool(2) { runnable ->
+        @JvmStatic var decodeThreads = 2
+        private val executor by lazy { Executors.newFixedThreadPool(decodeThreads) { runnable ->
             Thread({
                 Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
                 runnable.run()
             }, "simple-thumbnail")
-        }
+        } }
     }
 }

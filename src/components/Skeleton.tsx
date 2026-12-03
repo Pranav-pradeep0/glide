@@ -4,11 +4,11 @@
  * motion on, the bones sit still.
  */
 import React, { useEffect } from 'react';
+import { useLessMotion } from '@/hooks/useLessMotion';
 import { DimensionValue, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
     Easing,
     useAnimatedStyle,
-    useReducedMotion,
     useSharedValue,
     withRepeat,
     withTiming,
@@ -77,7 +77,7 @@ const PULSE_MS = 900;
 
 /** The bones' opacity pulse; still with reduce motion on. */
 export function usePulseStyle() {
-    const reduceMotion = useReducedMotion();
+    const reduceMotion = useLessMotion();
     const pulse = useSharedValue(1);
 
     useEffect(() => {

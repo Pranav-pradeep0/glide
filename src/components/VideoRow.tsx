@@ -6,6 +6,7 @@
  * title is the parsed name ("The Boys", "S5 E4"), never the raw release filename.
  */
 import React, { useMemo } from 'react';
+import { LOW_MEMORY } from '@/native/GlideNative';
 import { Image, Platform, StyleSheet, Text, View } from 'react-native';
 import Feather from '@react-native-vector-icons/feather';
 import { useTheme } from '@/hooks/useTheme';
@@ -338,7 +339,8 @@ export function ContinueCard<T>({ item, path, name, meta, progress = 0, thumbnai
 /** A soft wash of the hero's picture behind the top of the screen. */
 export function AmbientBackdrop({ path, thumbnailTime }: { path?: string; thumbnailTime?: number }) {
     const { colors } = useTheme();
-    const { thumbnail } = useThumbnail(path, thumbnailTime);
+    // Low memory: a 40 px blur is done on the CPU; don't even fetch the picture.
+    const { thumbnail } = useThumbnail(LOW_MEMORY ? undefined : path, thumbnailTime);
     if (!thumbnail) {return null;}
     return (
         <View style={styles.ambient} pointerEvents="none">

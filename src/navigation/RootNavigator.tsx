@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useCallback, useState } from 'react';
+import { LOW_MEMORY } from '@/native/GlideNative';
 import { BaseNavigationContainer, DefaultTheme, NavigationContainerRef, useNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator, BottomTabBarProps } from '@react-navigation/bottom-tabs';
@@ -38,6 +39,9 @@ import { onSharedAddonLink } from '@/native/GlideNative';
 import { linkHandoff } from '@/services/addons/handoff';
 import { discoverShown } from '@/services/addons/discover';
 import { useAddonStore } from '@/store/addonStore';
+
+// Low memory: screens switch without sliding (docs/tv-low-memory.md §5).
+const SLIDE = LOW_MEMORY ? 'none' : 'slide_from_right';
 
 /**
  * The player gets its own error boundary.
@@ -111,7 +115,8 @@ function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
             leaving.current = requestAnimationFrame(() => { inside.current = false; });
         }
         focusCount.current = Math.max(0, focusCount.current + delta);
-        expanded.value = withSpring(focusCount.current > 0 ? 1 : 0, motion.spatial);
+        const open = focusCount.current > 0 ? 1 : 0;
+        expanded.value = LOW_MEMORY ? open : withSpring(open, motion.spatial);
     }, [expanded]);
     const panelStyle = useAnimatedStyle(() => ({
         width: RAIL.collapsed + (RAIL.expanded - RAIL.collapsed) * expanded.value,
@@ -328,7 +333,7 @@ function MainTabs() {
             // Fade, M3's fade-through for top-level destinations; the bar and mini player sit outside the scenes.
             // TV: the rail sits left of the page; Back from another tab returns to Home (the
             // default 'firstRoute'), and from Home leaves the app.
-            screenOptions={{ headerShown: false, lazy: true, freezeOnBlur: true, animation: 'fade', tabBarPosition: IS_TV ? 'left' : 'bottom' }}
+            screenOptions={{ headerShown: false, lazy: true, freezeOnBlur: true, animation: LOW_MEMORY ? 'none' : 'fade', tabBarPosition: IS_TV ? 'left' : 'bottom' }}
         >
             <Tab.Screen
                 name="Folders"
@@ -515,7 +520,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
             <Stack.Navigator
                 screenOptions={{
                     headerShown: false,
-                    animation: 'slide_from_right',
+                    animation: SLIDE,
                     animationDuration: 220,
                     animationMatchesGesture: true,
                     gestureEnabled: true,
@@ -539,7 +544,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             name="PlayerDetail"
                             getComponent={() => require('@/screens/PlayerDetailScreen').default}
                             options={{
-                                animation: 'slide_from_right',
+                                animation: SLIDE,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -548,7 +553,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             component={AlbumVideosScreen}
                             options={{
                                 headerShown: false,
-                                animation: 'slide_from_right',
+                                animation: SLIDE,
                                 // The screen the player is usually opened from. It
                                 // subscribes to the history store, which the player writes
                                 // to as it plays, so unfrozen it re-renders all the way
@@ -562,7 +567,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/VideoPlayerScreen').default}
                             options={({ route }) => ({
                                 headerShown: false,
-                                animation: 'slide_from_right',
+                                animation: SLIDE,
                                 // Previous replaces the screen too; 'pop' plays the slide backwards.
                                 animationTypeForReplace: route.params?.previous ? 'pop' : 'push',
                                 animationDuration: 200,
@@ -574,7 +579,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/SearchScreen').default}
                             options={{
                                 headerShown: false,
-                                animation: 'slide_from_right',
+                                animation: SLIDE,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -583,7 +588,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/NetworkScreen').default}
                             options={{
                                 headerShown: false,
-                                animation: 'slide_from_right',
+                                animation: SLIDE,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -592,7 +597,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/NetworkScreen').NetworkFolderScreen}
                             options={{
                                 headerShown: false,
-                                animation: 'slide_from_right',
+                                animation: SLIDE,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -601,7 +606,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/TelegramScreen').default}
                             options={{
                                 headerShown: false,
-                                animation: 'slide_from_right',
+                                animation: SLIDE,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -610,7 +615,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/TelegramScreen').TelegramChatScreen}
                             options={{
                                 headerShown: false,
-                                animation: 'slide_from_right',
+                                animation: SLIDE,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -634,7 +639,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                     getComponent={() => require('@/screens/AlbumDetailScreen').default}
                                     options={{
                                         headerShown: false,
-                                        animation: 'slide_from_right',
+                                        animation: SLIDE,
                                         freezeOnBlur: true,
                                     }}
                                 />
@@ -643,7 +648,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                     getComponent={() => require('@/screens/ArtistDetailScreen').default}
                                     options={{
                                         headerShown: false,
-                                        animation: 'slide_from_right',
+                                        animation: SLIDE,
                                         freezeOnBlur: true,
                                     }}
                                 />

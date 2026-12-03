@@ -8,6 +8,7 @@ import { isTelegram, TelegramService } from './TelegramService';
 import { isAddonKey } from './addons/play';
 
 /** v2: v1 holds flat green frames cached before native rejected them. */
+import { LOW_MEMORY } from '@/native/GlideNative';
 const THUMBNAIL_DIR = `${RNFS.CachesDirectoryPath}/thumbnails2`;
 /**
  * Frames taken at a set time -- only Recents' stop frames ask for one. Kept apart so the
@@ -15,7 +16,8 @@ const THUMBNAIL_DIR = `${RNFS.CachesDirectoryPath}/thumbnails2`;
  * stop, or the entry deleted, removed, cleared or pruned.
  */
 const AT_TIME_DIR = `${THUMBNAIL_DIR}/at`;
-const MAX_CONCURRENT_WORKERS = 4;
+// Low memory: one; the native side decodes one at a time there too.
+const MAX_CONCURRENT_WORKERS = LOW_MEMORY ? 1 : 4;
 const MAX_MEMO_ENTRIES = 2000;
 /** Native's MediaStore thumbnails (MediaStoreVideoModule), keyed by the file's modified date. */
 const NATIVE_THUMBNAIL_DIR = `${RNFS.CachesDirectoryPath}/video_thumbs2`;

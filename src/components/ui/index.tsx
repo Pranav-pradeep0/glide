@@ -11,6 +11,7 @@
  * `onPlayer` switches to the always-dark player palette for overlays on video.
  */
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useLessMotion } from '@/hooks/useLessMotion';
 import {
     ActivityIndicator,
     DeviceEventEmitter,
@@ -118,7 +119,9 @@ export function Touchable({
         });
         return () => sub.remove();
     }, [showFocus]);
-    const grow = IS_TV && scaleTo !== 1 && !stateLayer ? metrics.focus.tvScale : 1;
+    // Less motion: the ring alone marks focus; growing every card costs frames on weak TVs.
+    const lessMotion = useLessMotion();
+    const grow = IS_TV && scaleTo !== 1 && !stateLayer && !lessMotion ? metrics.focus.tvScale : 1;
     // On a TV every touchable gets the ripple: its focused state is the M3 focus state layer.
     const ripple = stateLayer || IS_TV;
 

@@ -1,4 +1,5 @@
 import React, { useCallback, useState } from 'react';
+import { useLessMotion } from '@/hooks/useLessMotion';
 import { View, Text, StyleSheet, useWindowDimensions } from 'react-native';
 import { Feather } from '@react-native-vector-icons/feather';
 import Animated, {
@@ -7,7 +8,6 @@ import Animated, {
     SharedValue,
     useAnimatedStyle,
     useAnimatedReaction,
-    useReducedMotion,
     runOnJS,
     withSpring,
     withTiming,
@@ -87,7 +87,7 @@ const Level: React.FC<LevelProps> = React.memo(({ value, kind, max }) => {
 
 /** The one status slot: spring in from 0.96, fade 120 in / 280 out. */
 const StatusPill: React.FC<{ top: number; children: React.ReactNode }> = ({ top, children }) => {
-    const reduceMotion = useReducedMotion();
+    const reduceMotion = useLessMotion();
     const entering = useCallback(() => {
         'worklet';
         return {
