@@ -94,7 +94,10 @@ describe('ranking (§4.1–4.2)', () => {
         // 120 min: 4 GB ≈ 0.56 MB/s, 20 GB ≈ 2.8 MB/s; the connection does 1 MB/s.
         expect(order([src('a', '1080p big', '💾 20 GB'), src('a', '1080p small', '💾 4 GB'), src('a', '1080p tiny', '💾 1 GB')], { runtimeMin: 120, speedBps: 1e6 }))
             .toEqual(['1080p small', '1080p tiny', '1080p big']);
-        // No speed measured: the check is skipped, larger first.
+        // The connection beats the source type: a Remux it can't carry goes below a WEB-DL it can.
+        expect(order([src('a', '1080p Remux', '💾 40 GB'), src('a', '1080p WEB-DL', '💾 8 GB')], { runtimeMin: 120 }))
+            .toEqual(['1080p WEB-DL', '1080p Remux']);
+        // No runtime known: the check is skipped, larger first.
         expect(order([src('a', '1080p small', '💾 4 GB'), src('a', '1080p big', '💾 20 GB')])).toEqual(['1080p big', '1080p small']);
     });
 

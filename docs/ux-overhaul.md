@@ -218,6 +218,15 @@ memory gets Stremio killed during "Open with". Do these first.
   `recommended` (§3), 26 jest cases. Left: device capability query (plugs into
   `deviceProblem`), measured-speed store, play record storage and outcomes, stage-timing log,
   hooking the ranking into Play/`SourceSheet` (Session 3 shows it).
+  **Real-label pass (same day):** 4,600 Torrentio/TorrentsDB labels (11 titles) checked against
+  the addons' own markers; 823 kept as `__tests__/addons/fixtures/streams.real-labels.json` with
+  answer-key tests + a snapshot. Fixed: screener/TC/R5 as CAM, BDRemux as Remux, plain WEB as
+  WEB-DL, subtitle languages not counted as audio, kB/TB sizes and the 💾 size first, odd heights
+  and DVD as SD, release groups behind `[site]` tags and not episode titles, bare "download" not a
+  marker. **Changed §4.2:** "fits the connection" moved before language and source type (a
+  109 GB Remux won on a 25 Mbps link), and until a speed is measured 25 Mbps is assumed
+  (`ASSUMED_SPEED`); AI upscales rank as unknown copies. MediaFusion/Comet/Jackettio need a
+  configured account to answer: their labels (⚡/⏳ markers) still need a pass with one.
 - [ ] **Session 2 — Fallback and errors.** §6: multi-hop fallback for films/episodes with
   position kept, status line + Cancel, 15 s no-frame and 10 s too-slow checks, 3-try stop, the
   mid-film buffering prompt, error card order + Details + wording (`PlayerErrorCard.tsx`,

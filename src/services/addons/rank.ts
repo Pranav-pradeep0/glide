@@ -22,13 +22,19 @@ export interface RankContext {
     hdr?: boolean;
     /** Film or episode length, minutes; with `speedBps` turns size into a bitrate check. */
     runtimeMin?: number;
-    /** Measured download speed, bytes per second (average of recent plays). None: check skipped. */
+    /** Measured download speed, bytes per second (average of recent plays). None: [ASSUMED_SPEED]. */
     speedBps?: number;
     /** User rules (§4.4). */
     maxBytes?: number;
     maxQuality?: string;
     hideTags?: string[];
 }
+
+/**
+ * Speed assumed until one is measured: 25 Mbps, a common 4K streaming figure. Without it the
+ * "larger first" tie-break picks 80-120 GB remuxes (100+ Mbps) that stall on most home links.
+ */
+export const ASSUMED_SPEED = 25e6 / 8;
 
 export interface Excluded { source: Source; reason: string }
 
@@ -57,15 +63,18 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number)
     const failed = ctx.failed?.some(p => matches(s, p));
     const worked = !failed && ctx.worked?.some(p => matches(s, p));
     const lang = !ctx.language || (!s.languages.length && !s.multi) || s.multi || s.languages.includes(ctx.language) ? 0 : 1;
-    const type = SOURCE_TYPES.findIndex(t => s.tags.includes(t));
-    const tooFast = !!(ctx.speedBps && ctx.runtimeMin && s.bytes && s.bytes / (ctx.runtimeMin * 60) > ctx.speedBps * 0.8);
+    // An upscale says Blu-ray or WEB but is a stretched smaller copy: rank it as unknown.
+    const type = s.tags.includes('Upscaled') ? -1 : SOURCE_TYPES.findIndex(t => s.tags.includes(t));
+    const speed = ctx.speedBps ?? ASSUMED_SPEED;
+    const tooFast = !!(ctx.runtimeMin && s.bytes && s.bytes / (ctx.runtimeMin * 60) > speed * 0.8);
     const hdr = s.tags.some(t => t === 'HDR' || t === 'DV' || t === 'HDR10+');
     return [
         level(s),
         worked ? 0 : failed ? 2 : 1,
+        // Before language and source type: a Remux the connection can't carry only stalls.
+        tooFast ? 1 : 0,
         lang,
         type < 0 ? SOURCE_TYPES.length : type,
-        tooFast ? 1 : 0,
         // Bigger is better among those that fit; unknown sizes after known ones.
         // ponytail: unknown size sorts last in this tie only; make it neutral if it hides good sources.
         -(s.bytes ?? 0),
