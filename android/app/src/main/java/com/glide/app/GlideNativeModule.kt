@@ -42,6 +42,7 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
         "versionName" to BuildConfig.VERSION_NAME,
         "versionCode" to BuildConfig.VERSION_CODE,
         "env" to BuildConfig.JS_ENV,
+        "lowMemory" to LowMemory.on,
     )
 
     @ReactMethod
@@ -91,7 +92,7 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
 
     companion object {
         const val NAME = "GlideNative"
-        const val API_LEVEL = 31
+        const val API_LEVEL = 32
         const val EVENT_SHARED_TEXT = "GlideSharedText"
         const val EVENT_PHONE_LINK = "GlidePhoneLink"
     }

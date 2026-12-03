@@ -40,7 +40,7 @@ import {
 import { metrics, playerTheme, type } from '@/theme/theme';
 import { AppSettings, ShakeAction, ThemeMode } from '../types';
 import pkg from '../../package.json';
-import { NATIVE_API_LEVEL } from '@/native/GlideNative';
+import { LOW_MEMORY, NATIVE_API_LEVEL } from '@/native/GlideNative';
 import { ACTIVE_RELEASE_HASH } from 'react-native-stallion';
 import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { TelegramService, useTelegramSaves } from '@/services/TelegramService';
@@ -674,7 +674,7 @@ export default function SettingsScreen() {
                         icon="info"
                         title="Version"
                         // The JS version alone can't tell an OTA from a new APK; the native level can.
-                        value={`${pkg.version} (${NATIVE_API_LEVEL})${ACTIVE_RELEASE_HASH ? ` · OTA ${ACTIVE_RELEASE_HASH.slice(0, 7)}` : ''}`}
+                        value={`${pkg.version} (${NATIVE_API_LEVEL})${ACTIVE_RELEASE_HASH ? ` · OTA ${ACTIVE_RELEASE_HASH.slice(0, 7)}` : ''}${LOW_MEMORY ? ' · low-memory mode' : ''}`}
                         onPress={__DEV__ && !IS_TV ? () => { if (++versionTaps.current % 7 === 0) navigation.navigate('HapticsLab'); } : undefined}
                     />
                     <ListRow

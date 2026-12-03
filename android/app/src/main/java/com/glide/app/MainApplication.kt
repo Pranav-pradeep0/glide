@@ -49,6 +49,7 @@ class MainApplication : Application(), ReactApplication {
     super.onCreate()
     // ACRA's crash dialog and sender run in their own ":acra" process, which needs no React Native.
     if (org.acra.ACRA.isACRASenderServiceProcess()) return
+    LowMemory.init(this)
     // Replaces SoLoader.init plus the New Architecture entry point load().
     loadReactNative(this)
     // Subtitle font. An XML family (res/font) so fontWeight and italic pick real faces.
@@ -60,5 +61,14 @@ class MainApplication : Application(), ReactApplication {
     // and playback's 8 MB per open took an MKV stop frame past its 20 s timeout at ~3 MB/s.
     SimpleThumbnailModule.dataSourceFactory =
       androidx.media3.datasource.DataSource.Factory { SmbDataSource(chunk = 256 shl 10, depth = 4) }
+  }
+
+  // Image memory cache: RN clears it only when the last activity closes. Free it when Android asks.
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    // RUNNING_LOW (10) and up; UI_HIDDEN (20) is included.
+    if (level >= TRIM_MEMORY_RUNNING_LOW &&
+        com.facebook.react.modules.fresco.FrescoModule.hasBeenInitialized())
+      com.facebook.drawee.backends.pipeline.Fresco.getImagePipeline().clearMemoryCaches()
   }
 }

@@ -290,3 +290,8 @@ its own server (tell the owner; not fixable in Glide). A foreground service in t
 ## 7. Results
 
 (Session 0.1 writes the baseline here; each session adds its numbers.)
+
+**2026-12-03, Session 0.1 part 1 (`API_LEVEL` 32):** switch, Settings label and `onTrimMemory`
+done. Emulator, AVD and hypervisor driver package downloaded but not set up: the driver needs an
+admin install (`C:\Android\sdk\extras\google\Android_Emulator_Hypervisor_Driver\silent_install.bat`).
+Baseline numbers and `scripts/mem-profile.sh` still to do.

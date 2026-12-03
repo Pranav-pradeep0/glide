@@ -5,6 +5,7 @@ import { sharedAddonLink } from '@/services/addons/url';
 const native = NativeModules.GlideNative as
     | {
           apiLevel?: number;
+    lowMemory?: boolean;
           versionName?: string;
           versionCode?: number;
           env?: string;
@@ -44,6 +45,9 @@ export function readClipboard(): Promise<string | null> {
 
 /** The APK's native API level, shown in Settings > Version. */
 export const NATIVE_API_LEVEL: number = native?.apiLevel ?? 1;
+
+/** Low-memory mode (≤ 1.5 GB RAM): lighter caches and motion. Decided natively once per launch. */
+export const LOW_MEMORY: boolean = native?.lowMemory ?? false;
 
 /** The APK's version name (`3.2.1`). */
 export const APP_VERSION: string = native?.versionName ?? '';
