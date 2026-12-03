@@ -1,0 +1,292 @@
+# Low-memory TVs (1 GB): lag, and the source app dying during "Open with"
+
+Written for: the agent sessions that do Phase 0 of `docs/ux-overhaul.md` §9, and the owner.
+Investigated 2026-12-03 at `2b6eeba` (code read only; nothing was run on any device).
+
+The owner's TV: Mi TV AXSO0, Amlogic, Android 9 (API 28), 1 GB RAM, 2 GB storage, 1280×720 UI
+(`docs/android-tv.md` Testing). Nova Player and Stremio run smoothly on it; Glide lags. When
+Stremio hands a video to Glide ("Open with"), after a while Android kills Stremio and playback
+stops.
+
+---
+
+## 1. Already done (don't redo)
+
+- `e444c4d` volume leveler gain curve every 8 samples, true-peak filter skipped when it can't
+  limit (dropped frames 3.1% → 0.007% on this TV); seek bar and clock stand still while the
+  controls are hidden; Quick Settings sleep countdown ticks only while open.
+- `85f7c5f` read-ahead buffer = a quarter of the app heap: `GlidePlayerView.kt:1095-1108`
+  (`memoryClass` 80 MB on this TV → 20 MB, was up to 131 MB / 50 s).
+- `28b87c9` Bluetooth crash loop on Android 9–11 (no media-session queue for videos).
+- `e9a30c2` no haptics or SDH search on TV. `1c0ca5f` month-old thumbnails cleared.
+- TV hides colour enhancement and display modes (`docs/android-tv.md`, "Display modes"): no GL
+  video path on TV.
+- Still open elsewhere: `production-hardening-master-tracker.md` §9.1 (`pss=488MB rss=627MB`
+  on a phone video process before a kill: "worth watching memory"), §11.5 (enhancement's
+  software-decode defect; hidden on TV, so not this bug).
+
+Nothing in the app checks `isLowRamDevice()`, total RAM or `onTrimMemory` (grep: only
+`GlidePlayerView.kt:1100` reads `memoryClass`). No `largeHeap` (keep it that way: a bigger heap
+means more pressure on the other apps).
+
+## 2. Why Stremio gets killed
+
+How the hand-off works:
+- Stremio sends a `http://127.0.0.1:11470/...` link to `VideoPlayerActivity`
+  (`AndroidManifest.xml:134-213`, http + `video/*` at :175), MX/VLC contract
+  (`VideoPlayerActivity.kt:29-32`). Stop point is returned as the result at every report
+  (`:140-152`); leaving the screen finishes it so the result reaches the caller (`:167-173`).
+- `VideoPlayerActivity` runs **in Glide's one process with the whole React Native runtime**:
+  `index.js` registers both roots on one `ReactHost` (`MainApplication.kt:19-41`). If the
+  library (`MainActivity`) was opened earlier it stays alive in that process, with its views and
+  image cache, while the video plays.
+- Stremio's streaming server lives in Stremio's own process. With Glide in front, Stremio is the
+  "previous app" (oom adj 700 on Android 9). The low-memory killer takes cached apps first, then
+  the previous app, then the launcher. So **Stremio dies when the sum of Glide + system leaves
+  too little free RAM** — then the server is gone, the local link refuses connections.
+
+What Glide does today when that happens:
+- Media3 retries, then `onPlayerError` retries 3× at 1.5 s (`GlidePlayerView.kt:1499-1503`,
+  `PlayerErrorPolicy.kt:17-18`), then shows "Can't reach the video — Check your connection and
+  try again" (`playerErrors.ts:21-22`). Wrong for a local server: the network is fine, the app
+  that sent it stopped.
+- Up to 20 MB already buffered keeps the picture going 20–50 s after the death, which is why it
+  looks like "after a while".
+
+Glide's own memory while playing someone else's stream (all in one process):
+- React Native + Hermes + Fabric baseline, both React roots if the library was opened.
+- Image memory cache (Fresco, RN default: a quarter of the heap ≈ 20 MB). RN clears it only when
+  the last activity is destroyed (`node_modules/react-native/.../fresco/FrescoModule.kt:108-115`);
+  nothing clears it on memory pressure or when the player opens.
+- Read-ahead 20 MB (`GlidePlayerView.kt:1100`). For a local server it duplicates what the
+  server already caches. Google's TV guide allows 40–60 MB for a minute of 1080p on 1 GB
+  devices, so 20 MB is not the cause on its own; it is an easy cut for loopback links.
+- Not a factor for Stremio links: credits frame-reading is local-only
+  (`GlidePlayerView.kt:1662`), haptics off on TV, auto-sync only on request, no second player,
+  no preloading, SurfaceView (`:93`, `:1139`) not TextureView, no tunnelling (keep it off: the
+  leveler and delay processors need the normal audio path). FFmpeg audio and dav1d AV1 load
+  only when a track needs them (`:1047-1061`, `EXTENSION_RENDERER_MODE_ON`).
+- Not measured yet: Glide's PSS on the TV. Session 0.1 measures it first.
+
+What Glide cannot do (honest):
+- It cannot raise another app's priority. Stremio's server survives reliably only if Stremio
+  runs it in a foreground service; that's Stremio's code. Binding to a Stremio service to pin it
+  is a workaround that depends on Stremio's internals — rejected.
+- It can only use less memory, so the killer reaches Stremio later or never, and say clearly
+  what happened when it does.
+- The alternative explanation (Stremio stopping its own server in the background, see its
+  changelog "Fix server in background") is ruled in or out by the kill log in §6.4 (a kill line
+  names the process and adj; no kill line + process alive = Stremio stopped it itself).
+
+## 3. Why the UI lags on 1 GB
+
+Most likely, in order:
+
+1. **Whole-app memory pressure.** No mode for small devices: every cache and pool sizes itself
+   for phones. On a 1 GB TV the kernel reclaims directly in allocating threads (Google's TV
+   memory guide: "direct reclaim" pauses the UI and codec threads). React Native's baseline
+   alone is a large share of the ~200 MB Google recommends for a foreground app on 1 GB.
+2. **Thumbnail decoding while browsing.** `ThumbnailService.ts:18` runs 4 workers; the native
+   side decodes 2 at a time (`libs/react-native-simple-thumbnail/.../SimpleThumbnailModule.kt:323-330`),
+   each a full media3 `FrameExtractor` = a player + hardware decoder + GL pipeline
+   (`:197-216`), whose player reports on the main looper (comment at `:210`). On this TV that
+   is two hardware decoders and two GL contexts on a 4-core box while you scroll. Cached on disk
+   after the first time, so the first browse of a folder is the worst.
+3. **Credits detection during local playback.** At load, a local film > 10 min gets up to 240
+   keyframe decodes of its last 20 min (`Credits.kt:37-44`, `:97-117`, walk `:150-162`) through
+   `MediaMetadataRetriever`. Its thread is MIN_PRIORITY (`:136`) but the decoding happens in
+   the system media process, at its priority, beside playback. Once per file (cached), so the
+   first play of each film stutters or lags most.
+4. **Blur and springs.** Recents draws the hero thumbnail with `blurRadius={40}` (CPU blur,
+   `VideoRow.tsx:345`, used at `RecentsScreen.tsx:238`). TV focus grows every card 1.05 with a
+   timing animation plus a React state change (`ui/index.tsx:108-126`); the rail springs its
+   width (`RootNavigator.tsx:114-118`). Small each; they add up on a weak GPU/CPU.
+5. **JS on a weak CPU.** The player screen (2,013 lines) is excluded from the React Compiler
+   (`babel.config.js`), so it re-renders broadly; `e444c4d` already stopped the per-frame clock.
+
+Checked and fine: Hermes + new architecture on (`gradle.properties`), R8 full mode,
+`minifyEnabled`/`shrinkResources` (`build.gradle:129-130`), Metro `inlineRequires` (RN default),
+FlashList everywhere that scrolls far, tabs `lazy` + `freezeOnBlur` (`RootNavigator.tsx:331`),
+lazy screens via `getComponent`, startup is small (`App.tsx:48-63`: a dir, SMB logins if shares
+exist; library scan after onboarding), TDLib starts only when Telegram is opened
+(`Td.kt:73-78`, `TelegramModule.kt:122-123`) — but then never stops. Thumbnails are 320 px wide
+(`ThumbnailService.ts:233-239`), posters use `resizeMethod="resize"`. JS bundle 4.4 MB
+(memory-mapped). No Watch Next or background jobs yet.
+
+## 4. Nova Player and Stremio (short)
+
+- Nova: a native Android app (views, its own native player); no JavaScript runtime, nothing like
+  a second UI runtime per screen. Its baseline is a fraction of an RN app's.
+- Stremio TV: the UI and player in its own app; the streaming server inside the app. Playing in
+  its own player, Stremio is the foreground app, so its server is never the one killed.
+- Glide can't drop React Native. It can cut everything around it, which is the plan.
+
+## 5. Decisions
+
+1. **Low-memory mode, automatic, no setting.** On when `ActivityManager.isLowRamDevice()` or
+   `MemoryInfo.totalMem <= 1.5 GiB` (a "2 GB" device reports ~1.8 GiB, a "1 GB" one ~0.9 GiB).
+   Decided once per process in native code; phones with ≥ 2 GB behave exactly as now. It is not
+   a TV branch: a 1 GB phone gets it too. Shown in Settings › Version as `· low-memory mode`
+   so the owner can confirm it without adb.
+2. **What it changes:**
+   - Player: loopback links (`127.*`, `localhost`, `::1`) get an 8 MB read-ahead and 15 s / 30 s
+     min/max buffer (media3 play 2.5 s, rebuffer 5 s kept). Other links keep the quarter-heap
+     rule.
+   - Credits: no frame reading (chapter names still used). Up next falls back to the end.
+   - Thumbnails: native executor 1 thread, `ThumbnailService` 1 worker; no new work starts while
+     the player is open (queued, resumes on close).
+   - Images: image memory cache cleared when the player opens and on `onTrimMemory`
+     ≥ `TRIM_MEMORY_RUNNING_LOW` or `TRIM_MEMORY_UI_HIDDEN` (this one on every device: it's
+     the platform's ask).
+   - Motion: `useLessMotion()` (§12.3.5 of `docs/ux-overhaul.md`, built here early) returns true:
+     no focus grow (ring stays), rail opens without the spring, stack/tab `animation: 'none'`,
+     image `fadeDuration={0}`, no Recents blur backdrop. Session 6b later adds the user switch
+     to the same hook.
+   - Telegram: TDLib closed (`TdApi.Close`) when the Telegram tab is left with no save or stream
+     running; reopening starts it again.
+3. **External playback, every device:** when a loopback source refuses connections after
+   retries, the error card says **"{App} stopped"** / **"Open it again to keep watching."**
+   (`{App}` = the sender's label, else "The app that sent this video"). Buttons: Close
+   (primary; finishing hands the stop point back as today, `VideoPlayerActivity.kt:140-152`) and
+   Retry. No "check your connection". Glide keeps no history of loopback links
+   (`videoHistoryStore.ts:76-80`, `VideoPlayerScreen.tsx:286-289`); the sender keeps the place.
+4. **Targets** (release bench build `com.glide.player.test`, 1 GB emulator profile §6.1,
+   `dumpsys meminfo` TOTAL PSS). Google's TV memory guide for 1 GB low-RAM devices: an app must
+   stay ≤ 280 MB total and should stay ≤ 200 MB anon + graphics. Glide must leave room for the
+   sender too, so it aims lower:
+   - idle on Videos after launch: **≤ 150 MB**
+   - browsing peak (folders, Recents, Discover, 60 s of D-pad): **≤ 200 MB**
+   - playing a loopback 1080p stream, library opened earlier: **≤ 170 MB**, flat over 10 min
+     (± 10 MB: no growth)
+   - frames: janky ≤ 5%, 90th percentile ≤ 16 ms (same bar as `ux-overhaul.md` §12.5).
+   If the Session 0.1 baseline shows RN alone is above a target, record it and set that target to
+   baseline + the smallest step measured; don't chase it past the session.
+
+## 6. Sessions (Phase 0 — before Phase 1 of `docs/ux-overhaul.md`)
+
+Rules as `ux-overhaul.md` §2. Each ends with `npx tsc --noEmit`, `npx jest`,
+`./gradlew assembleDebug`. Never on the owner's TV unless the owner asks in that session.
+
+### Session 0.1 — Measure, and the switch
+
+- Build the 1 GB emulator (§6.1) and `scripts/mem-profile.sh` (§6.2). Record baseline numbers
+  (idle, browsing, local play, loopback play) in §7 below **before** changing code.
+- `android/.../LowMemory.kt`: `object LowMemory { val on: Boolean }` from a pure
+  `fun decide(isLowRam: Boolean, totalMem: Long) = isLowRam || totalMem <= 1.5 GiB`; one JVM
+  test for it. Log once: `GlideMemory low=… totalMem=… memoryClass=…`.
+- Expose it: `GlideNativeModule.kt:40-45` constant `lowMemory`; `src/native/GlideNative.ts`
+  next to `NATIVE_API_LEVEL` (`:46`) export `LOW_MEMORY`; Settings Version row
+  (`SettingsScreen.tsx:673-678`) appends `· low-memory mode`.
+- `MainApplication.kt`: override `onTrimMemory(level)` → at `TRIM_MEMORY_RUNNING_LOW` and above,
+  or `TRIM_MEMORY_UI_HIDDEN`, `Fresco.getImagePipeline().clearMemoryCaches()` if
+  `FrescoModule.hasBeenInitialized()`. (No custom Fresco config: clearing is enough until
+  measurement says the cap matters.)
+- Owner-gated, only with the owner present: run §6.4 on the TV to see who kills Stremio.
+
+### Session 0.2 — External playback
+
+- `GlidePlayerView.kt:1095-1108`: `isLoopback(uri)` (pure, JVM test: `127.0.0.1`, `127.1.2.3`,
+  `localhost`, `[::1]` yes; `192.168.*`, `10.*`, hostname no). Low-memory + loopback →
+  `setTargetBufferBytes(8 shl 20)`, `setBufferDurationsMs(15_000, 30_000, 2_500, 5_000)`.
+- `onPlayerError` (`:1447`): at the final emit (`:1514-1526`), loopback + an IO network code
+  (2001/2002) → error `SOURCE_APP_STOPPED`. Retries unchanged (a server that comes back still
+  recovers).
+- `VideoPlayerActivity.kt:262-268`: add `sourceApp` to launch extras — label of
+  `callingActivity?.packageName ?: referrer?.host` via `PackageManager` (the caller is visible
+  to us on Android 11+ because it started our activity). Also in `onNewIntent` (`:270-289`).
+- `playerErrors.ts`: `SOURCE_APP_STOPPED` → `{ title: `${app ?? 'The app that sent this
+  video'} stopped`, body: 'Open it again to keep watching.' }`; jest case.
+  `PlayerErrorCard.tsx:24-45`: for this code, Close is primary, then Retry.
+- Low-memory: `findCredits` (`GlidePlayerView.kt:1654-1665`) returns after the chapter check.
+  `ThumbnailService.hold(on)`: the player screen holds on mount, releases on unmount;
+  `processNext` (`ThumbnailService.ts:208`) returns while held.
+- Low-memory: player open → `clearMemoryCaches()` (native, in `openMedia`, `:1034`).
+- Verify (§6.3): loopback stream from a host server, 10 min: PSS ≤ 170 MB and flat; stop the
+  server → card text "stopped" in `uiautomator dump` within 15 s; the result intent still
+  carries `position` (`adb logcat -s VideoPlayerActivity` or a test caller via `am start -W`
+  then `dumpsys activity activities`).
+
+### Session 0.3 — Browsing on low memory
+
+- Thumbnails: `SimpleThumbnailModule.kt:323` pool = `if (lowMemory) 1 else 2` (the lib reads a
+  static set from `MainApplication`, like `dataSourceFactory` at `MainApplication.kt:61-62`);
+  `ThumbnailService.ts:18` workers = `LOW_MEMORY ? 1 : 4`.
+- `useLessMotion()` in `src/hooks/` = `useReducedMotion() || LOW_MEMORY`; use it in
+  `Touchable` grow (`ui/index.tsx:121`), rail spring (`RootNavigator.tsx:114-115`, set
+  `expanded.value` directly), navigator `animation` (`RootNavigator.tsx:331`, `:518…`), image
+  `fadeDuration`, and `AmbientBackdrop` (`VideoRow.tsx:339-354`: return null). Replace the
+  direct `useReducedMotion()` calls listed in `ux-overhaul.md` §12.3.5.
+- TDLib: `Td.close()` sending `TdApi.Close()` and nulling `client` on `authorizationStateClosed`;
+  called from the Telegram screen's blur when `LOW_MEMORY`, no save running
+  (`Td.saving.isEmpty()`) and no Telegram stream open.
+- Verify: browsing peak ≤ 200 MB; frame stats (§6.3) on Videos grid and Discover row with the
+  targets in §5.4; idle ≤ 150 MB; after leaving Telegram, `dumpsys meminfo` Native Heap drops.
+
+### 6.1 The 1 GB emulator (stand-in for the TV)
+
+```sh
+sdkmanager "emulator" "platform-tools" "system-images;android-28;android-tv;x86"
+avdmanager create avd -n glide-tv-1g -k "system-images;android-28;android-tv;x86" -d tv_720p -c 512M
+# then in %USERPROFILE%\.android\avd\glide-tv-1g.avd\config.ini set:
+#   hw.ramSize=1024   vm.heapSize=80   disk.dataPartition.size=2G
+emulator -avd glide-tv-1g -memory 1024 -cores 4 -no-snapshot -prop ro.config.low_ram=true
+adb shell getprop ro.config.low_ram        # if not "true", the ≤1.5 GiB rule still turns the mode on
+adb shell cat /proc/meminfo | head -1      # MemTotal ≈ 1 GB
+```
+
+- `avdmanager` has no RAM flag (`-c` is the SD card); RAM is `hw.ramSize` + `-memory`.
+  `vm.heapSize=80` matches the TV's `memoryClass` (80 MB, from `85f7c5f`).
+- Build x86 for it: the usual test build (`docs/android-tv.md` Testing, bench variant) with
+  `-PreactNativeArchitectures=x86`. TDLib has no x86 library (`android/app/libs`): build without
+  the Telegram API ID so Telegram is hidden, or never open it there.
+- Memory numbers transfer; frame times don't (the host CPU is faster). Frame targets are
+  checked on the TV only with the owner present.
+
+### 6.2 `scripts/mem-profile.sh <package> <label> [seconds=60]`
+
+Samples `adb shell dumpsys meminfo <package>` every 2 s; prints max and last TOTAL PSS, and the
+last App Summary rows (Java Heap, Native Heap, Code, Graphics). Appends one line to
+`reports/mem-profile.csv`: date, commit, label, max PSS, last PSS, Java, Native, Graphics. Also
+prints `adb shell dumpsys meminfo | grep -E "Free RAM|Used RAM|Lost RAM"`.
+
+### 6.3 Scenarios (scripted, emulator)
+
+```sh
+P=com.glide.player.test
+adb shell am force-stop $P; adb shell monkey -p $P -c android.intent.category.LEANBACK_LAUNCHER 1
+sleep 15; scripts/mem-profile.sh $P idle 30
+# browsing: 40× DPAD_RIGHT at 150 ms + 10× DPAD_DOWN, rail to Recents, back (input keyevent)
+scripts/mem-profile.sh $P browse 60 &  ...keyevents...; wait
+# loopback stream, Stremio's shape
+adb reverse tcp:11470 tcp:11470; npx http-server <dir-with-test.mkv> -p 11470   # host; Range works
+adb logcat -b events -c
+adb shell am start -W -a android.intent.action.VIEW -t video/x-matroska \
+  -d http://127.0.0.1:11470/test.mkv -n $P/com.glide.app.VideoPlayerActivity
+scripts/mem-profile.sh $P play-loopback 600
+adb logcat -b events -d | grep -E "am_kill|am_proc_died"    # who got killed while playing
+# source gone: stop http-server, then
+sleep 15; adb shell uiautomator dump /data/local/tmp/ui.xml && adb shell cat /data/local/tmp/ui.xml | grep -o 'text="[^"]*stopped[^"]*"'
+# frames
+adb shell dumpsys gfxinfo $P reset; ...keyevents...; adb shell dumpsys gfxinfo $P | grep -E "Janky|90th|95th"
+```
+
+### 6.4 Who kills Stremio (owner's TV, owner present, read-only logs)
+
+While the owner plays a Stremio video in Glide until it stops:
+```sh
+S=$(adb shell pm list packages | grep -i stremio | cut -d: -f2 | tr -d '\r')
+adb logcat -c; adb logcat -b events -c
+# ... owner plays until it stops ...
+adb logcat -b events -d | grep -E "am_kill|am_proc_died" | grep $S
+adb logcat -d | grep -iE "lowmemorykiller|lmkd" | grep $S
+adb shell dumpsys activity processes | grep -E "$S|com.glide.player"   # adj/state while playing
+adb shell dumpsys activity services $S | grep -E "isForeground|ServiceRecord"
+adb shell dumpsys meminfo com.glide.player | grep "TOTAL"
+```
+A kill line with adj 700 = memory (this plan). Process alive and no kill line = Stremio stopped
+its own server (tell the owner; not fixable in Glide). A foreground service in the last
+`dumpsys` = Stremio is protected and something else is wrong.
+
+## 7. Results
+
+(Session 0.1 writes the baseline here; each session adds its numbers.)

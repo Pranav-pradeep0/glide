@@ -613,6 +613,10 @@ changed). Device checks are batched into the device sessions. Commit per session
   movies", no "live TV channels" wording that suggests TV networks), screenshots (mock addon + Blender
   films), release notes `release-notes/X.Y.Z.txt` (≤ 500 chars), README line.
 
+**Next (planned 2026-12-03):** `docs/ux-overhaul.md` — source ranking, automatic fallback,
+Recommended sources, ease of use and accessibility. Its Session 5 runs the device checks
+skipped in Session 8.
+
 ### 10.1 Later, maybe
 
 Recap on addon plays (8.5); a programme guide for live TV; Trakt progress sync;

@@ -1,0 +1,475 @@
+# Ease of use, accessibility and source picking (the addon overhaul)
+
+Written for: the agent sessions that start **2026-12-04**, and the owner. Planned 2026-12-03 from
+two research reports (read them for evidence; this file is the plan):
+
+- `reports/Addon streaming apps user research.md` — what Stremio/Nuvio users love, hate, miss.
+- `reports/Glide UX and accessibility research.md` — HCI, accessibility, best-in-class apps, and
+  every area of Glide marked Has / Partial / Missing (code at `2b6eeba`). **Its plan tables are
+  the item list; this file adds the owner's decisions, the exact rules, and the order.**
+- Notes behind them: `research_notes/Addon streaming apps user research/`,
+  `research_notes/Glide UX and accessibility research/`, `research_notes/addon-product-research-2026-12-03.md`.
+
+Addons are not released yet (`docs/addons.md` §13; planned for 4.0.0). Phase 1 below lands
+before that release.
+
+---
+
+## 1. Decisions (owner, 2026-12-03) — reopen only with the owner
+
+1. **No new look for its own sake.** The goal is to remove every moment where the viewer has to
+   guess: where addons are, which source to pick, why something won't play, what is playing,
+   whether progress was saved.
+2. **Redesign guardrails** (Plex 2025 lesson). Remove nothing (every setting, gesture and button
+   keeps working, or gets a signposted new home). Reset nothing (no lost preferences, no
+   re-run onboarding after an update). The user's own media stays one press away (Home stays the
+   user's folders). Never ship a screen the remote can't reach. Change one area per release.
+3. **Sources list: a "Recommended" section on top, not tabs.** Tabs cost remote presses and hide
+   the other list. Details in §3.
+4. **Quality levels are the groups; everything else is a badge.** Blu-ray, Remux, WEB, IMAX,
+   10-bit, HDR, DV, Atmos are badges on a card, never separate groups.
+5. **Ranking is a fixed order of checks, not a hidden points score**, so the "why this one" line
+   is always true. Details in §4.
+6. **"Last used" is a bonus earned by a real success**, lost on one failure. Details in §5.
+7. **Fallback is automatic before and at the start of playback; mid-film it asks.** Details in §6.
+8. **Keep the first version small.** Ranking + play record + fallback + the 10-second speed check
+   + the "keeps buffering" prompt. **Deferred** until device testing shows slow links are common:
+   speed-probing 2–3 links in parallel before play, and remembering each server's speed.
+9. **Subtitle auto-sync on addon plays**: first align to the video's own embedded subtitle track
+   when there is one (cheap, no audio); otherwise read the first minutes of streamed audio and
+   reuse the existing aligner. Details in §7.
+10. **Discover is visible from day one** with an empty state and an **Add addon** button, plus a
+    Settings switch to hide the tab. This changes phones on purpose.
+11. **Everything stays on the device.** No server, no account. The play record, speeds and
+    preferences are local.
+12. **Torrents (GitHub build only)**: same ranking; slow-torrent handling in §8. The Play build
+    never gets torrent code and never mentions the GitHub build (`docs/after-addons.md` §1).
+
+---
+
+## 2. Rules every session follows
+
+- AGENTS.md: every UI change works with a TV remote (D-pad reachable, visible focus; use
+  `src/components/ui` primitives). Touch-only things hidden on TV with `IS_TV`. Never branch TV
+  behaviour on screen size. Phones behave as before **except** where §1 or a session says so.
+- Fix root causes, no workarounds. Verification by script, not by eye (logcat lines,
+  `uiautomator dump`, jest). Don't open Glide or play video on the owner's TV over adb unless the
+  owner asks in that session.
+- Each session ends with `npx tsc --noEmit`, `npx jest`, and `./gradlew assembleDebug` when native
+  changed. Commit per session on `main`, AGENTS.md format, **no Claude trailer**, stage files
+  explicitly (never `git add -A`; the owner keeps local edits like the `package.json` version).
+- User-facing text: plain words, no jargon ("decoder", "manifest", "bitrate" never appear).
+  British spelling is already used in places; pick one per string and keep it consistent
+  ("Colour enhancement" vs "Color enhancement" today — fix to one).
+- New rules from research: contrast ≥4.5:1 for text, ≥3:1 for icons/focus ring/seek track;
+  pressables ≥48×48dp; every drag has a tap or D-pad alternative; waits under 1 s show nothing,
+  waits that can pass 10 s show progress and Cancel.
+
+---
+
+## 3. The sources list (title page Play, `SourceSheet`, TV side panel)
+
+- **Recommended** (top): at most **3 cards, one per quality level** the device plays well (e.g.
+  best 4K, best 1080p, best 720p), each the top-ranked source of that level (§4). Ordered by the
+  user's preset (§4.4): the preset's level first. The **first card is what Play plays** and has
+  focus on open, so one press plays it.
+- Each Recommended card shows one **"why" line** built from the check that decided it, e.g.
+  "Same as last episode · English · 8 GB" or "Best 1080p that fits your connection".
+- **All sources** (below): today's list grouped by addon, plus **quality filter chips** (4K /
+  1080p / 720p / SD) next to the existing per-addon chips. Sources excluded by §4.1 appear here,
+  greyed, with the reason ("Not ready yet", "Too heavy for this device").
+- **Skip the Recommended section when there are only 1–2 playable sources**; show the plain list
+  (one source already plays at once).
+- While addons answer: "3 of 5 addons answered"; after 10 s add **Cancel** (keeps what arrived).
+- Title-page dead ends get buttons: "Couldn't load this title" → **Retry**; "No addon offers
+  sources for this" → **Manage addons** (the sheet already has it).
+
+## 4. Ranking (pure code, `src/services/addons/`, jest-tested)
+
+### 4.1 Step 1 — never auto-pick (still listed under All sources)
+
+- **Device can't play it well**: resolution/codec beyond the device (query once natively: max
+  hardware-decoded size per HEVC/AV1/H.264, Dolby Vision support/profiles, HDR support of the
+  display). Phones may use dav1d for AV1 ≤1080p; never auto-pick software AV1 at 4K.
+- **Not ready**: debrid files not yet cached. Read the common markers in name/description
+  (e.g. `⚡`, `RD+`, `[RD+]`, `Cached`, `Instant` = ready; `⬇️`, `Download`, `Uncached` = not
+  ready). No marker = unknown = allowed. Placeholder clips are already caught at play time.
+- **Excluded by the user's rules** (§4.4), **CAM/TS/telesync** unless nothing else is left, 3D.
+
+### 4.2 Step 2 — sort the rest within each quality level; each check only breaks ties
+
+1. **Worked here before**: matches a source with a recorded success for this title (§5) — same
+   addon + `bingeGroup`, else same addon + release group + quality.
+2. **Language**: audio language matches the user's language (`ENG`/`English`/flag emoji, `Multi`,
+   `Dual audio` count as a match).
+3. **Source type**: Remux > Blu-ray > WEB-DL > WEBRip > HDTV > unknown.
+4. **Size makes sense**: bitrate = size ÷ runtime (meta runtime, else episode runtime). Must be
+   under the user's size cap and under **~80% of the measured connection speed** (average of the
+   last plays' download rate, saved locally; none measured yet = skip this check). Among those,
+   prefer the larger (better quality) one.
+5. **HDR fit**: HDR/DV first if the display supports it, else SDR first.
+6. **The addon's own order**, then the user's addon order (addons like Torrentio/AIOStreams
+   already sort; respect it).
+
+Missing or unreadable labels = **neutral**, never a penalty.
+
+### 4.3 Parsing (extend `describe()` in `streams.ts`)
+
+Add tags: `Remux`, `Blu-ray` (bluray/bdrip/brrip), `WEB-DL`, `WEBRip`, `HDTV`, `CAM` (cam/ts/
+telesync/hdcam), `IMAX`, `10-bit`, `3D`, `HDR10+`; audio language; ready/not-ready marker;
+release group (text after the last `-` before the extension in `filename`). Fixtures from real
+Torrentio, Comet, MediaFusion and AIOStreams labels; one jest table test per tag.
+
+### 4.4 Presets (Settings › Addons › "Picking a source")
+
+- **Best quality** (default) — highest level the device and connection handle.
+- **Balanced** — up to 1080p, up to ~10 GB per film.
+- **Data saver** — up to 720p.
+- **Custom** (one level down): max quality, max size, preferred audio language, second audio
+  language, hide Dolby Vision, hide HEVC, hide CAM (on).
+
+## 5. The play record (local, small)
+
+Per play, store with the history entry: addon id, `bingeGroup`, release group, quality, and the
+outcome:
+
+- **Worked**: played more than 5 minutes.
+- **Failed**: error, no first frame within 15 s, fell below the needed speed in the first 10 s,
+  or the user switched source within ~2 minutes.
+
+Rules: the "worked before" bonus (§4.2 check 1) needs a **Worked** record. One **Failed** removes
+the bonus and pushes that source down for this title. Repeated failures from the same addon or
+host push them down everywhere (cap the memory; forget after 30 days). If the last source is gone
+from the list, use the closest match (same addon + release group + quality), else rank normally.
+
+## 6. Fallback and slow links
+
+- **Before / at start** (automatic): if a source errors, isn't ready, shows no first frame within
+  **15 s**, or downloads slower than the video needs (+20% spare) during the **first 10 s**, play
+  the next ranked source, **keeping the position**. Show "That source didn't work (not ready yet).
+  Trying the next one, 2 of 6" with **Cancel**. After 3 tries, stop and open the source list.
+  Reuse the live-channel mechanism: `playerParams(..., fallback)` and `fallbackParams` in
+  `play.ts`, the `fallingBack` path in `VideoPlayerScreen.tsx` (~L1165) — extend it to films and
+  episodes with the ranked list, more than one hop, and the status line.
+- **Mid-film** (never switches by itself — it can change audio/subtitles): after **2 buffering
+  stalls within 5 minutes, or one over 10 s**, show a small non-blocking prompt "Keeps buffering.
+  Switch to a faster source?" — one press switches and keeps the place; also offer a smaller copy
+  of the same release when one exists.
+- Speed comes from the player's own bandwidth reading (no extra work).
+- **Player error card on addon plays**: "Choose another source" is the main button; Retry only
+  where retrying can help; the error code moves behind **Details**; replace "decoder" wording
+  with "This device can't play this video's format (4K HEVC). Choose another source."; make
+  "Couldn't load" say why.
+- Deferred (§1.8): parallel speed probes of the top 2–3 links (first few MB, ~1–2 s, sequential
+  for hosts that allow one connection) and per-server speed memory.
+
+## 7. Subtitle auto-sync on addon plays
+
+Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `SubtitleSyncModule.kt`,
+`useSubtitleAutoSync.ts`). Plan:
+
+1. **Embedded track first**: when the stream has an embedded text subtitle track, align the
+   external (addon/online) subtitle to it by cue timing. No audio needed. Nuvio TV does this.
+2. **Else streamed audio**: decode the first minutes of audio from the network stream (the
+   player is already fetching it) and run the existing aligner. Cap data and time; show the
+   same progress UI as local files. Nuvio Mobile added this on 2026-11-28.
+3. Manual sync and "pick a line" stay as they are.
+
+## 8. Slow torrents (GitHub build; with `docs/after-addons.md` §4.3)
+
+- Rank by seeders within each quality level (Torrentio shows 👤 N); skip very low seeders. Seeder
+  counts are stale — a first guess only.
+- **One torrent at a time** first (weak boxes can't run several). Later, only on phones with
+  enough RAM, start the top 2 and keep the faster after ~15 s, deleting the other.
+- Download the start and end of the file first (§4.3's tail-first plan), not random pieces.
+- Status in plain words: "Finding sharers… 14 found, 3.1 MB/s, need 2.5 MB/s". Below the needed
+  speed after ~20 s → next torrent (same fallback status as §6).
+- In that build, recommend debrid: a cached copy plays at full speed.
+
+---
+
+## 9. Sessions
+
+### Phase 0 — low-memory TV (before Phase 1)
+
+Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
+memory gets Stremio killed during "Open with". Do these first.
+
+- [ ] **Session 0.1 — Measure, and the switch.** 1 GB emulator + `scripts/mem-profile.sh`;
+  baseline numbers first; automatic low-memory mode (`LowMemory.kt`, shown in Settings › Version);
+  clear the image cache on `onTrimMemory`.
+- [ ] **Session 0.2 — External playback.** Smaller buffer for local-server links; "{App}
+  stopped. Open it again to keep watching." when the sender's server goes; no credits frame
+  reading and no thumbnail work while playing on low memory.
+- [ ] **Session 0.3 — Browsing on low memory.** One thumbnail decode at a time;
+  `useLessMotion()` (no focus grow, springs, fades or blur backdrop); close TDLib when leaving
+  Telegram.
+
+### Phase 1 — trust, before addons reach users (4.0.0)
+
+- [ ] **Session 1 — Ranking engine and play record (no UI).** §4.1–4.4 rules as pure functions
+  next to `streams.ts`; tag/marker/language/release-group parsing with fixtures; device
+  capability query (small native method if none exists; check first); measured-speed store;
+  play record fields and outcome rules (§5); local stage-timing log (title opened → first source
+  → first frame) behind the existing debug logging. Jest: one test per check and per tie-break,
+  "missing label = neutral", last-used gone/failed cases.
+- [ ] **Session 2 — Fallback and errors.** §6: multi-hop fallback for films/episodes with
+  position kept, status line + Cancel, 15 s no-frame and 10 s too-slow checks, 3-try stop, the
+  mid-film buffering prompt, error card order + Details + wording (`PlayerErrorCard.tsx`,
+  `playerErrors.ts`). Mock addon gets: dead link, slow link (throttled), not-ready placeholder.
+- [ ] **Session 3 — Sources UI.** §3: Recommended section + why line + quality chips + greyed
+  excluded sources with reasons + "3 of 5 answered"/Cancel; title-page Retry and Manage addons;
+  presets screen (§4.4). Phone and TV side panel; focus lands on the first Recommended card.
+  Plus §12.3.1 loading placeholders (300 ms delay, shape fixes, title page, folder/album/artist
+  screens) — folded in here because it is ~150 lines on the screens this session already edits,
+  and Discover/title page first reach users in 4.0.0.
+- [ ] **Session 4 — Getting in, and accessibility fixes.** Discover visible from day one with the
+  empty state ("Addons are links that add films, shows or subtitles from services you choose") +
+  **Add addon** + Settings switch to hide the tab; the Play-build line in the Add sheet and in
+  "No sources" states ("This version plays direct web links. Links that need torrents can't play
+  here." — nothing more, no link); Move up/down on phones too; contrast fixes (light warning
+  `#C98A12`, light error red, tertiary text on raised grey → ≥4.5:1); 9–10dp text → ≥12dp;
+  empty states get a next step ("Nothing in {genre}" → Show all; "Nothing found" → search
+  addons); a text cue on spinners when animations are off.
+- [ ] **Session 5 — Device check (owner-gated).** The skipped `docs/addons.md` Session 8 list plus:
+  2-hour play, 1-hour pause, return from another app (black screen?), big posters, fallback and
+  slow-link cases, every addon screen with only the remote, Back returns focus to the same
+  poster. Script-driven (logcat `[Addons]`, `uiautomator dump`, key-event log for press counts).
+  Record the §10 numbers. Needs the owner present for the TV.
+
+### Phase 2 — match what rivals give free
+
+- [ ] **Session 6 — Player info and controls.** What's-playing line ("4K · Dolby Vision · Atmos
+  5.1 · English · from {addon}") + "Ends at 22:41"; confirm position kept on manual source switch;
+  brightness control and volume slider in the phone Playback panel (gesture alternatives);
+  one spelling of Colour enhancement; remote audio key opens the audio panel.
+- [ ] **Session 6b — Motion and moving titles.** §12.3.2–5 and §12.5: frame-stats script and
+  baseline first; "Lighter animations" switch (moved here from Session 10; marquee and backdrop need it);
+  `MarqueeText` on focused TV titles, the player top bar and the mini player; shared skeleton
+  pulse; TV Discover backdrop crossfade last, kept only if the frame targets hold. TV frame runs
+  need the owner present.
+- [ ] **Session 7 — Subtitles and audio.** §7 auto-sync on addon plays; follow Android's caption
+  style on first run (Glide settings override); colour/background + "High visibility" preset
+  inside the player's Subtitles panel with preview; add Drop shadow; remember subtitle + audio
+  choice per show; second audio language; "forced subtitles only"; audio description
+  auto-select when Android's preference is on (`isAudioDescriptionRequested()`, API 33+) and
+  track labels like "English – Audio description"; Volume leveler named in plain words
+  ("Clearer voices") one press from the audio panel.
+- [ ] **Session 8 — Profiles and private play.** Local profiles: separate Continue watching,
+  saved list, adult setting; optional PIN; kids profile; new profile **copies addons and
+  settings**; master PIN for the owner. Private play switch (next play stays out of history).
+  "Saved" separated from Continue watching; Start over / Mark watched / Remove from Continue
+  watching on title page and cards via a visible **More** button (not long-press only).
+- [ ] **Session 9 — TV and next episode.** Android TV home-screen Continue watching row (Watch
+  Next): started after 3% or 2 min (episodes 2 min), publish within 5 s of leaving, one episode
+  per show, removed when finished; focus restore to the same poster; 5% safe margins checked;
+  next-episode sources fetched during the credits; Random episode button on shows (no repeats
+  until all played).
+- [ ] **Session 10 — Settings and search.** Phone: sticky section chips at the top of Settings;
+  TV: sections as a first-level list (two levels max); Addons near the top ("Lighter animations"
+  is built in Session 6b; only place it); never override a user's player/setting choice. Search: recent searches on open,
+  typo tolerance, next step on "Nothing found". Onboarding cut to one screen; media permission
+  asked when first needed.
+
+### Phase 3 — lead
+
+- New-episode badges, an upcoming-episodes list, unwatched counts on show posters.
+- Move the whole setup by one QR; export/import to a file (warn: it holds private keys).
+- Frame-rate matching that doesn't start paused; passthrough setting per audio format.
+- Trailers handed to the YouTube app, never autoplayed by default. Ratings on cards.
+- Optional Trakt/Simkl (sign in by code on TV).
+- Phone as a remote (browse on phone, play on TV).
+- §1.8 deferred speed probes and server-speed memory — only if Session 5 shows the need.
+- Live TV channel up/down; poster memory cap.
+
+---
+
+## 10. How we know it worked
+
+Test four groups (3–5 people each): first-time viewer and addon power user, each on a phone and
+on a TV with only the remote. Tasks: play a local video from cold start; add an addon from a
+copied link (TV: sent from the phone); find a film without its exact name and play it; change
+subtitle language and make subtitles bigger; leave mid-episode and resume after restart; recover
+from a failed source; with TalkBack on, play/pause and seek 10 s. Count presses from a key-event
+log. Scripted checks: contrast over the colour table, Accessibility Scanner per screen,
+screenshots at font scale 1.3 and 2.0, a D-pad walk reaching every focusable control.
+
+Targets are proposals from the research, not industry standards:
+
+| Measure | Today (estimate from code) | Target |
+|---|---|---|
+| Cold start → local video playing | 4–6 taps; 6–12 presses | ≤4 taps; ≤6 presses |
+| Copied addon link → first addon video | ~8–9 taps + scroll; 15–25 presses (QR) | ≤6 taps; ≤12 presses, zero characters typed on the remote |
+| Resume from Continue watching | 2 taps; 2–5 presses | ≤2 taps; ≤3 presses |
+| Switch subtitle in player | 3 taps; 5–9 presses | ≤3 taps; ≤5 presses |
+| Recover from a failed source | 2 taps; 2–4 presses | 0 (automatic), status shown within 1 s |
+| Beginner finds something to play | not measured | within 90 s |
+| Contrast | most pass | all text ≥4.5:1; icons/focus/seek track ≥3:1, both themes |
+| Font scale | player capped at 1.3× | nothing clipped at 2.0× |
+| TV reachability | untested | 100% reachable; focus always visible; Back never loops |
+| Stability | untested with addons | no crash/black screen over 2-hour plays, 1-hour pause, return from another app |
+| Unaided success | not measured | ≥4 in 5 beginners finish every task |
+
+---
+
+## 11. Open questions (agent: proceed with the recommendation unless the owner says otherwise)
+
+1. Default preset — **Best quality** (recommended; device and connection checks keep it safe) or
+   Balanced?
+2. Size cap for Balanced — **~10 GB per film** (recommended), scaled by runtime for episodes.
+3. How many fallback hops before opening the list — **3** (recommended).
+4. Kids profile in Session 8 or later — **Session 8** (recommended; Stremio still charges for it).
+
+---
+
+## 12. Polish: loading, motion and moving titles
+
+Owner's ask (2026-12-03): Stremio and Nuvio feel polished — moving titles, smoother motion,
+loading placeholders. Rule from the research: **speed beats beauty** (Arctic Fuse 2 lost to the
+plainer, smoother AF3; NuvioTV 1.1.0 praised for fixing lag; a Nuvio Play review asks for a
+"lighten animations" toggle — `best_in_class_ui_patterns.md`, `gap_fill_reviews_x_wishlists.md`).
+Nothing here may cost list scroll smoothness.
+
+### 12.1 What Glide has today (code at `2b6eeba`)
+
+Placeholders exist; the owner rarely sees them. `Skeleton.tsx` (`SkeletonList`, opacity pulse
+1→0.5 every 900 ms, still when "Remove animations" is on, L79–89) and `SkeletonRow` in
+`components/addons/Posters.tsx:113` (6 grey tiles, same pulse). **No show delay anywhere**, so a
+fast load flashes grey for a few frames.
+
+| Screen | Loading state | Does a user see it? |
+|---|---|---|
+| Home (folders) | `SkeletonList` under the header — `FoldersScreen.tsx:239-245` | Cold start only, during the MediaStore scan; the library is cached in memory 5 min (`MediaService.ts:92`), so revisits are instant. A short scan shows mostly-still grey blocks for a moment. |
+| Recents | none; instant from the history store | — |
+| Music | `SkeletonList` per tab — `MusicScreen.tsx:635-643` | Same as Home (first scan per run). |
+| Folder opened | full-screen spinner, **header missing** until loaded — `AlbumVideosScreen.tsx:132-133` | Yes on the first open of a big folder; later opens hit `albumVideosCache`. |
+| Album / Artist / Recent music | full-screen spinner — `AlbumDetailScreen.tsx:183`, `ArtistDetailScreen.tsx:208`, `RecentMusicList.tsx:65` | Briefly. |
+| Discover | `SkeletonRow` per row while its catalogue loads — `DiscoverScreen.tsx:117`; one row while addons unlock (`:167`) | Phone and TV alike. First visit per app run only (catalogues cached in memory, `AddonService.ts:24`), and addons aren't released — **no real user has seen it**. Row bones lack the name/year lines under the tiles. |
+| See all | one horizontal `SkeletonRow` for a 3/6-column grid — `CatalogScreen.tsx:92` | Wrong shape: the grid jumps in. |
+| Discover search | `SkeletonRow` per addon row — `DiscoverSearchScreen.tsx:132` | Yes, per search. |
+| Title page | bare spinner at `TitleScreen.tsx:140` **only without a preview — both entry points pass one** (`Posters.tsx:28`, `play.ts:184`), so it is never seen | What users see: the preview's poster and name at once, a spinner in Play (`:210`), then description, cast and the whole episode list pop in and push the page down. The gap is the jump, not a spinner. |
+| Source list | "Asking your addons" / "{addon} · Looking for sources" rows + spinner — `SourceSheet.tsx:108-110` | Good: text, per addon. §3 adds "3 of 5 answered". |
+| Search (local) | "Preparing search" spinner — `SearchScreen.tsx:151` | First open per run. Has text; keep. |
+| Network | "Searching…" row + spinner (`NetworkScreen.tsx:88`); `Loader` (`:268`, `:394`) | Yes. Has text; keep. |
+| Telegram | `Loader` — `TelegramScreen.tsx:79, 538, 713, 735` | Yes (network). |
+| Addon settings | none; local store | — |
+
+So the earlier audit is half right: Discover does show skeleton rows (unreleased); the title page
+does not show "only a spinner" in practice.
+
+Motion today:
+
+- Screens: stack `slide_from_right` 220 ms (`RootNavigator.tsx:518-519`), tabs `fade` (`:331`),
+  phone and TV alike; native stack, off the JS thread. Fine.
+- TV focus: every `Touchable` gets a 3 dp accent ring and, for cards/buttons, scale **1.05** over
+  120 ms (`ui/index.tsx:110-126`, `theme.ts:25`). Nuvio: 1.02 over 180 ms.
+- List items: no enter animations anywhere. Keep it that way.
+- Images: React Native `Image`, Android's default 300 ms fade-in on load.
+- TV Discover Spotlight (`DiscoverScreen.tsx:179`): text only, swaps instantly on focus.
+- Titles are always cut with "…": `PosterCard` name 1 line (`Posters.tsx:84`), `VideoRow` 2 lines
+  in lists / 1 in grid (`VideoRow.tsx:234, 268`), player top bar 1 line
+  (`PlayerControls.tsx:658`), mini player 1 line (`MiniPlayer.tsx:200, 272`). No marquee.
+- Reduced motion: Reanimated defaults honour "Remove animations" (`glide_a11y_audit.md` §6);
+  `useReducedMotion()` reads the **system** setting only. No in-app switch.
+
+### 12.2 Nuvio and Stremio
+
+- **NuvioTV**: `FocusMarqueeText.kt` — Compose `basicMarquee(iterations = 3, velocity = 45.dp)`
+  only while the card is focused (default ~1.2 s start delay), else "…"; on content cards, grid
+  cards, episodes, Continue watching, settings rows. Shimmer: one gradient band, 2.4 s linear
+  sweep (`Shimmer.kt`). Focus scale 1.02, focus 180 ms, hero 450 ms, image crossfades
+  (`MotionFocusTokens.kt`). `ContentCard.kt`: "Only pay the animation cost on the card that is
+  actually focused" — unfocused cards hold no animation state.
+- **NuvioMobile**: one shared skeleton clock for every bone on screen, running only while a bone
+  is mounted (`core/ui/Shimmer.kt`); `HomeSkeletonLoading.kt`.
+- Lag: NuvioTV was "laggy the past few updates" until 1.1.0; a Play review asks for a toggle to
+  lighten animations on Android TV. Stremio not checked (GitHub search limit hit; Nuvio covers
+  the patterns the owner named).
+
+### 12.3 Decisions
+
+1. **Placeholders (Session 3).** Keep the **pulse, not a shimmer sweep**: one opacity on one view
+   per list is the cheapest thing that reads as loading; a sweep needs a gradient mask (new
+   dependency or Skia) and an offscreen layer every frame on weak boxes, and the evidence doesn't
+   favour it (`hci_mobile_media.md`: skeleton-vs-spinner results conflict).
+   - **Show delay 300 ms** from mount, kept with animations off too (a delay is not motion:
+     `withDelay(300, …, ReduceMotion.Never)` or a timer). Before it: header and background only.
+     Bones then fade in over 120 ms. Data before 300 ms → nothing flashes. This refines §2's
+     "waits under 1 s show nothing": that rule is for spinners and status lines; a page
+     placeholder appears at 300 ms because a blank page longer than that reads as broken.
+   - Bones match the final layout: two caption lines under `SkeletonRow` tiles; See all gets a
+     grid (`COLUMNS` × 3 rows of the `PosterCard` shape); Discover's addons-unlocking state shows
+     3 rows with header bones.
+   - Title page while details load: info-line bone + 3 description-line bones (100/92/60%) in
+     the space the text will take; series: 4 episode-row bones (`THUMB_W` 16:9 + two lines)
+     under "Episodes". Nothing above the episode list may shift when details arrive.
+   - Folder opened: `SkeletonList kind={grid ? 'videoCard' : 'video'}` under the real header
+     (both shapes already exist in `Skeleton.tsx`, unused). Album, artist, recent music:
+     `kind="track"`. Keep spinners with text for local Search, Network, Telegram, the source list
+     and the Play button (single modules or unknown waits).
+2. **Moving titles (Session 6b).** One shared primitive, `MarqueeText` in `src/components/ui`.
+   - Moves only when the text is cut off **and** active: on TV the focused card/row; on phone and
+     TV the player top-bar title when the controls appear, and the mini player title when the
+     track changes. **Never in phone lists**; never more than one moving title on screen.
+   - Starts **1 s** after becoming active; **one pass** (Nuvio does 3): slides left until the end
+     shows, holds 1 s, fades back to the start, stops with "…" again. Speed 36 dp/s, raised so
+     the pass is ≤ **5 s** (WCAG 2.2.2 then needs no pause control; moving focus stops it
+     anyway). Blur or controls hiding → stop at once, back to the start.
+   - Off when "Remove animations" or "Lighter animations" is on: plain "…" (the full name is in
+     the accessibility label, the TV Spotlight and the title page).
+   - TV places: `PosterCard` name (Discover, See all, search, Continue watching), `VideoRow` grid
+     title, folder grid card name. Not: Settings rows, source rows (they wrap), episode titles
+     (2 lines).
+   - Cost: `translateX` on the UI thread, only on the focused item; unfocused items render a
+     plain `Text` with no animation state (Nuvio's rule). Natural text width measured once, on
+     first activation.
+3. **Transitions.** Keep stack slide 220 ms and tab fade. Keep TV focus scale 1.05 / 120 ms and
+   the ring (1.02 is too subtle at 10 ft on Glide's smaller tiles). No list enter animations, no
+   shared-element poster→title transition (cost and list-recycling glitches for little gain).
+4. **TV Discover backdrop (Session 6b, last, optional).** The Spotlight gets the focused item's
+   `background ?? poster` on the right 62% with the title page's two gradients (same look as
+   `TitleScreen.tsx:178-183`). It changes only after focus rests **350 ms** (no decoding while
+   the D-pad flies); the new image fades in over 250 ms on load over the old one, then the old is
+   dropped. Downscaled (`resizeMethod="resize"`). Spotlight text stays instant. Lighter
+   animations → instant swap. **Ship only if the §12.5 targets hold with it on**; else drop it.
+5. **"Lighter animations" switch (built in 6b; Session 10 places it in Settings).** Default off.
+   On, it equals system "Remove animations" plus: no TV focus grow (ring stays), stack and tab
+   `animation: 'none'`, image `fadeDuration={0}`, no marquee, no backdrop, still bones. Wire it
+   once: `<ReducedMotionConfig mode={ReduceMotion.Always} />` at the root when on (Reanimated 4),
+   and one hook `useLessMotion()` = system setting || switch, replacing the direct
+   `useReducedMotion()` calls (`Skeleton.tsx:80`, `DoubleTapRipple.tsx:42, 107`,
+   `VideoHUD.tsx:90`). Player feedback that opts out with `ReduceMotion.Never` stays.
+
+### 12.4 Where in code
+
+- `src/components/Skeleton.tsx`: delay + fade-in on the container; one shared pulse clock
+  (module-level `makeMutable`, started by the first mounted bone, cancelled by the last) so rows
+  pulse together; `SkeletonRow` uses it.
+- `components/addons/Posters.tsx` (`SkeletonRow`; `PosterCard` focus state → `MarqueeText`),
+  `CatalogScreen.tsx`, `DiscoverScreen.tsx` (skeleton; Spotlight backdrop), `TitleScreen.tsx`,
+  `AlbumVideosScreen.tsx`, `AlbumDetailScreen.tsx`, `ArtistDetailScreen.tsx`,
+  `RecentMusicList.tsx`.
+- `src/components/ui/index.tsx`: `MarqueeText`; `Touchable` reads `useLessMotion()` for grow.
+- `VideoRow.tsx`, the folder grid card in `FoldersScreen.tsx`, `PlayerControls.tsx:658`,
+  `MiniPlayer.tsx:200, 272`.
+- `RootNavigator.tsx` (animation `none` when lighter), app root (`ReducedMotionConfig`), pref
+  `ui.lighterAnimations` via `usePref`.
+- Pure helper `marqueePlan(textWidth, boxWidth)` → `{ moves, distance, durationMs, delayMs }`.
+
+### 12.5 How to verify (by script)
+
+- Jest: `marqueePlan` table (fits → no move; long → duration ≤ 5000; delay 1000); skeleton delay
+  with Reanimated's jest utils (`withReanimatedTimer`, `getAnimatedStyle`): opacity 0 at 299 ms,
+  shown after 300 ms, also with reduce motion on; `useLessMotion` truth table.
+- Frame stats: new `scripts/frame-stats.sh <scenario>` on the **release bench build**
+  (`com.glide.player.test`, "Glide Test"; debug builds jank anyway):
+  `adb shell dumpsys gfxinfo com.glide.player.test reset` → scripted input → `adb shell dumpsys
+  gfxinfo com.glide.player.test` → print janky-frame %, 90th and 95th percentile. Scenarios: TV —
+  40× `KEYCODE_DPAD_RIGHT` at 150 ms along a Discover row, then 10× `DPAD_DOWN`, same on the Home
+  grid; phone — 10 `input swipe` flings on Home, Recents, Discover.
+- Targets on the weakest TV box at hand and a low-end phone: **janky frames ≤ 5%, 90th
+  percentile ≤ 16 ms**, and no more than **1 point worse** than the baseline taken at the start
+  of Session 6b. Run with Lighter animations off and on. A feature that breaks this is cut, not
+  tuned past the session.
+- `uiautomator dump`: one "Loading" progress node per skeleton, none before 300 ms on a cached
+  load. TV runs need the owner present (no Glide on the owner's TV over adb otherwise).
