@@ -67,4 +67,20 @@ class PlayerErrorPolicyTest {
         assertFalse(PlayerErrorPolicy.shouldRestartFromBeginning(2008, openingAtResumePoint = false))
         assertFalse(PlayerErrorPolicy.shouldRestartFromBeginning(2000, openingAtResumePoint = true))
     }
+
+    @Test
+    fun loopbackLinks() {
+        for (u in listOf("http://127.0.0.1:11470/a.mkv", "http://127.1.2.3/x", "http://localhost:8080/", "http://[::1]:11470/a"))
+            assertTrue(u, PlayerErrorPolicy.isLoopback(u))
+        for (u in listOf("http://192.168.1.5/a", "http://10.0.0.2/a", "https://example.com/a", "content://x/y", null, "not a uri %%"))
+            assertFalse(u.toString(), PlayerErrorPolicy.isLoopback(u))
+    }
+
+    @Test
+    fun sourceAppStoppedOnlyForLoopbackConnectionFailures() {
+        assertTrue(PlayerErrorPolicy.sourceAppStopped(2001, "http://127.0.0.1:11470/a"))
+        assertTrue(PlayerErrorPolicy.sourceAppStopped(2002, "http://127.0.0.1:11470/a"))
+        assertFalse(PlayerErrorPolicy.sourceAppStopped(2004, "http://127.0.0.1:11470/a"))
+        assertFalse(PlayerErrorPolicy.sourceAppStopped(2001, "http://192.168.1.5/a"))
+    }
 }

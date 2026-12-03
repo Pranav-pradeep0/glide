@@ -57,6 +57,14 @@ class VideoPlayerActivity : GlideBaseActivity() {
    * secure_uri, HTTP headers, subtitle files and a playlist. Flat strings and string arrays,
    * the only shapes launch options and events carry.
    */
+  /** The sending app's name ("Stremio"), for "Stremio stopped". Null when Android won't say. */
+  private fun sourceAppLabel(): String? = try {
+    val pkg = callingActivity?.packageName ?: referrer?.takeIf { it.scheme == "android-app" }?.host
+    pkg?.takeIf { it != packageName }?.let {
+      packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString().trim().take(60).ifEmpty { null }
+    }
+  } catch (e: Exception) { null }
+
   private fun externalExtras(uri: String, startMs: Long): Bundle = Bundle().apply {
     val launchIntent = intent
     putString("videoUri", uri)
@@ -64,6 +72,7 @@ class VideoPlayerActivity : GlideBaseActivity() {
     launchIntent.getStringExtra("title")?.trim()?.take(500)?.takeIf { it.isNotEmpty() }
         ?.let { putString("title", it) }
     putBoolean("secureUri", launchIntent.getBooleanExtra("secure_uri", false))
+    sourceAppLabel()?.let { putString("sourceApp", it) }
 
     // Name/value pairs, flat. A CR or LF would let a sender write its own request lines.
     val headers = launchIntent.getStringArrayExtra("headers").orEmpty().toList().chunked(2)

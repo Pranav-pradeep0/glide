@@ -11,6 +11,8 @@ export type LaunchExtras = {
     startPositionMs?: number;
     title?: string;
     secureUri?: boolean;
+    /** The sending app's name ("Stremio"), when Android tells us. */
+    sourceApp?: string;
     /** Name, value, name, value... */
     headers?: string[];
     subs?: string[];
@@ -243,6 +245,7 @@ export class DeepLinkService {
 
         return {
             secureUri,
+            sourceApp: extras.sourceApp,
             headers: headers.length ? headerMap : undefined,
             subtitles: subs.length ? subs.map((uri, i) => ({
                 uri,

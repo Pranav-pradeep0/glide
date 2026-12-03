@@ -1516,7 +1516,11 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 putString("type", "Error")
                 // Its own name: the card offers settings, where a refused file would not.
                 val denied = generateSequence<Throwable>(error) { it.cause }.any { it is com.glide.app.smb.Smb.LocalNetworkDenied }
-                putString("error", if (denied) "LOCAL_NETWORK_DENIED" else error.errorCodeName)
+                putString("error", when {
+                    denied -> "LOCAL_NETWORK_DENIED"
+                    PlayerErrorPolicy.sourceAppStopped(error.errorCode, sourceUri) -> "SOURCE_APP_STOPPED"
+                    else -> error.errorCodeName
+                })
             })
         }
     }

@@ -1966,6 +1966,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                 <PlayerErrorCard
                     code={player.state.errorText}
                     server={/^smb:\/\/([^/]+)/.exec(videoPath)?.[1]}
+                    sourceApp={external?.sourceApp}
                     onRetry={handleRetry}
                     onNext={hasNext ? handleNext : undefined}
                     onChooseSource={addon ? () => chooseSource(addon.videoId) : undefined}

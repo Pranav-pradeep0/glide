@@ -295,3 +295,6 @@ its own server (tell the owner; not fixable in Glide). A foreground service in t
 done. Emulator, AVD and hypervisor driver package downloaded but not set up: the driver needs an
 admin install (`C:\Android\sdk\extras\google\Android_Emulator_Hypervisor_Driver\silent_install.bat`).
 Baseline numbers and `scripts/mem-profile.sh` still to do.
+**Session 0.2 part 1 (same `API_LEVEL` 32):** "{App} stopped" card done (loopback + 2001/2002
+after retries; sender label from `callingActivity`/`referrer`; Close first). Still to do in 0.2:
+loopback buffer, credits/thumbnail hold, cache clear on player open, and the §6.3 checks on the TV.

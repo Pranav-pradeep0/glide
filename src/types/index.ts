@@ -14,6 +14,8 @@ export interface ExternalOpen {
     playlist?: { uri: string; name: string }[];
     /** secure_uri: never show the link, or names taken from it. */
     secureUri?: boolean;
+    /** The sending app's name, for "{App} stopped". */
+    sourceApp?: string;
 }
 
 export interface VideoFile {

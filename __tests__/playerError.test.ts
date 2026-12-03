@@ -16,6 +16,11 @@ describe('describePlayerError', () => {
         expect(describePlayerError(code).title).toBe(title);
     });
 
+    it('names the app that sent a local stream when it stops', () => {
+        expect(describePlayerError('SOURCE_APP_STOPPED', undefined, 'Stremio')).toEqual({ title: 'Stremio stopped', body: 'Open it again to keep watching.' });
+        expect(describePlayerError('SOURCE_APP_STOPPED').title).toBe('The app that sent this video stopped');
+    });
+
     it('names the share when it drops', () => {
         expect(describePlayerError('ERROR_CODE_IO_NETWORK_CONNECTION_FAILED', '192.168.1.37').title).toBe("Can't reach 192.168.1.37");
         expect(describePlayerError('ERROR_CODE_IO_FILE_NOT_FOUND', '192.168.1.37').title).toBe('File not found');

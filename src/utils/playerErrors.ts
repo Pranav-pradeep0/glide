@@ -1,8 +1,12 @@
 /**
  * Media3 error code names, grouped into what a person can act on. `server`: the share's host,
- * for a video on a network share.
+ * for a video on a network share. `sourceApp`: the app that sent the video.
  */
-export function describePlayerError(code: string, server?: string): { title: string; body: string } {
+export function describePlayerError(code: string, server?: string, sourceApp?: string): { title: string; body: string } {
+    // A link served by another app on this device (Stremio) whose app has stopped.
+    if (code === 'SOURCE_APP_STOPPED') {
+        return { title: `${sourceApp || 'The app that sent this video'} stopped`, body: 'Open it again to keep watching.' };
+    }
     if (code === 'addon_not_ready') {
         return { title: "This source isn't ready yet", body: 'Its service is still preparing the video. Choose another source or try again later.' };
     }

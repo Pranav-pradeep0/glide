@@ -15,6 +15,17 @@ import androidx.media3.common.Tracks
 object PlayerErrorPolicy {
 
     const val MAX_IO_RETRIES = 3
+
+    /** A link to a server on this device (Stremio's `127.0.0.1:11470`): its app, not the network, serves it. */
+    fun isLoopback(uri: String?): Boolean {
+        val host = runCatching { java.net.URI(uri).host }.getOrNull()?.trim('[', ']') ?: return false
+        return host == "localhost" || host.startsWith("127.") || host == "::1"
+    }
+
+    /** The app serving a loopback link is gone (likely killed for memory): refused or failed connection after retries. */
+    fun sourceAppStopped(errorCode: Int, uri: String?): Boolean =
+        isLoopback(uri) && (errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
     const val IO_RETRY_DELAY_MS = 1500L
 
     private val IO_ERROR_CODES = 2000..2999
