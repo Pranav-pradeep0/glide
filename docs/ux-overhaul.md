@@ -197,11 +197,8 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
   TV's real size 960×540 dp with focus states, plus phone) and approved by the owner **before** any
   code. Reason: the TV review undid built work twice (Discover search moved three times, the
   switch notices redone twice). Mockups can't show lag or timing: those are judged on the TV after.
-- **Next: one design board** for Session 3 (sources list: Recommended, why line, quality chips,
-  greyed sources with reasons, loading placeholders), §12.7 (Discover search, search screen,
-  player messages: switching, keeps buffering, error card, "{App} stopped", Resuming, a waiting
-  screen that isn't black; and the full wording list), Session 4 (Discover first run, §12.6 layout,
-  contrast, text sizes, empty states) and Session 6's what's-playing line. Then build what's approved.
+- **Design board approved (2026-12-04): §12.8.** Next: build it, in §12.8's order, one part per
+  session, each checked on the TV and a phone against the board before the next part.
 - **Alongside, every session:** (a) check each build on a **phone** too, not only the TV (same
   app); (b) Home/Discover frame numbers on the TV after each build (target janky ≤ 5%, 90th ≤ 16 ms;
   now 14–22%, Session 0.3's work isn't enough); (c) finish the speed check: serve the "Keeps
@@ -611,6 +608,77 @@ unfinished, and the wording reads as machine-written. One design session fixes t
   and have the owner approve it before it ships.
 - Already recorded and still open: §12.6 (Discover layout), the clipped focus ring check on the
   other TV lists, the player notices' look (centre waiting screen, corner prompt) judged on the TV.
+
+### 12.8 The approved design board (owner, 2026-12-04) — build exactly this
+
+Board: https://claude.ai/artifact/N7PGTTCMgwBaGLYAAHnpzq (Claude Design canvas, owner-only;
+open the page named for each part, its grey note lists the rules). TV boards are 960×540 dp, phone
+390 wide (landscape player 844×390). Pictures are Blender open movies (CC BY), stand-ins for real
+artwork. The owner approved every page; the wording list (page 5) is **not** approved yet: use the
+board's strings, then review the full list with the owner before 4.0.0.
+
+**Rules that cover every part**
+- **TV focus, no outline** (replaces the 3 dp ring): the focused button, chip or list row turns
+  solid white with black text, grows ~6% and lifts with a soft shadow; nothing else on screen is
+  white, so primary buttons (Play) are grey until focused and a selected chip is grey with bold
+  text. Pictures (posters, episode stills): the focused one grows ~8%, the rest of its row dims to
+  half brightness, its title turns bold. One change in `Touchable` / the `ui` primitives.
+- **TV pages**: full-bleed backdrop (right ~80% of the screen) fading to black on the left and
+  bottom; title 44 dp bold, a details line, plot (2–3 lines), then the buttons. No boxed picture.
+- **The Resume button** (the series page's, used everywhere a video can continue): one white pill;
+  a progress ring round the play icon; "Resume" with where you are under it ("S1 E2 · 6 min
+  left", "9 min left · from 6:12"). Not started: plain Play.
+- **Watched**: picture in grey with a large white tick in the middle and a full bar; "Watched"
+  bold in the details line.
+- **Wording**: short, neutral product words (Netflix / Google TV), titles name the problem, the
+  second line says what to do; no "Glide" as subject; reasons in grey, never amber.
+
+**Build order (one session each)**
+1. **Focus style + side rail** (pages 1, 3). Rail collapsed: icons over the picture on a dark
+   fade, a short white line under the current page; Search first, then Home, Recents, Discover,
+   Network, Telegram, Settings at the bottom. Left opens it over the page (260 dp, labels, page
+   dimmed); focused item white, current page a dot. Rail Search opens Discover's search when
+   addons are set up, else video search.
+2. **Sources (Session 3)** (page 1). TV film page; Sources side panel (Recommended ×3 with one tag
+   each: Best quality / Last used / Fastest start; quality chips with counts; then every source by
+   addon, size shown once, unplayable ones dimmed with the reason in grey: "Not ready yet",
+   "Sharper than this screen shows", "Dolby Vision not supported"); loading state ("2 of 4
+   addons responded", Stop, placeholders, "Not responding · Retry"). Phone: the same inline on the
+   film page and in the episode sheet.
+3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
+   stills with the focused episode's description below; picking an episode opens the Sources
+   panel / sheet. Phone: one list, season chips beside "Episodes".
+4. **Player messages** (page 2). Waiting screen = the film's picture darkened with what's loading,
+   "Taking longer than expected" + All sources after 8 s; failed start: centred message, 5 s
+   countdown, Play next / All sources; **frequent buffering**: corner card naming a smoother source
+   ("Switch to 720p" / "Keep watching", a line along the top as it hides after 20 s, once per film);
+   **error card**: icon + title + one line, "Try instead" row with the best other source and its own
+   Play, then All sources / Close, Details toggles the code; "{App} closed" card; Resuming screen.
+   **The Resume / Start over prompt is retired**: every resumed video (local, Telegram, network,
+   links, addons) starts playing and shows a corner card for ~8 s: "Resumed at 4:53", Start over,
+   Recap (Recap only when one can be made; TV: Up reaches it). After a pause of 5+ min the same
+   card returns.
+5. **Skip intro, Up next, Recap** (page 2b). Skip intro / Skip recap: one pill bottom right with a
+   line filling as the intro plays; TV: focused as it appears. Up next: next episode's still with
+   the countdown ring, name and length, Play now / Watch credits (TV: Play now focused). Recap:
+   paused picture left, recap text right ("Previously on …", up to the position), AI note +
+   Report, Resume button + Start over.
+6. **Discover and search (Session 4)** (page 3). TV: top band with the focused title (never
+   empty), Search as the first pill of the filters line, rows below, first row fully on screen.
+   Phone: large featured title (Play, Details, page dots), search button top right, Continue
+   watching cards with a small Resume ring (addon titles only, hidden when empty), poster rows.
+   First run: one screen, "Discover films and shows", Add addon / Learn more.
+7. **Recents and the video page** (page 6). Recents: the last unfinished video leads (TV: the TV
+   page layout; phone: a large card) with the Resume button and Start over; the rest by day with
+   progress bars. Video page (local films/episodes): Resume, then Start over / Recap / Haptics
+   (phone; TV: Resume, Start over, Recap).
+8. **What's playing** (page 4). **The player's controls stay exactly as they are**; only add the
+   line under the title ("1080p · HDR · 5.1 · English · Torrentio"; local files: no addon) and
+   "Ends at 22:41" after the time left.
+
+Each part: build, `tsc` + jest, then on the TV (owner present) and a phone, screenshot next to the
+board's page; the owner signs off before the next part. TV frame numbers (Home/Discover) after
+each build, as §9 says.
 
 ### 12.6 Discover on TV: what's wrong (owner's TV, 2026-12-04; fix in Session 4)
 

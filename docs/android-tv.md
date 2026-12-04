@@ -120,7 +120,10 @@ to `C:\glide
 ode_modules` broke Metro's bundle step.
 
 Built:
-- **Focus:** ring + TV grow + focus tint in `Touchable`; `preferFocus` (TV-only, released after
+- **Focus (changing, owner 2026-12-04):** the ring is being replaced by the approved no-outline
+  style: focused control solid white with black text, ~6% grow, soft shadow; focused picture ~8%
+  grow with the rest of its row dimmed. Spec and build order: `docs/ux-overhaul.md` §12.8.
+  Until then: ring + TV grow + focus tint in `Touchable`; `preferFocus` (TV-only, released after
   first blur so FlashList recycling can't steal focus back); `focusRing={false}` opt-out; toggle
   rows are one stop on TV; sheets/dialogs hide the close X on TV and start focus on content;
   `TV_SCALE` 1.2, gutter 48, overscan 27, 3-column grid; grid default on TV; card ⋮ hidden on TV
