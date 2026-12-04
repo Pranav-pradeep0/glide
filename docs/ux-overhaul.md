@@ -190,6 +190,25 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
 
 ## 9. Sessions
 
+**Where we are and what's next (owner, 2026-12-04, end of the second TV session):**
+- Done: Phase 0's work (numbers in `docs/tv-low-memory.md` §7), Session 1's engine, Session 2
+  (fallback and errors) incl. its TV check below, and the 720p → 1080p cap (`deviceProblem()`).
+- **Design first.** Everything that touches the UI is designed as mockups (Claude Design, at the
+  TV's real size 960×540 dp with focus states, plus phone) and approved by the owner **before** any
+  code. Reason: the TV review undid built work twice (Discover search moved three times, the
+  switch notices redone twice). Mockups can't show lag or timing: those are judged on the TV after.
+- **Next: one design board** for Session 3 (sources list: Recommended, why line, quality chips,
+  greyed sources with reasons, loading placeholders), §12.7 (Discover search, search screen,
+  player messages: switching, keeps buffering, error card, "{App} stopped", Resuming, a waiting
+  screen that isn't black; and the full wording list), Session 4 (Discover first run, §12.6 layout,
+  contrast, text sizes, empty states) and Session 6's what's-playing line. Then build what's approved.
+- **Alongside, every session:** (a) check each build on a **phone** too, not only the TV (same
+  app); (b) Home/Discover frame numbers on the TV after each build (target janky ≤ 5%, 90th ≤ 16 ms;
+  now 14–22%, Session 0.3's work isn't enough); (c) finish the speed check: serve the "Keeps
+  buffering" film from the PC, log `downloadBps` in a bench build, confirm the new reading, then
+  reach the corner prompt.
+- Design touches (later): Sessions 6b, 7, 8, 10, small parts of 9; Session 1's audio-language setting.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
