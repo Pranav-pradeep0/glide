@@ -30,6 +30,7 @@ import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { isFinished } from '@/utils/playbackResume';
 import { IS_TV } from '@/utils/tv';
+import { imageSource } from '@/services/addons/http';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Title'>;
 /** The details: the first addon's answer, else the row's item; `loading` until the addons answered. */
@@ -167,7 +168,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                 <View style={[styles.channelHead, { paddingTop: insets.top + (IS_TV ? metrics.space.xl : CHANNEL_TOP) }]}>
                     <View style={[styles.logo, { backgroundColor: colors.surfaceVariant }]}>
                         {logo
-                            ? <Image source={{ uri: logo }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
+                            ? <Image source={imageSource(logo)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
                             : <Feather name="tv" size={32} color={colors.textTertiary} />}
                     </View>
                     <View style={styles.flex}>
@@ -183,13 +184,13 @@ export default function TitleScreen({ navigation, route }: Props) {
             ) : IS_TV ? (
                 // Faded into the page on its left and bottom edges, so the text over it stays readable.
                 <View style={[styles.tvBackdrop, { width: windowWidth * TV_BACKDROP, height: tvBackdropHeight }]}>
-                    {picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                    {picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
                     <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0)']} locations={[0, 0.5]} style={StyleSheet.absoluteFill} pointerEvents="none" />
                     <Gradient colors={['rgba(0,0,0,0)', colors.background]} locations={[0.5, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
                 </View>
             ) : (
                 <View style={{ height: BACKDROP + insets.top, backgroundColor: colors.surfaceVariant }}>
-                    {picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                    {picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
                     <Gradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0)', colors.background]} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
                 </View>
             )}
@@ -281,7 +282,7 @@ export default function TitleScreen({ navigation, route }: Props) {
             <Touchable onPress={() => openSheet(v.id)} scaleTo={1} stateLayer accessibilityLabel={name} accessibilityHint={sub} style={styles.episode}>
                 <View style={[styles.thumb, { backgroundColor: colors.surfaceVariant }]}>
                     {v.thumbnail
-                        ? <Image source={{ uri: v.thumbnail }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
+                        ? <Image source={imageSource(v.thumbnail)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
                         : <Feather name="film" size={20} color={colors.textTertiary} />}
                     {progress > 0 && <ProgressLine progress={progress} style={styles.progress} />}
                 </View>

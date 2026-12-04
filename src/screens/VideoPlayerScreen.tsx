@@ -94,7 +94,7 @@ import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
-import { fallbackParams, fasterParams, historyKey, isChannel, keepsBuffering, playerParams, storedContext, tooSlow, tryingLine } from '@/services/addons/play';
+import { fallbackParams, fasterParams, historyKey, isChannel, keepsBuffering, playerParams, storedContext, tooSlow, tryingText } from '@/services/addons/play';
 import type { FailReason } from '@/services/addons/types';
 import { PlayRecord } from '@/services/addons/playRecord';
 import type { RootStackParamList as AppStackParamList } from '@/types';
@@ -1244,7 +1244,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         if (Date.now() - openedAt.current < SWITCHED_MS) { noteOutcome(false); }
         chooseSource(addon.videoId);
     }, [addon, noteOutcome, chooseSource]);
-    const trying = addon?.tries?.why && !started && !why ? tryingLine(addon.tries) : null;
+    const trying = addon?.tries?.why && !started && !why ? tryingText(addon.tries) : null;
 
     // Mid-film (§6): after 2 stalls in 5 minutes or one over 10 s, offer a faster source, once a
     // play. Never switches by itself.
@@ -2068,13 +2068,16 @@ export default function VideoPlayerScreen({ route }: Props) {
             )}
 
             {!pipPresentationActive && !!trying && (
-                <PlayerNotice text={trying} actions={[{ label: 'Cancel', onPress: switchSource }]} top={effectiveInsets.top} />
+                <PlayerNotice {...trying} place="center" actions={[{ label: 'Cancel', onPress: switchSource }]} />
             )}
             {!pipPresentationActive && bufferAsk === 'ask' && (
                 <PlayerNotice
-                    text="Keeps buffering. Switch to a faster source?"
-                    actions={[{ label: 'Switch', onPress: switchFaster }, { label: 'Not now', onPress: () => setBufferAsk('done') }]}
-                    top={effectiveInsets.top + (controlsShown ? 64 : 0)}
+                    title="Keeps buffering"
+                    detail="Another source may play without stopping."
+                    place="corner"
+                    actions={[{ label: 'Switch source', onPress: switchFaster }, { label: 'Not now', onPress: () => setBufferAsk('done') }]}
+                    bottom={effectiveInsets.bottom + (controlsShown ? 96 : 0)}
+                    right={effectiveInsets.right}
                 />
             )}
 

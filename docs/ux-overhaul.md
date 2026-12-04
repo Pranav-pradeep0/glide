@@ -573,6 +573,16 @@ Seen on the MiTV (1280×720, density 213 → a 960×540 dp screen), "Glide Test"
 5. Smaller: "See all" sits lower than the row title (it lines up with title + addon name as a
    block); the addon name "Mock fallback" under every row title repeats on a one-addon setup.
 
+**Done the same day (bench build on the TV, not yet checked there):** TV search moved beside the
+"Discover" title as a small Search button (no grow), so the Spotlight sits right above the rows;
+the Spotlight shows the first poster (Continue watching, else the first row) until the D-pad reaches
+one; the list has room above its first item for the ring; row header on one line (title · addon) so
+See all lines up; the addon name is left out with one addon; addon pictures are asked for with
+Glide's user agent (`imageSource` in `http.ts`), which Wikimedia accepts. Left: the same ring check
+on the other TV lists. Player notices redone the same day too: "Trying another source" is a centred
+waiting screen ("Selected source isn't ready yet" / "Playing the next best source · 2 of 3",
+Cancel), the buffering prompt a corner card where Skip intro sits.
+
 Verify after the fix: screenshot plus `uiautomator dump` on the TV with the owner: ring bounds
 inside the list's bounds, the first row's posters inside the 5% margins, Spotlight text present
 before any D-pad press.

@@ -367,17 +367,19 @@ export const STALL_WINDOW_MS = 5 * 60_000;
 export const keepsBuffering = (stallStarts: number[], now: number) =>
     stallStarts.filter(t => now - t < STALL_WINDOW_MS).length >= 2;
 
-const REASONS: Record<FailReason, string> = {
-    error: "it wouldn't open",
-    notReady: 'not ready yet',
-    noFrame: "it didn't start within 15 seconds",
-    slow: 'too slow for this connection',
+const FAILED: Record<FailReason, string> = {
+    error: "Selected source couldn't be opened",
+    notReady: "Selected source isn't ready yet",
+    noFrame: "Selected source didn't start in 15 seconds",
+    slow: 'Selected source is too slow for your connection',
 };
 
-/** The player's line while it tries the next source: "That source didn't work (not ready yet). Trying the next one, 2 of 6". */
-export function tryingLine(tries: NonNullable<AddonPlayContext['tries']>): string {
-    const why = tries.why ? ` (${REASONS[tries.why]})` : '';
-    return `That source didn't work${why}. Trying the next one, ${tries.n} of ${tries.of}`;
+/** The player's waiting screen while the next source loads: what happened, then what Glide does. */
+export function tryingText(tries: NonNullable<AddonPlayContext['tries']>): { title: string; detail: string } {
+    return {
+        title: tries.why ? FAILED[tries.why] : 'Trying another source',
+        detail: `Playing the next best source · ${tries.n} of ${Math.min(tries.of, MAX_TRIES)}`,
+    };
 }
 
 /** Director and cast from the title's links, as lines for the page. */

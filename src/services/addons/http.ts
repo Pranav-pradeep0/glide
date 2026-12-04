@@ -16,6 +16,9 @@ export class AddonError extends Error {
 /** Honest: never pretend to be Stremio (decision 7). */
 export const USER_AGENT = `Glide/${APP_VERSION || '0'} (Android)`;
 
+/** An addon's picture, asked for with Glide's name: some hosts (Wikimedia) refuse Android's default image client. */
+export const imageSource = (uri: string) => ({ uri, headers: { 'User-Agent': USER_AGENT } });
+
 export const TIMEOUTS = { manifest: 10_000, catalog: 10_000, meta: 10_000, stream: 20_000, subtitles: 10_000 };
 const MAX_BYTES = 5 * 1024 * 1024;
 export const RETRY_DELAY_MS = 1000;

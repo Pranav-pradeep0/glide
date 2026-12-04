@@ -13,6 +13,7 @@ import type { MetaPreview, PosterShape } from '@/services/addons/types';
 import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { IS_TV } from '@/utils/tv';
+import { imageSource } from '@/services/addons/http';
 
 /** 112 dp on phones, 136 on TV (S4); landscape tiles keep the poster's height band. */
 const BASE = IS_TV ? 136 : 112;
@@ -54,7 +55,7 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
             <View style={[styles.tile, { aspectRatio: 1 / TILE_RATIO[shape], backgroundColor: colors.surfaceVariant }]}>
                 {picture ? (
                     <Image
-                        source={{ uri: picture }}
+                        source={imageSource(picture)}
                         resizeMethod="resize"
                         resizeMode="cover"
                         onError={() => setFailed(true)}
@@ -78,9 +79,10 @@ export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: s
     const { colors } = useTheme();
     return (
         <View style={styles.header}>
+            {/* One line, so See all lines up with the title. */}
             <View style={styles.headerText}>
-                <Text style={[type.section, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
-                {!!addon && <Text style={[type.caption, { color: colors.textTertiary }]} numberOfLines={1}>{addon}</Text>}
+                <Text style={[type.section, styles.shrink, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
+                {!!addon && <Text style={[type.caption, styles.shrink, { color: colors.textTertiary }]} numberOfLines={1}>{addon}</Text>}
             </View>
             {onSeeAll && <Button label="See all" variant="ghost" onPress={onSeeAll} accessibilityLabel={`See all of ${title}`} />}
         </View>
@@ -147,7 +149,8 @@ const styles = StyleSheet.create({
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm,
         paddingLeft: metrics.gutter, paddingRight: metrics.gutter - metrics.space.sm,
     },
-    headerText: { flex: 1 },
+    headerText: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: metrics.space.sm },
+    shrink: { flexShrink: 1 },
     rowContent: { paddingHorizontal: metrics.gutter, paddingVertical: FOCUS_ROOM },
     skeleton: {
         flexDirection: 'row', gap: GAP, overflow: 'hidden',

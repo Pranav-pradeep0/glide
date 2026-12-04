@@ -527,10 +527,10 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         expect(host(second.videoPath)).toBe('/fallback/resolve/gf%3Athree');
         expect(second.addon.tries).toEqual({ n: 2, of: 4, why: 'error' });
         expect(second.addon.bytes).toBe(1.6e9);
-        expect(play.tryingLine(second.addon.tries)).toBe("That source didn't work (it wouldn't open). Trying the next one, 2 of 4");
+        expect(play.tryingText(second.addon.tries)).toEqual({ title: "Selected source couldn't be opened", detail: 'Playing the next best source · 2 of 3' });
         const third = play.fallbackParams(second, 'notReady');
         expect(host(third.videoPath)).toBe('/fallback/hang/gf%3Athree');
-        expect(play.tryingLine(third.addon.tries)).toBe("That source didn't work (not ready yet). Trying the next one, 3 of 4");
+        expect(play.tryingText(third.addon.tries)).toEqual({ title: "Selected source isn't ready yet", detail: 'Playing the next best source · 3 of 3' });
         // The 720p that works is left: still, 3 tries are the limit.
         expect(third.addon.fallback).toHaveLength(1);
         expect(play.fallbackParams(third, 'noFrame')).toBeNull();
@@ -543,7 +543,7 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         const first = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
         const next = play.fallbackParams(first, 'noFrame');
         expect(next.addon.quality).toBe('720p');
-        expect(play.tryingLine(next.addon.tries)).toBe("That source didn't work (it didn't start within 15 seconds). Trying the next one, 2 of 2");
+        expect(play.tryingText(next.addon.tries)).toEqual({ title: "Selected source didn't start in 15 seconds", detail: 'Playing the next best source · 2 of 2' });
         expect(play.fallbackParams(next, 'error')).toBeNull();
         const alone = play.playerParams(meta, undefined, ranked[1], undefined);
         expect([alone.addon.tries, play.fallbackParams(alone, 'error')]).toEqual([undefined, null]);

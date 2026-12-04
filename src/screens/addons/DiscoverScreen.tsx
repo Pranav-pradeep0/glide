@@ -98,12 +98,21 @@ export default function DiscoverScreen() {
         const l = loaded[rowId(r)];
         return (!shownType || r.catalog.type === shownType) && !(l && 'items' in l && l.items.length === 0);
     }), [rows, loaded, shownType]);
+    const firstItem = useMemo(() => {
+        for (const r of shown) {
+            const l = loaded[rowId(r)];
+            if (l && 'items' in l && l.items.length) { return l.items[0]; }
+        }
+        return null;
+    }, [shown, loaded]);
     const settled = rows !== null && rows.every(r => loaded[rowId(r)]);
     const nothing = settled && !rows.some(r => {
         const l = loaded[rowId(r)];
         return 'items' in l && l.items.length > 0;
     });
 
+    // One addon: its name under every row says nothing.
+    const oneAddon = new Set((rows ?? []).map(r => r.addonId)).size <= 1;
     const renderRow = useCallback(({ item: row }: { item: Row }) => {
         const l = loaded[rowId(row)];
         const items = l && 'items' in l ? l.items : [];
@@ -111,7 +120,7 @@ export default function DiscoverScreen() {
             <View style={styles.row}>
                 <RowHeader
                     title={row.catalog.name}
-                    addon={row.addonName}
+                    addon={oneAddon ? undefined : row.addonName}
                     onSeeAll={items.length > 0 ? () => navigation.navigate('Catalog', { row }) : undefined}
                 />
                 {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} />
@@ -119,19 +128,24 @@ export default function DiscoverScreen() {
                     : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onFocusItem={onFocusItem} />}
             </View>
         );
-    }, [loaded, navigation, retry, openTitle, onFocusItem]);
+    }, [loaded, navigation, retry, openTitle, onFocusItem, oneAddon]);
 
+    const search = (
+        <Touchable
+            onPress={() => navigation.navigate('DiscoverSearch')}
+            scaleTo={IS_TV ? 1 : 0.98}
+            accessibilityLabel="Search films and shows"
+            style={[IS_TV ? styles.searchTv : styles.search, { backgroundColor: colors.cardElevated }]}
+        >
+            <Feather name="search" size={18} color={colors.textSecondary} />
+            <Text style={[type.body, { color: colors.textTertiary }]}>{IS_TV ? 'Search' : 'Search films and shows'}</Text>
+        </Touchable>
+    );
+    // TV: search sits beside the title, so the Spotlight is right above the rows it describes and
+    // the first row fits on screen (docs/ux-overhaul.md §12.6).
     const header = (
         <View style={styles.top}>
-            <Touchable
-                onPress={() => navigation.navigate('DiscoverSearch')}
-                scaleTo={0.98}
-                accessibilityLabel="Search films and shows"
-                style={[styles.search, { backgroundColor: colors.cardElevated }]}
-            >
-                <Feather name="search" size={18} color={colors.textSecondary} />
-                <Text style={[type.body, { color: colors.textTertiary }]}>Search films and shows</Text>
-            </Touchable>
+            {!IS_TV && search}
             {chips.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
                     {chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} />)}
@@ -148,8 +162,9 @@ export default function DiscoverScreen() {
 
     return (
         <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-            <ListHeader title="Discover" />
-            {IS_TV && !nothing && <Spotlight item={spot} />}
+            <ListHeader title="Discover">{IS_TV && search}</ListHeader>
+            {/* Before the D-pad reaches a poster: the first one, so the band is never empty. */}
+            {IS_TV && !nothing && <Spotlight item={spot ?? resumeItems[0] ?? firstItem} />}
             {nothing ? (
                 <EmptyState
                     icon="compass"
@@ -165,7 +180,8 @@ export default function DiscoverScreen() {
                     extraData={loaded}
                     ListHeaderComponent={header}
                     ListEmptyComponent={rows === null ? <SkeletonRow /> : null}
-                    contentContainerStyle={{ paddingBottom: metrics.space.xxl + metrics.overscanY }}
+                    // Room above the first item for its focus ring, which the list would clip.
+                    contentContainerStyle={styles.list}
                     showsVerticalScrollIndicator={false}
                 />
             )}
@@ -199,6 +215,11 @@ const styles = StyleSheet.create({
         height: 48, marginHorizontal: metrics.gutter, paddingHorizontal: metrics.space.lg,
         borderRadius: metrics.radius.pill,
     },
+    searchTv: {
+        flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm,
+        height: 40, paddingHorizontal: metrics.space.lg, borderRadius: metrics.radius.pill,
+    },
+    list: { paddingTop: IS_TV ? metrics.space.sm : 0, paddingBottom: metrics.space.xxl + metrics.overscanY },
     chipScroll: { flexGrow: 0 },
     chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },
     row: { gap: metrics.space.sm, paddingBottom: metrics.space.xl },
