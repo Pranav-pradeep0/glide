@@ -31,6 +31,8 @@ const KEY = 'state';
 interface Saved {
     addons: InstalledAddon[];
     allowAdult: boolean;
+    /** A source that won't start: the next best plays after a short notice (on), or Glide asks (off). */
+    autoNextSource: boolean;
 }
 
 function load(): Saved {
@@ -39,13 +41,13 @@ function load(): Saved {
         if (raw) {
             const saved = JSON.parse(raw);
             if (Array.isArray(saved?.addons)) {
-                return { addons: saved.addons, allowAdult: saved.allowAdult === true };
+                return { addons: saved.addons, allowAdult: saved.allowAdult === true, autoNextSource: saved.autoNextSource !== false };
             }
         }
     } catch {
         keepCorrupt(mmkv, KEY);
     }
-    return { addons: [], allowAdult: false };
+    return { addons: [], allowAdult: false, autoNextSource: true };
 }
 
 interface AddonState extends Saved {
@@ -64,14 +66,15 @@ interface AddonState extends Saved {
     setRowHidden(id: string, rowKey: string, hidden: boolean): void;
     /** Off: adult addons are hidden everywhere but kept; on: back as they were (decision 8). */
     setAllowAdult(allow: boolean): void;
+    setAutoNextSource(on: boolean): void;
     updateManifest(id: string, manifest: Manifest): void;
 }
 
 export const useAddonStore = create<AddonState>((set, get) => {
     const save = (patch: Partial<Saved>) => {
         set(patch);
-        const { addons, allowAdult } = get();
-        mmkv.set(KEY, JSON.stringify({ addons, allowAdult }));
+        const { addons, allowAdult, autoNextSource } = get();
+        mmkv.set(KEY, JSON.stringify({ addons, allowAdult, autoNextSource }));
     };
     const patchAddon = (id: string, patch: Partial<InstalledAddon>) =>
         save({ addons: get().addons.map(a => (a.id === id ? { ...a, ...patch } : a)) });
@@ -141,6 +144,7 @@ export const useAddonStore = create<AddonState>((set, get) => {
         },
 
         setAllowAdult: allowAdult => save({ allowAdult }),
+        setAutoNextSource: autoNextSource => save({ autoNextSource }),
 
         updateManifest: (id, manifest) => patchAddon(id, { manifest, fetchedAt: Date.now() }),
     };

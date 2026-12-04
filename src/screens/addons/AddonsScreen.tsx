@@ -28,6 +28,8 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
     const insets = useSafeAreaInsets();
     const all = useAddonStore(s => s.addons);
     const allowAdult = useAddonStore(s => s.allowAdult);
+    const autoNextSource = useAddonStore(s => s.autoNextSource);
+    const setAutoNextSource = useAddonStore(s => s.setAutoNextSource);
     const broken = useAddonStore(s => s.broken);
     const addons = useMemo(() => shownAddons({ addons: all, allowAdult }), [all, allowAdult]);
     // A shared link, or "Add it again" from an addon's page, opens the sheet. Params are a new
@@ -105,6 +107,13 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
                                 ? 'On: addons marked as adult can be added and are shown'
                                 : "Off: addons marked as adult can't be added and are hidden"}
                             toggle={{ value: allowAdult, onChange: setAllowAdult }}
+                        />
+                        <ListRow
+                            title="Try the next source by itself"
+                            caption={autoNextSource
+                                ? "On: when a source won't start, the next best one plays after 5 seconds"
+                                : "Off: when a source won't start, Glide asks what to do"}
+                            toggle={{ value: autoNextSource, onChange: setAutoNextSource }}
                         />
                     </ListGroup>
                 </View>

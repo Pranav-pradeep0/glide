@@ -16,7 +16,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import {
-    autoPick, bestSource, credits, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, nextSources, playName, playerParams, type Answer,
+    bestSource, credits, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, nextSources, playName, playerParams, type Answer,
     savedKey, seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
 import { rankContext } from '@/services/addons/playRecord';
@@ -116,16 +116,33 @@ export default function TitleScreen({ navigation, route }: Props) {
     );
     const addonName = channel ? active?.find(a => a.id === channelAddon)?.manifest.name : undefined;
     const best = bestSource(filmSources.answers ?? [], ranking);
-    const autoPlayed = useRef<number | null>(null);
-    // Resume from Recents or Continue watching: last time's source as soon as it answers.
+    // Resume from Recents or Continue watching (and a channel): a "Resuming" screen, then last
+    // time's source as soon as its addon answers, like Stremio; no title page or source list flashing
+    // by. No such source any more: the list, so the user chooses.
+    const [resumed, setResumed] = useState<number | null>(null);
+    const resuming = !!sheet?.auto && !sheet.notice && resumed !== sheet.at;
+    const lastRef = useRef(last);
+    useEffect(() => { lastRef.current = last; }, [last]);
     useEffect(() => {
-        if (!film || !sheet?.auto || sheet.notice || autoPlayed.current === sheet.at) { return; }
-        const pick = autoPick(filmSources.answers ?? [], last, true);
-        if (pick) {
-            autoPlayed.current = sheet.at;
-            play(pick, filmSources.video);
-        }
-    }, [film, sheet, filmSources.answers, filmSources.video, last, play]);
+        if (!meta || !resuming || !sheet || details?.loading) { return; }
+        const video = 'videos' in meta ? meta.videos.find(v => v.id === sheet.videoId) : undefined;
+        const abort = new AbortController();
+        AddonService.pick(meta, video, lastRef.current, details?.addonId, abort.signal).then(r => {
+            if (abort.signal.aborted) { return; }
+            setResumed(sheet.at);
+            if (r) {
+                navigation.setParams({ sheet: undefined });
+                play(r.source, video, r.answers);
+            } else {
+                navigation.setParams({ sheet: { videoId: sheet.videoId, at: Date.now() } });
+            }
+        });
+        return () => abort.abort();
+    }, [meta, resuming, sheet, details?.loading, details?.addonId, navigation, play]);
+    const stopResuming = useCallback(() => {
+        if (sheet) { setResumed(sheet.at); }
+        navigation.setParams({ sheet: undefined });
+    }, [sheet, navigation]);
     const manage = useCallback(() => {
         navigation.setParams({ sheet: undefined });
         navigation.navigate('Addons');
@@ -137,6 +154,10 @@ export default function TitleScreen({ navigation, route }: Props) {
             addonId: '', type: meta.type, metaId: meta.id, videoId, title: meta.name, poster: meta.poster ?? meta.background,
         }, !saved);
     };
+
+    if (resuming) {
+        return <Resuming title={meta?.name ?? preview?.name} channel={kind === 'tv'} onCancel={stopResuming} />;
+    }
 
     if (!meta) {
         return (
@@ -318,7 +339,7 @@ export default function TitleScreen({ navigation, route }: Props) {
             )}
             {/* Once the details are in, so the addons are asked once, with the episode's own ids. */}
             <SourceSheet
-                request={details.loading || film ? undefined : sheet}
+                request={details.loading || film || resuming ? undefined : sheet}
                 meta={meta}
                 metaAddonId={details.addonId}
                 last={last}
@@ -348,6 +369,8 @@ function MoreChannels({ row, current, onOpen }: { row: Row; current: string; onO
 }
 
 const styles = StyleSheet.create({
+    resuming: { gap: metrics.space.md, padding: metrics.gutter },
+    centerText: { textAlign: 'center' },
     flex: { flex: 1 },
     center: { alignItems: 'center', justifyContent: 'center' },
     top: { marginTop: -64, gap: metrics.space.md, paddingHorizontal: metrics.gutter, paddingBottom: metrics.space.md },
@@ -378,3 +401,20 @@ const styles = StyleSheet.create({
     tvBackdrop: { position: 'absolute', top: 0, right: 0 },
     more: { gap: metrics.space.sm, paddingTop: metrics.space.md },
 });
+
+/** Resume from Recents or Continue watching: says what's happening while last time's source is found. */
+function Resuming({ title, channel, onCancel }: { title?: string; channel: boolean; onCancel: () => void }) {
+    const { colors } = useTheme();
+    return (
+        <View style={[styles.flex, styles.center, styles.resuming, { backgroundColor: colors.background }]}>
+            <ActivityIndicator color={colors.primary} size="large" />
+            <Text style={[type.heading, styles.centerText, { color: colors.text }]} numberOfLines={2}>
+                {channel ? 'Opening' : 'Resuming'}{title ? ` ${title}` : ''}
+            </Text>
+            <Text style={[type.caption, styles.centerText, { color: colors.textSecondary }]}>
+                {channel ? 'Finding the channel’s feed' : 'Finding the source you watched it with'}
+            </Text>
+            <Button label="Cancel" onPress={onCancel} preferFocus />
+        </View>
+    );
+}

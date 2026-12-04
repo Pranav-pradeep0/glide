@@ -94,9 +94,10 @@ import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
-import { fallbackParams, fasterParams, historyKey, isChannel, keepsBuffering, playerParams, storedContext, tooSlow, tryingText } from '@/services/addons/play';
+import { fallbackParams, fasterParams, historyKey, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText, tooSlow } from '@/services/addons/play';
+import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
-import { PlayRecord } from '@/services/addons/playRecord';
+import { PlayRecord, rankContext } from '@/services/addons/playRecord';
 import type { RootStackParamList as AppStackParamList } from '@/types';
 import { carriedAudio, carriedSubtitle } from '@/hooks/video-player/types';
 import { type HapticMark } from '@/native/HapticModule';
@@ -153,6 +154,8 @@ const SWITCHED_MS = 120_000;
 const LONG_STALL_MS = 10_000;
 /** The prompt goes after this: on TV it holds the remote. */
 const BUFFER_PROMPT_MS = 20_000;
+/** A source that won't start: seconds the notice shows before the next one plays. */
+const SWITCH_DELAY_S = 5;
 /** Buffering this soon after a seek is the seek's own wait. */
 const SEEK_GRACE_MS = 2_000;
 
@@ -1225,11 +1228,26 @@ export default function VideoPlayerScreen({ route }: Props) {
         savePlaybackProgress(); // the place the next player opens at
         appNavigation.replace('VideoPlayer', { ...next, carry: carryRef.current, fromPip: isInPipMode } as AppStackParamList['VideoPlayer']);
     }, [savePlaybackProgress, appNavigation, isInPipMode]);
+    // Before switching, a notice says what happened. "Try the next source by itself" on: the next
+    // plays after a countdown; off: it waits for Play next source.
+    const autoNext = useAddonStore(s => s.autoNextSource);
+    const hopToRef = useRef(hopTo);
+    useEffect(() => { hopToRef.current = hopTo; }, [hopTo]);
+    const [left, setLeft] = React.useState<number | null>(null);
     useEffect(() => {
         if (!hop) { return; }
-        if (__DEV__) { console.log(`[Addons] Source failed (${hop.addon?.tries?.why}), try ${hop.addon?.tries?.n} of ${hop.addon?.tries?.of}`); }
-        hopTo(hop);
-    }, [hop, hopTo]);
+        if (__DEV__) { console.log(`[Addons] Source failed (${hop.addon?.tries?.why}), next: try ${hop.addon?.tries?.n} of ${hop.addon?.tries?.of}`); }
+        if (!autoNext) { return; }
+        let n = SWITCH_DELAY_S;
+        const id = setInterval(() => {
+            n -= 1;
+            if (n > 0) { setLeft(n); return; }
+            clearInterval(id);
+            hopToRef.current(hop);
+        }, 1000);
+        return () => { clearInterval(id); setLeft(null); };
+    }, [hop, autoNext]);
+    const switching = hop?.addon?.tries ? switchText(hop.addon.tries, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;
     // Nothing left to try: the list, saying why. A slow source that plays stays on.
     const tried = (addon?.tries?.n ?? 1) > 1;
     const giveUp = atStart && !hop && why !== 'slow' && (tried || why === 'notReady');
@@ -1244,7 +1262,6 @@ export default function VideoPlayerScreen({ route }: Props) {
         if (Date.now() - openedAt.current < SWITCHED_MS) { noteOutcome(false); }
         chooseSource(addon.videoId);
     }, [addon, noteOutcome, chooseSource]);
-    const trying = addon?.tries?.why && !started && !why ? tryingText(addon.tries) : null;
 
     // Mid-film (§6): after 2 stalls in 5 minutes or one over 10 s, offer a faster source, once a
     // play. Never switches by itself.
@@ -1285,7 +1302,9 @@ export default function VideoPlayerScreen({ route }: Props) {
             if (!isMounted.current) { return; }
             if (found) {
                 appNavigation.replace('VideoPlayer', {
-                    ...playerParams(addonNext.meta, addonNext.video, found),
+                    // Its fallbacks: the rest of what the addons have answered so far, ranked (§6).
+                    ...playerParams(addonNext.meta, addonNext.video, found.source,
+                        nextSources(found.answers, found.source, rankContext(addonNext.meta))),
                     carry: carryRef.current,
                     fromPip: isInPipMode,
                 } as AppStackParamList['VideoPlayer']);
@@ -2067,8 +2086,12 @@ export default function VideoPlayerScreen({ route }: Props) {
                 </View>
             )}
 
-            {!pipPresentationActive && !!trying && (
-                <PlayerNotice {...trying} place="center" actions={[{ label: 'Cancel', onPress: switchSource }]} />
+            {!pipPresentationActive && !!switching && hop && (
+                <PlayerNotice
+                    {...switching}
+                    place="center"
+                    actions={[{ label: autoNext ? 'Play now' : 'Play next source', onPress: () => hopTo(hop) }, { label: 'Choose a source', onPress: switchSource }]}
+                />
             )}
             {!pipPresentationActive && bufferAsk === 'ask' && (
                 <PlayerNotice

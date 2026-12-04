@@ -374,11 +374,15 @@ const FAILED: Record<FailReason, string> = {
     slow: 'Selected source is too slow for your connection',
 };
 
-/** The player's waiting screen while the next source loads: what happened, then what Glide does. */
-export function tryingText(tries: NonNullable<AddonPlayContext['tries']>): { title: string; detail: string } {
+/**
+ * The notice before the next source plays: what happened, then what happens next. `secondsLeft`:
+ * it plays by itself after that; none: it asks.
+ */
+export function switchText(next: NonNullable<AddonPlayContext['tries']>, secondsLeft?: number): { title: string; detail: string } {
+    const count = `source ${next.n} of ${Math.min(next.of, MAX_TRIES)}`;
     return {
-        title: tries.why ? FAILED[tries.why] : 'Trying another source',
-        detail: `Playing the next best source · ${tries.n} of ${Math.min(tries.of, MAX_TRIES)}`,
+        title: next.why ? FAILED[next.why] : 'Trying another source',
+        detail: secondsLeft !== undefined ? `Playing the next best source in ${secondsLeft} s (${count})` : `Play the next best source? (${count})`,
     };
 }
 

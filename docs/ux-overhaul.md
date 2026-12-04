@@ -583,6 +583,17 @@ on the other TV lists. Player notices redone the same day too: "Trying another s
 waiting screen ("Selected source isn't ready yet" / "Playing the next best source · 2 of 3",
 Cancel), the buffering prompt a corner card where Skip intro sits.
 
+**Owner's review, same day (changes §1.7):** switching by itself with no word first felt wrong.
+Now a failed start shows a notice first ("Selected source isn't ready yet" / "Playing the next
+best source in 5 s (source 2 of 3)", Play now / Choose a source), and Settings › Addons has "Try
+the next source by itself" (on: the 5 s countdown; off: "Play the next best source?" waits). No
+notice after the switch. Resume from Recents / Continue watching no longer flashes the title page
+or the source list: a "Resuming {title}" screen (Cancel) until last time's source answers, then
+the player (with fallbacks); no such source: the list. Up next's episode gets fallbacks too
+(`AddonService.pick` returns the answers). TV Discover search moved again, to a small button at
+the left above the rows: beside the title, Up from a poster went to the side rail (nearer).
+Still to redo (Session 3): the title page's sources (size shown twice, plain rows, half-width).
+
 Verify after the fix: screenshot plus `uiautomator dump` on the TV with the owner: ring bounds
 inside the list's bounds, the first row's posters inside the 5% margins, Spotlight text present
 before any D-pad press.

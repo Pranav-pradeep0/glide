@@ -141,11 +141,12 @@ export default function DiscoverScreen() {
             <Text style={[type.body, { color: colors.textTertiary }]}>{IS_TV ? 'Search' : 'Search films and shows'}</Text>
         </Touchable>
     );
-    // TV: search sits beside the title, so the Spotlight is right above the rows it describes and
-    // the first row fits on screen (docs/ux-overhaul.md §12.6).
+    // TV: a small Search button at the left, right above the rows: Up from a poster reaches it (on
+    // the right, beside the title, the side rail was nearer and took the focus). Small, so the
+    // first row fits on screen (docs/ux-overhaul.md §12.6).
     const header = (
         <View style={styles.top}>
-            {!IS_TV && search}
+            {search}
             {chips.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
                     {chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} />)}
@@ -162,7 +163,7 @@ export default function DiscoverScreen() {
 
     return (
         <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-            <ListHeader title="Discover">{IS_TV && search}</ListHeader>
+            <ListHeader title="Discover" />
             {/* Before the D-pad reaches a poster: the first one, so the band is never empty. */}
             {IS_TV && !nothing && <Spotlight item={spot ?? resumeItems[0] ?? firstItem} />}
             {nothing ? (
@@ -216,6 +217,7 @@ const styles = StyleSheet.create({
         borderRadius: metrics.radius.pill,
     },
     searchTv: {
+        alignSelf: 'flex-start', marginLeft: metrics.gutter,
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm,
         height: 40, paddingHorizontal: metrics.space.lg, borderRadius: metrics.radius.pill,
     },

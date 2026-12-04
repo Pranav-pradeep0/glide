@@ -8,6 +8,9 @@ import type { LastUsed, Source } from './streams';
 import type { ActiveAddon, Manifest, Meta, MetaPreview, Row, Stream, Subtitle, Video } from './types';
 import { baseOf, hostOf, normalizeLink, resourceUrl } from './url';
 
+/** A source picked without asking, and every answer so far (its fallbacks come from them). */
+export interface Picked { source: Source; answers: Answer[] }
+
 export type Preview =
     | {
           /** ok: Install. needsSetup: S2c. adultBlocked: S2d. already: nothing to do. replace: same addon, new link. */
@@ -198,7 +201,7 @@ export const AddonService = {
      * `bingeGroup`, else same addon and quality) as soon as its addon answers, else the only one.
      * Null: let the user choose.
      */
-    pick(meta: Meta | MetaPreview, video: Video | undefined, last: LastUsed | undefined, metaAddonId?: string, signal?: AbortSignal): Promise<Source | null> {
+    pick(meta: Meta | MetaPreview, video: Video | undefined, last: LastUsed | undefined, metaAddonId?: string, signal?: AbortSignal): Promise<Picked | null> {
         let answers: Answer[] = [];
         return new Promise(resolve => {
             AddonService.streams(meta.type, video?.id ?? meta.id, {
@@ -207,8 +210,11 @@ export const AddonService = {
             }, r => {
                 answers = answers.map(a => (a.addonId !== r.addonId ? a : 'error' in r ? { ...r, state: 'error' } : { ...r, state: 'done' }));
                 const p = autoPick(answers, last, true);
-                if (p) { resolve(p); }
-            }, signal).then(() => resolve(autoPick(answers, last, true)), () => resolve(null));
+                if (p) { resolve({ source: p, answers }); }
+            }, signal).then(() => {
+                const p = autoPick(answers, last, true);
+                resolve(p && { source: p, answers });
+            }, () => resolve(null));
         });
     },
 

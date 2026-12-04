@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AddonService } from '@/services/addons/AddonService';
+import { AddonService, type Picked } from '@/services/addons/AddonService';
 import { historyKey, nextVideo, playName } from '@/services/addons/play';
-import type { Source } from '@/services/addons/streams';
 import type { AddonPlayContext, Meta, Video } from '@/services/addons/types';
 
 export interface AddonNext {
@@ -11,7 +10,7 @@ export interface AddonNext {
     name: string;
     path: string;
     /** Its source, looked for once (Up next starts it, Play waits for it); null: let the user choose. */
-    find(): Promise<Source | null>;
+    find(): Promise<Picked | null>;
 }
 
 /**
@@ -22,7 +21,7 @@ export interface AddonNext {
 export function useAddonNext(addon: AddonPlayContext | undefined): AddonNext | null {
     const [found, setFound] = useState<{ meta: Meta; video: Video; addonId: string } | null>(null);
     const abort = useRef(new AbortController());
-    const pending = useRef<Promise<Source | null> | null>(null);
+    const pending = useRef<Promise<Picked | null> | null>(null);
 
     useEffect(() => {
         if (!addon || addon.videoId === addon.metaId) { return; }
