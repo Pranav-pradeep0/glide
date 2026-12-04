@@ -23,8 +23,10 @@ export interface RankContext {
     hdr?: boolean;
     /** Film or episode length, minutes; with `speedBps` turns size into a bitrate check. None: no check. */
     runtimeMin?: number;
-    /** Measured download speed, bytes per second (average of recent plays). None: [ASSUMED_SPEED]. */
+    /** Measured download speed on this kind of connection, bytes per second. None: [ASSUMED_SPEED]. */
     speedBps?: number;
+    /** Data saver on mobile data: the best level and the most bytes per second of video allowed. */
+    dataSaver?: { maxQuality: string; maxRate: number };
     /** User rules (§4.4). */
     maxBytes?: number;
     maxQuality?: string;
@@ -36,6 +38,15 @@ export interface RankContext {
  * "larger first" tie-break picks 80-120 GB remuxes (100+ Mbps) that stall on most home links.
  */
 export const ASSUMED_SPEED = 25e6 / 8;
+/** Mobile data until one is measured: 8 Mbps, a cautious 4G figure. */
+export const ASSUMED_MOBILE_SPEED = 8e6 / 8;
+/**
+ * A source fits when the video needs at most this share of the connection's speed: the rest is
+ * room for the speed to dip and for seeking. At 80% a source played fine on paper and stalled.
+ */
+export const HEADROOM = 0.5;
+/** Data saver: up to 720p and about 1.5 GB an hour. */
+export const DATA_SAVER = { maxQuality: '720p', maxRate: 1.5e9 / 3600 };
 
 export interface Excluded { source: Source; reason: string }
 
@@ -75,6 +86,9 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
     if (ctx.maxBytes && s.bytes && s.bytes > ctx.maxBytes) { return 'Bigger than your limit'; }
     if (ctx.maxQuality && level(s) < LEVELS.indexOf(ctx.maxQuality) && level(s) < LEVELS.indexOf('Source')) { return 'Above your quality limit'; }
     if (ctx.hideTags?.some(t => s.tags.includes(t))) { return 'Hidden by your settings'; }
+    const saver = ctx.dataSaver;
+    if (saver && (level(s) < LEVELS.indexOf(saver.maxQuality)
+        || (ctx.runtimeMin && s.bytes && s.bytes / (ctx.runtimeMin * 60) > saver.maxRate))) { return 'Too much data for Data saver'; }
     return undefined;
 }
 
@@ -85,22 +99,26 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number)
     const lang = !ctx.language || (!s.languages.length && !s.multi) || s.multi || s.languages.includes(ctx.language) ? 0 : 1;
     // An upscale says Blu-ray or WEB but is a stretched smaller copy: rank it as unknown.
     const type = s.tags.includes('Upscaled') ? -1 : SOURCE_TYPES.findIndex(t => s.tags.includes(t));
-    const speed = ctx.speedBps ?? ASSUMED_SPEED;
-    const tooFast = !!(ctx.runtimeMin && s.bytes && s.bytes / (ctx.runtimeMin * 60) > speed * 0.8);
+    // Fits the connection with room to spare (0), size unknown (1), too heavy (2). No length: no check.
+    const need = ctx.runtimeMin && s.bytes ? s.bytes / (ctx.runtimeMin * 60) : undefined;
+    const fit = !ctx.runtimeMin ? 0 : need === undefined ? 1 : need <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
     const hdr = s.tags.some(t => t === 'HDR' || t === 'DV' || t === 'HDR10+');
     return [
         // A source that failed here, or one the connection can't carry, only stalls: never first,
-        // whatever its quality. Quality decides among those that can play.
+        // whatever its quality. One of unknown size is a guess: after those known to fit.
         failed ? 1 : 0,
-        tooFast ? 1 : 0,
+        fit,
         level(s),
+        // Among those too heavy, the lighter stalls less.
+        fit === 2 ? need! : 0,
         worked ? 0 : 1,
+        // A debrid copy already on the server starts at once; an unmarked one may still be fetched.
+        s.ready === true ? 0 : 1,
         lang,
         type < 0 ? SOURCE_TYPES.length : type,
-        // Bigger is better among those that fit; unknown sizes after known ones.
-        // ponytail: unknown size sorts last in this tie only; make it neutral if it hides good sources.
-        -(s.bytes ?? 0),
         hdr === !!ctx.hdr ? 0 : 1,
+        // The addon's own order (its seeders, cache and quality rules), then the user's addon order.
+        // Size is not a tie-break: bigger was read as better and picked copies at the connection's edge.
         posInAddon,
         addonPos,
     ];

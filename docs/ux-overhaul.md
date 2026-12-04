@@ -698,6 +698,15 @@ board's strings, then review the full list with the owner before 4.0.0.
    (5) **Last played** is its own section above Recommended, never inside it. (6) The switch notice
    names the next source ("Playing 1080p · Torrentio · 2.1 GB in 5 s"). Not done: probing a link
    before recommending it (a request to a debrid link can start its download).
+   **Second check (owner): picks still unreliable, Wi-Fi and mobile data the same.** Causes: no
+   connection type at all (one speed average for every network), "bigger is better" as a tie-break,
+   fitting at 80% of the speed, unknown sizes counted as fitting. Now: native `network()` (kind +
+   metered, API level 36); speeds kept per kind (unmeasured: 25 Mbps Wi-Fi, 8 Mbps mobile); a
+   source fits at ≤ 50% of the speed; known-to-fit, then unknown size, then too heavy (lighter
+   first); within a level: worked here, cached on the debrid server (⚡/RD+), language, type, HDR,
+   then the addon's own order; size is no longer a tie-break. **Data saver** (Addons settings, on by
+   default; also a Turn off/on line in the source list on mobile data): on mobile data or a
+   metered network, sources above 720p or ~1.5 GB an hour are dimmed "Too much data for Data saver".
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

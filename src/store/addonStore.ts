@@ -33,6 +33,8 @@ interface Saved {
     allowAdult: boolean;
     /** A source that won't start: the next best plays after a short notice (on), or Glide asks (off). */
     autoNextSource: boolean;
+    /** On mobile data (or any connection Android says is paid for): sources up to 720p and ~1.5 GB an hour. */
+    dataSaver: boolean;
 }
 
 function load(): Saved {
@@ -41,13 +43,13 @@ function load(): Saved {
         if (raw) {
             const saved = JSON.parse(raw);
             if (Array.isArray(saved?.addons)) {
-                return { addons: saved.addons, allowAdult: saved.allowAdult === true, autoNextSource: saved.autoNextSource !== false };
+                return { addons: saved.addons, allowAdult: saved.allowAdult === true, autoNextSource: saved.autoNextSource !== false, dataSaver: saved.dataSaver !== false };
             }
         }
     } catch {
         keepCorrupt(mmkv, KEY);
     }
-    return { addons: [], allowAdult: false, autoNextSource: true };
+    return { addons: [], allowAdult: false, autoNextSource: true, dataSaver: true };
 }
 
 interface AddonState extends Saved {
@@ -67,14 +69,15 @@ interface AddonState extends Saved {
     /** Off: adult addons are hidden everywhere but kept; on: back as they were (decision 8). */
     setAllowAdult(allow: boolean): void;
     setAutoNextSource(on: boolean): void;
+    setDataSaver(on: boolean): void;
     updateManifest(id: string, manifest: Manifest): void;
 }
 
 export const useAddonStore = create<AddonState>((set, get) => {
     const save = (patch: Partial<Saved>) => {
         set(patch);
-        const { addons, allowAdult, autoNextSource } = get();
-        mmkv.set(KEY, JSON.stringify({ addons, allowAdult, autoNextSource }));
+        const { addons, allowAdult, autoNextSource, dataSaver } = get();
+        mmkv.set(KEY, JSON.stringify({ addons, allowAdult, autoNextSource, dataSaver }));
     };
     const patchAddon = (id: string, patch: Partial<InstalledAddon>) =>
         save({ addons: get().addons.map(a => (a.id === id ? { ...a, ...patch } : a)) });
@@ -145,6 +148,7 @@ export const useAddonStore = create<AddonState>((set, get) => {
 
         setAllowAdult: allowAdult => save({ allowAdult }),
         setAutoNextSource: autoNextSource => save({ autoNextSource }),
+        setDataSaver: dataSaver => save({ dataSaver }),
 
         updateManifest: (id, manifest) => patchAddon(id, { manifest, fetchedAt: Date.now() }),
     };

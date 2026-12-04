@@ -98,6 +98,7 @@ import { fallbackParams, fasterParams, historyKey, isChannel, keepsBuffering, ne
 import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
 import { PlayRecord, rankContext } from '@/services/addons/playRecord';
+import { network } from '@/native/GlideNative';
 import type { RootStackParamList as AppStackParamList } from '@/types';
 import { carriedAudio, carriedSubtitle } from '@/hooks/video-player/types';
 import { type HapticMark } from '@/native/HapticModule';
@@ -725,7 +726,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         if (player.currentTimeRef.current >= 300) { noteOutcome(true); }
         // The link's speed, for ranking the next title's sources; a local server's says nothing.
         if (atExit && addon && player.downloadBpsRef.current > 0 && !/^https?:\/\/(127\.|localhost|\[::1\])/i.test(videoPath)) {
-            PlayRecord.noteSpeed(player.downloadBpsRef.current);
+            PlayRecord.noteSpeed(player.downloadBpsRef.current, network().kind);
         }
 
         // Before the stream check: Stremio's videos are streams, and it keeps their progress.
@@ -1294,7 +1295,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     }, [bufferAsk]);
     const switchFaster = useCallback(() => {
         setBufferAsk('done');
-        const next = fasterParams(route.params, downloadBpsRef.current, durationShared.value, PlayRecord.speed());
+        const next = fasterParams(route.params, downloadBpsRef.current, durationShared.value, PlayRecord.speed(network().kind));
         if (!next) { switchSource(); return; }
         if (Date.now() - openedAt.current < SWITCHED_MS) { noteOutcome(false); }
         hopTo(next);

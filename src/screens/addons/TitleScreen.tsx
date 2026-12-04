@@ -23,7 +23,7 @@ import { rankContext } from '@/services/addons/playRecord';
 import { discoverRows, targets } from '@/services/addons/route';
 import type { Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Row, Video } from '@/services/addons/types';
-import { useActiveAddons } from '@/store/addonStore';
+import { useActiveAddons, useAddonStore } from '@/store/addonStore';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
@@ -95,8 +95,10 @@ export default function TitleScreen({ navigation, route }: Props) {
     const filmSources = useSources(meta ?? NO_META, meta && film ? filmVideoId(meta) : '', details?.addonId,
         !!meta && film && details?.loading === false, sheet?.at);
     const channel = !!meta && isChannel(meta);
-    // Re-read after each play (`history` changes then): the record and speed may have moved.
-    const ranking = useMemo(() => (meta ? rankContext(meta) : {}), [meta, history]);
+    // Re-read after each play (`history` changes then): the record and speed may have moved; and
+    // when Data saver is switched.
+    const dataSaver = useAddonStore(s => s.dataSaver);
+    const ranking = useMemo(() => (meta ? rankContext(meta) : {}), [meta, history, dataSaver]);
     // The player also gets the next sources, tried when this one fails to start (docs/ux-overhaul.md §6):
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.
     const play = useCallback((source: Source, video?: Video, answers: Answer[] | null | undefined = filmSources.answers) => {

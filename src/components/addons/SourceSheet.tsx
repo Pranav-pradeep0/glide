@@ -11,6 +11,8 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
+import { onPaidData } from '@/services/addons/playRecord';
+import { useAddonStore } from '@/store/addonStore';
 import {
     autoPick, episodeLabel, externalLink, features, isChannel, isFilm, qualityLabel, sourcesView, type Answer, type SourcesView, type Why,
 } from '@/services/addons/play';
@@ -126,6 +128,10 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
     const { colors } = useTheme();
     const [tab, setTab] = useState<string | null>(null);
     const view = sourcesView(answers ?? [], tab, last, ranking);
+    // On mobile data: say whether Data saver is on, with a switch right here.
+    const [paid] = useState(() => onPaidData());
+    const dataSaver = useAddonStore(s => s.dataSaver);
+    const setDataSaver = useAddonStore(s => s.setDataSaver);
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
@@ -165,6 +171,15 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                         {answers ? `${view.answered} of ${view.asked} addons answered` : 'Finding sources…'}
                     </Text>
                     {!!answers && <Button label="Stop" onPress={onStop} />}
+                </View>
+            )}
+            {paid && !live && (
+                <View style={styles.status}>
+                    <Feather name="smartphone" size={16} color={colors.textSecondary} />
+                    <Text style={[type.body, styles.flex, { color: colors.textSecondary }]}>
+                        {dataSaver ? 'Mobile data · Data saver: up to 720p' : 'Mobile data · Data saver off'}
+                    </Text>
+                    <Button label={dataSaver ? 'Turn off' : 'Turn on'} onPress={() => setDataSaver(!dataSaver)} />
                 </View>
             )}
             {!live && view.lastPlayed && (

@@ -30,6 +30,8 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
     const allowAdult = useAddonStore(s => s.allowAdult);
     const autoNextSource = useAddonStore(s => s.autoNextSource);
     const setAutoNextSource = useAddonStore(s => s.setAutoNextSource);
+    const dataSaver = useAddonStore(s => s.dataSaver);
+    const setDataSaver = useAddonStore(s => s.setDataSaver);
     const broken = useAddonStore(s => s.broken);
     const addons = useMemo(() => shownAddons({ addons: all, allowAdult }), [all, allowAdult]);
     // A shared link, or "Add it again" from an addon's page, opens the sheet. Params are a new
@@ -114,6 +116,13 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
                                 ? "On: when a source won't start, the next best one plays after 5 seconds"
                                 : "Off: when a source won't start, Glide asks what to do"}
                             toggle={{ value: autoNextSource, onChange: setAutoNextSource }}
+                        />
+                        <ListRow
+                            title="Data saver on mobile data"
+                            caption={dataSaver
+                                ? 'On: on mobile data, sources up to 720p and about 1.5 GB an hour'
+                                : 'Off: mobile data picks sources like Wi-Fi does'}
+                            toggle={{ value: dataSaver, onChange: setDataSaver }}
                         />
                     </ListGroup>
                 </View>

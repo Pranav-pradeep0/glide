@@ -2,6 +2,8 @@ package com.glide.app
 
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
@@ -49,6 +51,28 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
     @ReactMethod
     fun setCrashReportsEnabled(enabled: Boolean) = CrashReports.setEnabled(reactApplicationContext, enabled)
 
+    /**
+     * The connection right now, for picking a source (docs/ux-overhaul.md §4): `wifi`, `mobile`,
+     * `wired`, `other` or `none`, and whether Android counts it as paid-for data (metered: mobile
+     * data, a phone's hotspot). Synchronous: one cheap system call, read as the sources rank.
+     */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun network(): com.facebook.react.bridge.WritableMap {
+        val cm = reactApplicationContext.getSystemService(ConnectivityManager::class.java)
+        val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+        val kind = when {
+            caps == null -> "none"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "wired"
+            else -> "other"
+        }
+        return Arguments.createMap().apply {
+            putString("kind", kind)
+            putBoolean("metered", cm?.isActiveNetworkMetered ?: false)
+        }
+    }
+
     /** The text shared to start the app, once: null after the first call. */
     @ReactMethod
     fun takeSharedText(promise: Promise) {
@@ -93,7 +117,7 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
 
     companion object {
         const val NAME = "GlideNative"
-        const val API_LEVEL = 35
+        const val API_LEVEL = 36
         const val EVENT_SHARED_TEXT = "GlideSharedText"
         const val EVENT_PHONE_LINK = "GlidePhoneLink"
     }

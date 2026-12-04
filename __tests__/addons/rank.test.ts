@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
-import { deviceProblem, rankSources } from '../../src/services/addons/rank';
+import { DATA_SAVER, deviceProblem, rankSources } from '../../src/services/addons/rank';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -78,9 +78,24 @@ describe('ranking (§4.1–4.2)', () => {
     it('puts a source that failed here, or one the connection cannot carry, below every level', () => {
         expect(order([src('a', '4k', '', { bingeGroup: 'g1' }), src('a', '1080p')], { failed: [{ addonId: 'a', bingeGroup: 'g1' }] }))
             .toEqual(['1080p', '4k']);
-        // 2 h at 25 Mbps: 60 GB needs ~67 Mbps, 4 GB ~4.4 Mbps.
-        expect(order([src('a', '4k', '💾 60 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['1080p', '4k']);
-        expect(order([src('a', '4k', '💾 15 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['4k', '1080p']);
+        // 2 h on 25 Mbps, half of it usable: 15 GB needs ~17 Mbps (too much), 8 GB ~9, 4 GB ~4.4.
+        expect(order([src('a', '4k', '💾 15 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['1080p', '4k']);
+        expect(order([src('a', '4k', '💾 8 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['4k', '1080p']);
+        // Unknown size is a guess: after one known to fit, before one known not to.
+        expect(order([src('a', '4k'), src('a', '1080p', '💾 4 GB'), src('a', '4k big', '💾 60 GB')], { runtimeMin: 120 }))
+            .toEqual(['1080p', '4k', '4k big']);
+    });
+
+    it('Data saver keeps sources above 720p or ~1.5 GB an hour from being picked', () => {
+        const { ranked, excluded } = rankSources(buildSources([
+            src('a', '1080p', '💾 2 GB'), src('a', '720p big', '💾 6 GB'), src('a', '720p', '💾 1.2 GB'),
+        ]).play, { runtimeMin: 120, dataSaver: DATA_SAVER });
+        expect(ranked.map(s => s.stream.name)).toEqual(['720p']);
+        expect(excluded.map(e => e.reason)).toEqual(['Too much data for Data saver', 'Too much data for Data saver']);
+    });
+
+    it('prefers a copy already on the debrid server within a level', () => {
+        expect(order([src('a', '1080p plain'), src('a', '[RD+] 1080p cached')])).toEqual(['[RD+] 1080p cached', '1080p plain']);
     });
 
     it('puts what worked here first, and a failure last, within a level', () => {
@@ -97,16 +112,16 @@ describe('ranking (§4.1–4.2)', () => {
             .toEqual(['1080p plain', '1080p Multi', '1080p 🇮🇹']);
     });
 
-    it('prefers the better source type, then the larger file that fits the connection', () => {
+    it("prefers the better source type, then the addon's own order, never the bigger file", () => {
         expect(order([src('a', '1080p WEBRip'), src('a', '1080p Remux'), src('a', '1080p WEB-DL')])).toEqual(['1080p Remux', '1080p WEB-DL', '1080p WEBRip']);
-        // 120 min: 4 GB ≈ 0.56 MB/s, 20 GB ≈ 2.8 MB/s; the connection does 1 MB/s.
+        // 120 min at 1 MB/s, half usable: only 1 GB (~0.14 MB/s) fits; 4 GB needs ~0.56 MB/s.
         expect(order([src('a', '1080p big', '💾 20 GB'), src('a', '1080p small', '💾 4 GB'), src('a', '1080p tiny', '💾 1 GB')], { runtimeMin: 120, speedBps: 1e6 }))
-            .toEqual(['1080p small', '1080p tiny', '1080p big']);
+            .toEqual(['1080p tiny', '1080p small', '1080p big']);
         // The connection beats the source type: a Remux it can't carry goes below a WEB-DL it can.
         expect(order([src('a', '1080p Remux', '💾 40 GB'), src('a', '1080p WEB-DL', '💾 8 GB')], { runtimeMin: 120 }))
             .toEqual(['1080p WEB-DL', '1080p Remux']);
-        // No runtime known: the check is skipped, larger first.
-        expect(order([src('a', '1080p small', '💾 4 GB'), src('a', '1080p big', '💾 20 GB')])).toEqual(['1080p big', '1080p small']);
+        // No runtime known: no size check; the addon's order stands.
+        expect(order([src('a', '1080p small', '💾 4 GB'), src('a', '1080p big', '💾 20 GB')])).toEqual(['1080p small', '1080p big']);
     });
 
     it('fits HDR to the display', () => {

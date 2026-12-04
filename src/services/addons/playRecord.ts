@@ -1,7 +1,8 @@
 // The play record and measured speed (docs/ux-overhaul.md §5, §4.2 check 4). Local only.
 import { createMMKV } from 'react-native-mmkv';
-import { VIDEO_CAPS } from '@/native/GlideNative';
-import { deviceProblem, type PlayedSource, type RankContext } from './rank';
+import { network, VIDEO_CAPS, type Network } from '@/native/GlideNative';
+import { useAddonStore } from '@/store/addonStore';
+import { ASSUMED_MOBILE_SPEED, ASSUMED_SPEED, DATA_SAVER, deviceProblem, type PlayedSource, type RankContext } from './rank';
 import type { Source } from './streams';
 
 export interface Outcome extends PlayedSource { at: number; worked: boolean }
@@ -44,10 +45,11 @@ export const PlayRecord = {
         store.set(`t:${titleKey}`, JSON.stringify(addOutcome(read<Outcome[]>(`t:${titleKey}`, []), { ...source, at, worked })));
     },
     forTitle: (titleKey: string, now = Date.now()) => split(read<Outcome[]>(`t:${titleKey}`, []), now),
-    noteSpeed(bps: number) {
-        store.set('speeds', JSON.stringify([...read<number[]>('speeds', []), bps].slice(-SPEEDS)));
+    /** Kept apart per kind of connection: Wi-Fi's speed says nothing about mobile data's. */
+    noteSpeed(bps: number, kind: Network['kind']) {
+        store.set(`speeds:${kind}`, JSON.stringify([...read<number[]>(`speeds:${kind}`, []), bps].slice(-SPEEDS)));
     },
-    speed: () => averageSpeed(read<number[]>('speeds', [])),
+    speed: (kind: Network['kind']) => averageSpeed(read<number[]>(`speeds:${kind}`, [])),
 };
 
 /** "148 min", "2h 28min", "45" → minutes; undefined when it doesn't say. Pure. */
@@ -57,14 +59,19 @@ export function runtimeMinutes(runtime?: string): number | undefined {
     return h * 60 + m || undefined;
 }
 
-/** What the ranking needs for one title (§4): this device, this title's record, the measured speed. */
+/** Mobile data, or anything Android says is paid for (a phone's hotspot over Wi-Fi). */
+export const onPaidData = (net: Network = network()) => net.kind === 'mobile' || net.metered;
+
+/** What the ranking needs for one title (§4): this device, this title's record, this connection. */
 export function rankContext(meta: { type: string; id: string; runtime?: string }): RankContext {
+    const net = network();
     return {
         ...PlayRecord.forTitle(`${meta.type}/${meta.id}`),
         deviceProblem: s => deviceProblem(VIDEO_CAPS, s),
         hdr: VIDEO_CAPS?.hdr,
         // Unknown length: a typical one, so size still says what the connection can carry.
         runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),
-        speedBps: PlayRecord.speed(),
+        speedBps: PlayRecord.speed(net.kind) ?? (net.kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED),
+        dataSaver: onPaidData(net) && useAddonStore.getState().dataSaver ? DATA_SAVER : undefined,
     };
 }

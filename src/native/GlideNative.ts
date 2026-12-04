@@ -13,6 +13,7 @@ const native = NativeModules.GlideNative as
           setCrashReportsEnabled: (enabled: boolean) => void;
           takeSharedText?: () => Promise<string | null>;
           readClipboard?: () => Promise<string | null>;
+          network?: () => Network;
           servePhoneLink?: () => Promise<PhonePage>;
           stopPhoneLink?: () => void;
       }
@@ -56,6 +57,18 @@ export const LOW_MEMORY: boolean = native?.lowMemory ?? false;
  */
 export interface VideoCaps { avc: number; hevc: number; vp9: number; av1: number; dv: boolean; hdr: boolean; /** Panel height, pixels (0 or missing: unknown). */ screen?: number }
 export const VIDEO_CAPS: VideoCaps | null = native?.videoCaps ?? null;
+
+/** The connection now; `metered`: Android counts it as paid-for data (mobile data, a hotspot). */
+export interface Network { kind: 'wifi' | 'mobile' | 'wired' | 'other' | 'none'; metered: boolean }
+
+/** The connection right now. An APK too old to say (API level < 36): unknown, not paid for. */
+export function network(): Network {
+    try {
+        return native?.network?.() ?? { kind: 'other', metered: false };
+    } catch {
+        return { kind: 'other', metered: false };
+    }
+}
 
 /** The APK's version name (`3.2.1`). */
 export const APP_VERSION: string = native?.versionName ?? '';
