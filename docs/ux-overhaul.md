@@ -201,8 +201,14 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
   session, each checked on the TV and a phone against the board before the next part.
 - **Part 1 built (2026-12-04, `27593eb`, `946a7ae`), checked on the TV; phone check and frame
   numbers still open.**
-- **Part 2 (Sources) built (2026-12-04), not yet checked on the TV or a phone** against board
-  page 1. Next: that check, part 1's phone check, frame numbers, then part 3.
+- **Part 2 (Sources) built (2026-12-04), reworked three times after the owner's checks** (see
+  §12.8 part 2's notes; last commit `2cdad06`, bench APK on the owner's phone, TV not yet). **The
+  board is the truth**: layouts and words come from it (page 5's list; frames win), never invented.
+  **Open, owner's phone check 2026-12-04:** (1) a failed 720p source falls back to a 1080p one: the
+  next try should stay at the chosen quality first; (2) Data saver must show where it applies, so
+  users know what they get (design it on the board first, no inline clutter); (3) the list seems to
+  keep the first addon's sources/Recommended when a second addon answers with better ones: find
+  the root cause. Then the TV check, part 1's phone check, frame numbers, speed check, part 3.
 - **Alongside, every session:** (a) check each build on a **phone** too, not only the TV (same
   app); (b) Home/Discover frame numbers on the TV after each build (target janky ≤ 5%, 90th ≤ 16 ms;
   now 14–22%, Session 0.3's work isn't enough); (c) finish the speed check: serve the "Keeps
