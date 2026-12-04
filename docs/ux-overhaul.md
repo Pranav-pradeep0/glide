@@ -639,12 +639,16 @@ board's strings, then review the full list with the owner before 4.0.0.
    Network, Telegram, Settings at the bottom. Left opens it over the page (260 dp, labels, page
    dimmed); focused item white, current page a dot. Rail Search opens Discover's search when
    addons are set up, else video search.
-2. **Sources (Session 3)** (page 1). TV film page; Sources side panel (Recommended ×3 with one tag
-   each: Best quality / Last used / Fastest start; quality chips with counts; then every source by
-   addon, size shown once, unplayable ones dimmed with the reason in grey: "Not ready yet",
-   "Sharper than this screen shows", "Dolby Vision not supported"); loading state ("2 of 4
-   addons responded", Stop, placeholders, "Not responding · Retry"). Phone: the same inline on the
-   film page and in the episode sheet.
+2. **Sources (Session 3)** (page 1). TV film page; "Choose a source" side panel: Recommended ×3,
+   then quality tabs (All / 4K / 1080p / 720p with counts, underline on the chosen one), then every
+   source by addon (small caps header with a count). **One row layout everywhere**: quality in a
+   fixed left column; features ("HDR · 5.1 · WEB-DL") over "addon · size" in the middle; on the
+   right the reason as plain text with a small icon (★ Best quality, Last used, Fastest start) or
+   the size. Flat list with thin inset dividers: no boxed rows, no outlined badges, no tag pills.
+   Unplayable sources dimmed, the reason in place of the file name ("Not ready yet", "Sharper
+   than this screen shows", "Dolby Vision not supported"). Loading: "2 of 4 addons answered" +
+   Stop, placeholder rows, "Not answering · Retry". Phone: the same rows inline on the film page
+   and in the episode sheet.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".
