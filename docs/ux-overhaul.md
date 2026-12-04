@@ -287,7 +287,8 @@ memory gets Stremio killed during "Open with". Do these first.
   Plus §12.3.1 loading placeholders (300 ms delay, shape fixes, title page, folder/album/artist
   screens) — folded in here because it is ~150 lines on the screens this session already edits,
   and Discover/title page first reach users in 4.0.0.
-- [ ] **Session 4 — Getting in, and accessibility fixes.** Discover visible from day one with the
+- [ ] **Session 4 — Getting in, and accessibility fixes.** (Also §12.6: Discover's empty Spotlight band,
+  clipped focus ring, first row off screen.) Discover visible from day one with the
   empty state ("Addons are links that add films, shows or subtitles from services you choose") +
   **Add addon** + Settings switch to hide the tab; the Play-build line in the Add sheet and in
   "No sources" states ("This version plays direct web links. Links that need torrents can't play
@@ -537,3 +538,41 @@ Motion today:
   tuned past the session.
 - `uiautomator dump`: one "Loading" progress node per skeleton, none before 300 ms on a cached
   load. TV runs need the owner present (no Glide on the owner's TV over adb otherwise).
+
+### 12.6 Discover on TV: what's wrong (owner's TV, 2026-12-04; fix in Session 4)
+
+Seen on the MiTV (1280×720, density 213 → a 960×540 dp screen), "Glide Test" with only the mock
+`fallback` addon, focus on the search bar. Investigated, nothing changed yet.
+
+1. **An empty band under "Discover"** (~120 dp, a fifth of the screen). It's the TV Spotlight
+   (`DiscoverScreen.tsx` `Spotlight`, S8): a fixed-height box for the focused poster's name, info
+   and plot, kept so the rows don't jump. It's empty until a poster has focus, and focus starts
+   on the search bar, so the first thing anyone sees is a hole. It also sits above search and
+   chips, far from the row it describes. Intended as a box, not as an empty one.
+   Fix: fill it from the start with the first poster of the first row (or Continue watching), so it
+   is never empty; consider moving it directly above the rows (search and chips first), or
+   letting the focused poster's backdrop carry it (the §12.3 backdrop crossfade, Session 6b).
+2. **The search bar's focus ring is cut off at the top.** The bar is the list's first item
+   (FlashList `ListHeaderComponent`) with no space above it. Focused, it grows 5% (`tvScale`
+   1.05) and draws a 3 dp ring 2 dp outside (`ringOutside`): about 6 dp above its box, outside the
+   list, which clips it. On a 1,050 dp wide bar the 5% grow also adds ~26 dp each side, so the
+   ring looks lopsided against the gutter. Fix: top padding on the list content of at least
+   ring + offset + grow (~8 dp); no grow for full-width items (`scaleTo={1}` or a width rule), ring only.
+   **Same risk on every TV list whose first item is a full-width touchable** (Title page, Home
+   folders, Recents, Album/Artist pages, Network, Telegram): check each with `uiautomator dump`
+   bounds vs the list's bounds, not by eye.
+3. **The first row doesn't fit on screen.** Title (~70 dp) + empty Spotlight (~120) + search (48)
+   + gaps put the first row's posters at ~330 dp of 540; the posters run off the bottom edge and
+   past the 5% safe area (§9 Session 9's margin check). With item 1 fixed, and search and chips
+   tighter on TV, the first row should sit fully on screen on open.
+4. **Blank posters.** The mock's posters are on Wikimedia, which answers **403** to Android's
+   default image client (`okhttp/…` user agent; plain curl gets 200). Real addons' images
+   (metahub, TMDB) don't do this, so it's the mock, but it shows the blank state: a grey card with
+   the name at the bottom and no icon. Fix the mock (host the posters itself); consider sending
+   Glide's own user agent for images too (`USER_AGENT`, as the addon requests do).
+5. Smaller: "See all" sits lower than the row title (it lines up with title + addon name as a
+   block); the addon name "Mock fallback" under every row title repeats on a one-addon setup.
+
+Verify after the fix: screenshot plus `uiautomator dump` on the TV with the owner: ring bounds
+inside the list's bounds, the first row's posters inside the 5% margins, Spotlight text present
+before any D-pad press.
