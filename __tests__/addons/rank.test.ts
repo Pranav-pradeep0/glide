@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
-import { DATA_SAVER, deviceProblem, rankSources } from '../../src/services/addons/rank';
+import { aboveScreen, deviceProblem, rankSources } from '../../src/services/addons/rank';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -60,7 +60,7 @@ describe('ranking (§4.1–4.2)', () => {
             src('a', '[RD download] 1080p'), src('a', '1080p 3D'), src('a', '1080p big', '💾 30 GB'), src('a', '1080p DV'), src('a', '1080p ok'),
         ]).play, { maxBytes: 20e9, hideTags: ['DV'] });
         expect(ranked.map(s => s.stream.name)).toEqual(['1080p ok']);
-        expect(excluded.map(e => e.reason)).toEqual(['Not ready yet', '3D', 'Bigger than your limit', 'Hidden by your settings']);
+        expect(excluded.map(e => e.reason)).toEqual(['Not ready yet', '3D', 'Over size limit', 'Hidden by your filters']);
     });
 
     it('keeps CAM only when nothing else is left', () => {
@@ -86,12 +86,28 @@ describe('ranking (§4.1–4.2)', () => {
             .toEqual(['1080p', '4k', '4k big']);
     });
 
-    it('Data saver keeps sources above 720p or ~1.5 GB an hour from being picked', () => {
-        const { ranked, excluded } = rankSources(buildSources([
-            src('a', '1080p', '💾 2 GB'), src('a', '720p big', '💾 6 GB'), src('a', '720p', '💾 1.2 GB'),
-        ]).play, { runtimeMin: 120, dataSaver: DATA_SAVER });
-        expect(ranked.map(s => s.stream.name)).toEqual(['720p']);
-        expect(excluded.map(e => e.reason)).toEqual(['Too much data for Data saver', 'Too much data for Data saver']);
+    it('Data saver: the smallest file first at each quality, nothing hidden', () => {
+        const r = [src('a', '1080p big', '💾 3 GB'), src('a', '720p', '💾 1.2 GB'), src('a', '1080p small', '💾 1.5 GB')];
+        expect(order(r, { runtimeMin: 120, saveData: true })).toEqual(['1080p small', '1080p big', '720p']);
+        expect(order(r, { runtimeMin: 120 })).toEqual(['1080p big', '1080p small', '720p']);
+    });
+
+    it('puts a dead link last and ranks by the size it really has', () => {
+        const r = buildSources([src('a', '4k', '💾 8 GB'), src('a', '1080p', '💾 4 GB'), src('a', '720p')]).play;
+        const [uhd, hd, sd] = r.map(s => s.stream.url!);
+        const checked = new Map([[uhd, { ok: false }], [sd, { ok: true, bytes: 1e9 }]]);
+        expect(rankSources(r, { runtimeMin: 120, checked }).ranked.map(s => s.stream.url)).toEqual([hd, sd, uhd]);
+        // The 720p's real size makes it a known fit: it now beats a 1080p of unknown size.
+        const unknown = buildSources([src('a', '1080p'), src('a', '720p')]).play;
+        expect(rankSources(unknown, { runtimeMin: 120, checked: new Map([[unknown[1].stream.url!, { ok: true, bytes: 1e9 }]]) }).ranked
+            .map(s => s.quality)).toEqual(['720p', '1080p']);
+    });
+
+    it('puts what is sharper than the screen after the rest, without hiding it', () => {
+        const { ranked, excluded } = rankSources(buildSources([src('a', '4k'), src('a', '1080p')]).play, { screen: 1080 });
+        expect(ranked.map(s => s.quality)).toEqual(['1080p', '4K']);
+        expect(excluded).toEqual([]);
+        expect(order([src('a', '4k'), src('a', '1080p')], { screen: 2160 })).toEqual(['4k', '1080p']);
     });
 
     it('prefers a copy already on the debrid server within a level', () => {
@@ -140,9 +156,9 @@ describe('device check (§4.1)', () => {
     const tv = { avc: 1080, hevc: 1080, vp9: 1080, av1: 0, dv: false, hdr: false };
     const check = (title: string) => deviceProblem(tv, one({ name: 'A', title }));
     it.each([
-        ['Film.2160p.WEB-DL.HEVC', 'Too heavy for this device (4K HEVC)'],
-        ['Film.2160p.WEB-DL', 'Too heavy for this device (4K)'],
-        ['Film.2160p.WEB-DL.AV1', 'Too heavy for this device (4K AV1)'],
+        ['Film.2160p.WEB-DL.HEVC', '4K HEVC not supported'],
+        ['Film.2160p.WEB-DL', '4K not supported'],
+        ['Film.2160p.WEB-DL.AV1', '4K AV1 not supported'],
         ['Film.1080p.WEB-DL.AV1', undefined],
         ['Film.1080p.BluRay.x265', undefined],
         ['Film.1080p.WEB-DL.DV.HEVC', 'Dolby Vision not supported'],
@@ -150,15 +166,14 @@ describe('device check (§4.1)', () => {
         ['Film.WEB-DL', undefined],
     ])('%s → %s', (title, want) => { expect(check(title)).toBe(want); });
 
-    it('caps at the screen, 1080p always allowed, even with a 4K decoder', () => {
+    it('sharper than the screen: ranked after the rest (1080p always allowed), never dimmed', () => {
+        expect(aboveScreen(one({ name: 'A', title: 'Film.2160p.WEB-DL' }), 720)).toBe(true);
+        expect(aboveScreen(one({ name: 'A', title: 'Film.1440p.WEB-DL' }), 1080)).toBe(true);
+        expect(aboveScreen(one({ name: 'A', title: 'Film.1080p.WEB-DL' }), 720)).toBe(false);
+        expect(aboveScreen(one({ name: 'A', title: 'Film.2160p.WEB-DL' }), 2160)).toBe(false);
+        expect(aboveScreen(one({ name: 'A', title: 'Film.2160p.WEB-DL' }))).toBe(false);
         const small = { avc: 2160, hevc: 2160, vp9: 1080, av1: 0, dv: false, hdr: true, screen: 720 };
-        expect(deviceProblem(small, one({ name: 'A', title: 'Film.2160p.WEB-DL.HEVC' }))).toBe('Sharper than this screen shows');
-        expect(deviceProblem(small, one({ name: 'A', title: 'Film.1440p.WEB-DL.HEVC' }))).toBe('Sharper than this screen shows');
-        expect(deviceProblem(small, one({ name: 'A', title: 'Film.1080p.WEB-DL.HEVC' }))).toBeUndefined();
-        expect(deviceProblem({ ...small, screen: 2160 }, one({ name: 'A', title: 'Film.2160p.WEB-DL.HEVC' }))).toBeUndefined();
-        // A 1080p or 1440p phone: no 4K.
-        expect(deviceProblem({ ...small, screen: 1080 }, one({ name: 'A', title: 'Film.2160p.WEB-DL.HEVC' }))).toBe('Sharper than this screen shows');
-        expect(deviceProblem({ ...small, screen: 1440 }, one({ name: 'A', title: 'Film.1440p.WEB-DL.HEVC' }))).toBeUndefined();
+        expect(deviceProblem(small, one({ name: 'A', title: 'Film.2160p.WEB-DL.HEVC' }))).toBeUndefined();
     });
 
     it('says nothing on an APK too old to report', () => {

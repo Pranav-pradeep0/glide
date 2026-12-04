@@ -3,7 +3,7 @@
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { ASSUMED_SPEED, LEVELS, rankSources, type RankContext } from './rank';
+import { ASSUMED_SPEED, LEVELS, matches, rankSources, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -35,6 +35,7 @@ export function storedContext(a: AddonPlayContext): AddonPlayContext {
     delete kept.videoHash;
     delete kept.bytes;
     delete kept.format;
+    delete kept.tags;
     delete kept.fallback;
     delete kept.tries;
     return kept;
@@ -112,6 +113,7 @@ function sourceFields(source: Source): SourceFields {
         videoHash: stream.videoHash,
         bytes: source.bytes,
         format: [source.quality, source.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264')].filter(Boolean).join(' ') || undefined,
+        tags: source.tags,
     };
 }
 
@@ -227,7 +229,7 @@ const done = (answers: Answer[]) =>
     answers.flatMap(a => (a.state === 'done' ? [{ addonId: a.addonId, addonName: a.addonName, streams: a.streams }] : []));
 
 /** Why a Recommended source is there (§3): its reason on the right of the row. */
-export type Why = 'best' | 'fits' | 'size';
+export type Why = 'best' | 'fastest' | 'size';
 
 export interface SourcesView {
     /** Sources listed (playable ones, dimmed included); "14 sources". */
@@ -259,22 +261,24 @@ export interface SourcesView {
 export const qualityLabel = (q: string) => (q === 'Source' ? 'Other' : q);
 
 /**
- * §3 Recommended: the top-ranked source (what Play plays), then the best of each lower quality
- * level, one per level. The ranking already puts sources that failed here or that the connection
- * can't carry last, so a level above the top one is only there because it would stall: not
- * recommended (the tabs still list it). `why`: 'best' when the top one is also the sharpest
- * playable, 'fits' when a sharper one was passed over for the connection. None with under 3.
+ * §3 Recommended: the top-ranked source (what Play plays, "Best quality"), then the best of each
+ * lower quality, one per level; the smallest of those, when smaller than the first, "Fastest start".
+ * A sharper level ranked lower only would stall or waste data, so it isn't offered (the tabs list
+ * it). `ranked`: only sources that can be trusted (no failure, no dead link). None under 3.
  */
 export function recommendedPicks(ranked: Source[]): SourcesView['recommended'] {
     if (ranked.length < 3) { return []; }
     const top = ranked[0];
-    const sharpest = Math.min(...ranked.map(s => LEVELS.indexOf(s.quality)));
-    const out: SourcesView['recommended'] = [{ source: top, why: LEVELS.indexOf(top.quality) <= sharpest ? 'best' : 'fits' }];
+    const out: SourcesView['recommended'] = [{ source: top, why: 'best' }];
     for (const l of LEVELS.slice(LEVELS.indexOf(top.quality) + 1)) {
         const s = l !== 'Source' && ranked.find(x => x.quality === l);
         if (s) { out.push({ source: s, why: 'size' }); }
     }
-    return out.slice(0, 3);
+    const picks = out.slice(0, 3);
+    const rest = picks.slice(1).filter(p => p.source.bytes);
+    const small = rest.reduce<typeof rest[number] | undefined>((a, p) => (!a || p.source.bytes! < a.source.bytes! ? p : a), undefined);
+    if (small && (!top.bytes || small.source.bytes! < top.bytes)) { small.why = 'fastest'; }
+    return picks;
 }
 
 const PICTURE: [string, string][] = [['DV', 'Dolby Vision'], ['HDR10+', 'HDR10+'], ['HDR', 'HDR']];
@@ -291,6 +295,10 @@ export function features(s: Source): string {
 /** Under Play (TV film page): what Play plays, "1080p · HDR · 5.1 · Torrentio · 1.4 GB". */
 export const playLine = (s: Source) =>
     [qualityLabel(s.quality), first(s, PICTURE), first(s, SOUND), s.addonName, s.size].filter(Boolean).join(' · ');
+
+/** Failed here before, or its link was tried just now and is dead. */
+const untrusted = (s: Source, ctx: RankContext) =>
+    ctx.checked?.get(s.stream.url!)?.ok === false || !!ctx.failed?.some(p => matches(s, p));
 
 export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}): SourcesView {
     const { play, external } = buildSources(done(answers));
@@ -313,11 +321,15 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         asked: answers.length,
         loading,
         lastPlayed,
-        recommended: recommendedPicks(ranked.filter(s => s !== lastPlayed)),
+        recommended: recommendedPicks(ranked.filter(s => s !== lastPlayed && !untrusted(s, ctx))),
         tabs,
         tab: shownTab,
         groups,
-        dim: new Map(excluded.map(e => [e.source.stream.url!, e.reason])),
+        dim: new Map([
+            ...excluded.map(e => [e.source.stream.url!, e.reason] as const),
+            // Tried just now and dead: the board's words for an expired link.
+            ...play.filter(s => ctx.checked?.get(s.stream.url!)?.ok === false).map(s => [s.stream.url!, 'Source unavailable'] as const),
+        ]),
         failed: answers.filter(a => a.state === 'error'),
         external,
         nothing: !loading && play.length === 0 && external.length === 0,
@@ -344,6 +356,14 @@ export function autoPick(answers: Answer[], last: LastUsed | undefined, auto: bo
 export function externalLink(s: Stream, tv: boolean): string | undefined {
     const link = (tv && s.androidTvUrl) || s.externalUrl;
     return link && /^(https?|intent):/i.test(link) ? link : undefined;
+}
+
+/** §4: the top `n` ranked links not tried yet ([checkLinks]); not-ready ones never (a request could start their download). */
+export function linksToCheck(answers: Answer[], ctx: RankContext, n = 3): { url: string; headers?: Record<string, string> }[] {
+    const { ranked } = rankSources(buildSources(done(answers)).play, ctx);
+    return ranked.slice(0, n)
+        .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!))
+        .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 
 /**
@@ -424,15 +444,36 @@ export const keepsBuffering = (stallStarts: number[], now: number) =>
     stallStarts.filter(t => now - t < STALL_WINDOW_MS).length >= 2;
 
 const FAILED: Record<FailReason, string> = {
-    error: "Selected source couldn't be opened",
-    notReady: "Selected source isn't ready yet",
-    noFrame: "Selected source didn't start in 15 seconds",
-    slow: 'Selected source is too slow for your connection',
+    error: 'Source unavailable',
+    notReady: 'Source not ready',
+    noFrame: "Source didn't start",
+    slow: 'Source too slow',
 };
 
-/** A source as the switch notice names it: "1080p · Torrentio · 2.1 GB". */
-export const sourceLine = (f: Pick<SourceFields, 'quality' | 'addonName' | 'bytes'>) =>
-    [f.quality && qualityLabel(f.quality), f.addonName, f.bytes && formatFileSize(f.bytes)].filter(Boolean).join(' · ') || 'the next source';
+/**
+ * The error card's "Try instead" (board page 2): the next source, as "1080p" with badges [HDR] [5.1]
+ * and "Torrentio · WEB-DL · 1.4 GB".
+ */
+export function tryInsteadText(f: FallbackSource): { quality: string; badges: string[]; line: string } {
+    const tags = f.tags ?? [];
+    const pick = (list: [string, string][]) => list.find(([t]) => tags.includes(t))?.[1];
+    return {
+        quality: f.quality ? qualityLabel(f.quality) : 'Video',
+        badges: [pick(PICTURE), pick(SOUND)].filter((b): b is string => !!b),
+        line: [f.addonName, KIND.find(t => tags.includes(t)), f.bytes && formatFileSize(f.bytes)].filter(Boolean).join(' · '),
+    };
+}
+
+/** "Try instead"'s Play: the next source, a fresh count of tries (the user chose it). Null: none left. */
+export function insteadParams<P extends PlayParams>(p: P): P | null {
+    const a = p.addon;
+    if (!a?.fallback?.length) { return null; }
+    return fallbackParams({ ...p, addon: { ...a, tries: { n: 1, of: 1 + a.fallback.length } } }, 'error');
+}
+
+/** A source as the switch notice names it: "1080p · Torrentio" (the board's "Loading · 1080p · Torrentio"). */
+export const sourceLine = (f: Pick<SourceFields, 'quality' | 'addonName'>) =>
+    [f.quality && qualityLabel(f.quality), f.addonName].filter(Boolean).join(' · ') || 'the next source';
 
 /**
  * The notice before the next source plays: what happened, then which source plays next.
@@ -440,11 +481,11 @@ export const sourceLine = (f: Pick<SourceFields, 'quality' | 'addonName' | 'byte
  */
 export function switchText(next: AddonPlayContext, secondsLeft?: number): { title: string; detail: string } {
     const t = next.tries!;
-    const count = `source ${t.n} of ${Math.min(t.of, MAX_TRIES)}`;
+    const count = `${t.n} of ${Math.min(t.of, MAX_TRIES)}`;
     const what = sourceLine(next);
     return {
         title: t.why ? FAILED[t.why] : 'Trying another source',
-        detail: secondsLeft !== undefined ? `Playing ${what} in ${secondsLeft} s (${count})` : `Play ${what} next? (${count})`,
+        detail: secondsLeft !== undefined ? `Playing ${what} in ${secondsLeft} s · ${count}` : `Play ${what} next? · ${count}`,
     };
 }
 

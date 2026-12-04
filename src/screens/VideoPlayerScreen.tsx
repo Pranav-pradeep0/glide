@@ -94,7 +94,7 @@ import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
-import { fallbackParams, fasterParams, historyKey, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
+import { fallbackParams, fasterParams, historyKey, insteadParams, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
 import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
 import { PlayRecord, rankContext } from '@/services/addons/playRecord';
@@ -1257,6 +1257,8 @@ export default function VideoPlayerScreen({ route }: Props) {
         }, 1000);
         return () => { clearInterval(id); setLeft(null); };
     }, [hop, autoNext]);
+    // The error card's "Try instead": the next source left (board page 2).
+    const instead = hop ? undefined : addon?.fallback?.[0];
     const switching = hop?.addon?.tries ? switchText(hop.addon, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;
     // Nothing left to try: the list, saying why.
     const tried = (addon?.tries?.n ?? 1) > 1;
@@ -2101,16 +2103,16 @@ export default function VideoPlayerScreen({ route }: Props) {
                 <PlayerNotice
                     {...switching}
                     place="center"
-                    actions={[{ label: autoNext ? 'Play now' : 'Play next source', onPress: () => hopTo(hop) }, { label: 'Choose a source', onPress: switchSource }]}
+                    actions={[{ label: 'Play next', onPress: () => hopTo(hop) }, { label: 'All sources', onPress: switchSource }]}
                 />
             )}
             {/* Not over the "trying another source" notice: that one is already switching. */}
             {!pipPresentationActive && bufferAsk === 'ask' && !hop && (
                 <PlayerNotice
-                    title="Keeps buffering"
-                    detail="Another source may play without stopping."
+                    title="Frequent buffering"
+                    detail="Another source may play more smoothly."
                     place="corner"
-                    actions={[{ label: 'Switch source', onPress: switchFaster }, { label: 'Not now', onPress: () => setBufferAsk('done') }]}
+                    actions={[{ label: 'Switch source', onPress: switchFaster }, { label: 'Dismiss', onPress: () => setBufferAsk('done') }]}
                     bottom={effectiveInsets.bottom + (controlsShown ? 96 : 0)}
                     right={effectiveInsets.right}
                 />
@@ -2125,6 +2127,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     onNext={hasNext ? handleNext : undefined}
                     onChooseSource={addon ? switchSource : undefined}
                     format={addon?.format}
+                    tryInstead={instead ? { ...tryInsteadText(instead), onPlay: () => { const next = insteadParams(route.params); if (next) { hopTo(next); } } } : undefined}
                     onClose={handleGoBack}
                 />
             )}

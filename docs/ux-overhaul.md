@@ -707,6 +707,20 @@ board's strings, then review the full list with the owner before 4.0.0.
    then the addon's own order; size is no longer a tie-break. **Data saver** (Addons settings, on by
    default; also a Turn off/on line in the source list on mobile data): on mobile data or a
    metered network, sources above 720p or ~1.5 GB an hour are dimmed "Too much data for Data saver".
+   **Third check (owner): undone and redone — the board is the truth.** The inline Data saver line
+   crowded the list; the connection was read once; a 720p cap isn't what Data saver means; dim
+   reasons were developer notes. Now: **Data saver** only in Addons settings ("Data saver — On
+   mobile data, choose the smallest file at each quality."): smallest first within each quality,
+   nothing hidden. **Live connection**: native `GlideNetwork` event + `useNetwork()`; the title page
+   re-ranks on a change. **Screen**: sharper than the screen (1080p always allowed) ranks after the
+   rest, never dimmed. **Link check** (`linkCheck.ts`): the top 3 ranked links get a one-byte
+   request as they rank; dead, a web page or a clip under 20 MB → last and dimmed "Source
+   unavailable"; the real size (Content-Range) replaces the label's. Not-ready links are never
+   requested. Recommended: top ("Best quality"), one per lower quality, the smallest of those
+   "Fastest start"; only trusted sources (no failure, no dead link). **Words: the board's** (page 5
+   list, frames win where they differ), owner's change "Theatrical print" for CAM copies. **Error
+   card on addon plays = board page 2** (pulled forward from part 4): icon, title, line, "Try
+   instead" with the next source and its own Play, All sources / Close, Details shows the code.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

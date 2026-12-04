@@ -70,6 +70,13 @@ export function network(): Network {
     }
 }
 
+/** Calls `handle` with the new connection when it changes (Wi-Fi ↔ mobile data). Returns unsubscribe. */
+export function onNetworkChange(handle: (net: Network) => void): () => void {
+    if (!native?.network) { return () => {}; }
+    const sub = new NativeEventEmitter(NativeModules.GlideNative).addListener('GlideNetwork', (net: unknown) => handle(net as Network));
+    return () => sub.remove();
+}
+
 /** The APK's version name (`3.2.1`). */
 export const APP_VERSION: string = native?.versionName ?? '';
 

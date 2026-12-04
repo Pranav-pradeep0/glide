@@ -2,7 +2,8 @@
 import { createMMKV } from 'react-native-mmkv';
 import { network, VIDEO_CAPS, type Network } from '@/native/GlideNative';
 import { useAddonStore } from '@/store/addonStore';
-import { ASSUMED_MOBILE_SPEED, ASSUMED_SPEED, DATA_SAVER, deviceProblem, type PlayedSource, type RankContext } from './rank';
+import { checkedLinks } from './linkCheck';
+import { ASSUMED_MOBILE_SPEED, ASSUMED_SPEED, deviceProblem, type PlayedSource, type RankContext } from './rank';
 import type { Source } from './streams';
 
 export interface Outcome extends PlayedSource { at: number; worked: boolean }
@@ -62,9 +63,11 @@ export function runtimeMinutes(runtime?: string): number | undefined {
 /** Mobile data, or anything Android says is paid for (a phone's hotspot over Wi-Fi). */
 export const onPaidData = (net: Network = network()) => net.kind === 'mobile' || net.metered;
 
-/** What the ranking needs for one title (§4): this device, this title's record, this connection. */
-export function rankContext(meta: { type: string; id: string; runtime?: string }): RankContext {
-    const net = network();
+/**
+ * What the ranking needs for one title (§4): this device, this title's record, this connection
+ * (`net`: pass [useNetwork]'s so a change re-ranks), the links tried so far.
+ */
+export function rankContext(meta: { type: string; id: string; runtime?: string }, net: Network = network()): RankContext {
     return {
         ...PlayRecord.forTitle(`${meta.type}/${meta.id}`),
         deviceProblem: s => deviceProblem(VIDEO_CAPS, s),
@@ -72,6 +75,8 @@ export function rankContext(meta: { type: string; id: string; runtime?: string }
         // Unknown length: a typical one, so size still says what the connection can carry.
         runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),
         speedBps: PlayRecord.speed(net.kind) ?? (net.kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED),
-        dataSaver: onPaidData(net) && useAddonStore.getState().dataSaver ? DATA_SAVER : undefined,
+        saveData: onPaidData(net) && useAddonStore.getState().dataSaver,
+        screen: VIDEO_CAPS?.screen,
+        checked: checkedLinks(),
     };
 }

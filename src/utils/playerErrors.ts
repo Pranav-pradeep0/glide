@@ -1,3 +1,5 @@
+import { IS_TV } from '@/utils/tv';
+
 /**
  * Media3 error code names, grouped into what a person can act on. `server`: the share's host,
  * for a video on a network share. `sourceApp`: the app that sent the video. `addon`: an addon
@@ -53,24 +55,28 @@ export const isEnhancementError = (code: string) => /VIDEO_FRAME_PROCESS/.test(c
 
 /** An addon source's failure in plain words, each ending in what to do; undefined: the general wording fits. */
 function addonError(code: string, format?: string): { title: string; body: string } | undefined {
+    if (code === 'addon_not_ready') {
+        return { title: 'Source not ready', body: "It's still being prepared. Try again later or choose another source." };
+    }
     // These say what to do already.
-    if (/SOURCE_APP_STOPPED|addon_not_ready|LOCAL_NETWORK_DENIED|AUDIO|DRM|NO_PERMISSION/.test(code)) { return undefined; }
+    if (/SOURCE_APP_STOPPED|LOCAL_NETWORK_DENIED|AUDIO|DRM|NO_PERMISSION/.test(code)) { return undefined; }
+    // The board's words (§12.8 page 5).
     if (/UNSUPPORTED|EXCEEDS_CAPABILITIES|DECODER|DECODING/.test(code)) {
-        return { title: `This device can't play this video's format${format ? ` (${format})` : ''}`, body: 'Choose another source.' };
+        return { title: 'Format not supported', body: `This ${IS_TV ? 'TV' : 'phone'} can't play ${format ? `${format} ` : 'this '}video.` };
     }
     if (/BAD_HTTP_STATUS|FILE_NOT_FOUND/.test(code)) {
-        return { title: "This source's link doesn't work", body: 'Its server turned Glide away. The link may have expired. Choose another source.' };
+        return { title: 'Source unavailable', body: 'The link has expired or was removed.' };
     }
     if (/TIMEOUT/.test(code)) {
-        return { title: "This source's server didn't answer", body: 'It may be busy. Try again, or choose another source.' };
+        return { title: 'Source not responding', body: 'Try again or choose another source.' };
     }
     if (/NETWORK|HTTP|CLEARTEXT/.test(code)) {
-        return { title: "Can't reach this source", body: 'Check your connection, or choose another source.' };
+        return { title: "Can't connect", body: 'Check your internet connection.' };
     }
     if (/MALFORMED/.test(code)) {
-        return { title: 'This copy looks damaged', body: 'Part of it could not be read. Choose another source.' };
+        return { title: 'File damaged', body: "Part of this file can't be read." };
     }
-    return { title: "This source couldn't be played", body: 'Choose another source.' };
+    return { title: "Can't play this source", body: '' };
 }
 
 /** Whether pressing Retry can change anything: not for a format, a broken copy, a dead link or a placeholder. */

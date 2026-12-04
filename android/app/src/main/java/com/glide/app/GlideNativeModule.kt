@@ -3,6 +3,7 @@ package com.glide.app
 import android.content.ClipboardManager
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
@@ -27,6 +28,11 @@ import com.glide.app.smb.PhoneSignIn
 class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
     init {
+        // Wi-Fi ↔ mobile data while a page is open: the sources re-rank ([EVENT_NETWORK]).
+        reactContext.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = emitNetwork()
+            override fun onLost(network: Network) = emitNetwork()
+        })
         reactContext.addActivityEventListener(object : BaseActivityEventListener() {
             override fun onNewIntent(intent: Intent) {
                 take(intent)?.let {
@@ -71,6 +77,12 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
             putString("kind", kind)
             putBoolean("metered", cm?.isActiveNetworkMetered ?: false)
         }
+    }
+
+    private fun emitNetwork() {
+        if (!reactApplicationContext.hasActiveReactInstance()) return
+        reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+            ?.emit(EVENT_NETWORK, network())
     }
 
     /** The text shared to start the app, once: null after the first call. */
@@ -120,6 +132,7 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
         const val API_LEVEL = 36
         const val EVENT_SHARED_TEXT = "GlideSharedText"
         const val EVENT_PHONE_LINK = "GlidePhoneLink"
+        const val EVENT_NETWORK = "GlideNetwork"
     }
 
     class Package : ReactPackage {

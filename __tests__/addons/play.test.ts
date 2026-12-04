@@ -142,7 +142,7 @@ describe('episodes (S5, 8.2)', () => {
             videoPath: 'https://x/v.mkv', videoName: 'The Show S01E02', cleanTitle: 'The Show', imdbId: undefined,
             playMode: 'normal', external: { headers: { Referer: 'https://x/' } },
             addon: {
-                addonId: 'a', addonName: 'A', type: 'series', metaId: 'tt1', videoId: 'tt1:1:2', title: 'The Show', poster: 'https://p/show.jpg',
+                addonId: 'a', addonName: 'A', tags: [], type: 'series', metaId: 'tt1', videoId: 'tt1:1:2', title: 'The Show', poster: 'https://p/show.jpg',
                 season: 1, episode: 2, bingeGroup: 'g', quality: '1080p',
                 subtitles: [{ id: 's', url: 'https://x/s.srt', lang: 'eng' }], filename: 'v.mkv', videoSize: 5, videoHash: undefined,
                 releaseGroup: undefined, bytes: 5, format: '1080p', fallback: undefined, tries: undefined,
@@ -252,14 +252,14 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
 
     it('the top-ranked first (what Play plays), then one per lower level', () => {
         expect(recommendedPicks([best, big, small, sd]).map(p => [p.source.stream.url, p.why]))
-            .toEqual([['https://1', 'best'], ['https://3', 'size'], ['https://4', 'size']]);
+            .toEqual([['https://1', 'best'], ['https://3', 'size'], ['https://4', 'fastest']]);
         expect(recommendedPicks([uhd, best, small]).map(p => [p.source.stream.url, p.why]))
-            .toEqual([['https://5', 'best'], ['https://1', 'size'], ['https://3', 'size']]);
+            .toEqual([['https://5', 'best'], ['https://1', 'size'], ['https://3', 'fastest']]);
     });
 
     it('a sharper level ranked lower (too heavy, failed here) is passed over and not recommended', () => {
         expect(recommendedPicks([best, small, uhd]).map(p => [p.source.stream.url, p.why]))
-            .toEqual([['https://1', 'fits'], ['https://3', 'size']]);
+            .toEqual([['https://1', 'best'], ['https://3', 'fastest']]);
     });
 
     it('none under 3 playable', () => {

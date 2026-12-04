@@ -528,11 +528,11 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         expect(host(second.videoPath)).toBe('/fallback/resolve/gf%3Athree');
         expect(second.addon.tries).toEqual({ n: 2, of: 4, why: 'error' });
         expect(second.addon.bytes).toBe(1.6e9);
-        expect(play.switchText(second.addon, 5)).toEqual({ title: "Selected source couldn't be opened", detail: `Playing ${play.sourceLine(second.addon)} in 5 s (source 2 of 3)` });
-        expect(play.sourceLine(second.addon)).toBe("1080p · Mock fallback · 1.49 GB");
+        expect(play.switchText(second.addon, 5)).toEqual({ title: 'Source unavailable', detail: `Playing ${play.sourceLine(second.addon)} in 5 s · 2 of 3` });
+        expect(play.sourceLine(second.addon)).toBe('1080p · Mock fallback');
         const third = play.fallbackParams(second, 'notReady');
         expect(host(third.videoPath)).toBe('/fallback/hang/gf%3Athree');
-        expect(play.switchText(third.addon)).toEqual({ title: "Selected source isn't ready yet", detail: `Play ${play.sourceLine(third.addon)} next? (source 3 of 3)` });
+        expect(play.switchText(third.addon)).toEqual({ title: 'Source not ready', detail: `Play ${play.sourceLine(third.addon)} next? · 3 of 3` });
         // The 720p that works is left: still, 3 tries are the limit.
         expect(third.addon.fallback).toHaveLength(1);
         expect(play.fallbackParams(third, 'noFrame')).toBeNull();
@@ -545,7 +545,7 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         const first = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
         const next = play.fallbackParams(first, 'noFrame');
         expect(next.addon.quality).toBe('720p');
-        expect(play.switchText(next.addon, 1).title).toBe("Selected source didn't start in 15 seconds");
+        expect(play.switchText(next.addon, 1).title).toBe("Source didn't start");
         expect(play.fallbackParams(next, 'error')).toBeNull();
         const alone = play.playerParams(meta, undefined, ranked[1], undefined);
         expect([alone.addon.tries, play.fallbackParams(alone, 'error')]).toEqual([undefined, null]);
@@ -596,12 +596,12 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
 
     it('the error card on an addon play speaks of sources; Retry only where it can help', () => {
         expect(describePlayerError('ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES', undefined, undefined, { format: '4K HEVC' }))
-            .toEqual({ title: "This device can't play this video's format (4K HEVC)", body: 'Choose another source.' });
-        expect(describePlayerError('ERROR_CODE_IO_BAD_HTTP_STATUS', undefined, undefined, {}).title).toBe("This source's link doesn't work");
-        expect(describePlayerError('ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT', undefined, undefined, {}).title).toBe("This source's server didn't answer");
-        expect(describePlayerError('ERROR_CODE_IO_NETWORK_CONNECTION_FAILED', undefined, undefined, {}).title).toBe("Can't reach this source");
-        expect(describePlayerError('Playback error', undefined, undefined, {}).title).toBe("This source couldn't be played");
-        expect(describePlayerError('addon_not_ready', undefined, undefined, {}).title).toBe("This source isn't ready yet");
+            .toEqual({ title: 'Format not supported', body: "This phone can't play 4K HEVC video." });
+        expect(describePlayerError('ERROR_CODE_IO_BAD_HTTP_STATUS', undefined, undefined, {}).title).toBe('Source unavailable');
+        expect(describePlayerError('ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT', undefined, undefined, {}).title).toBe('Source not responding');
+        expect(describePlayerError('ERROR_CODE_IO_NETWORK_CONNECTION_FAILED', undefined, undefined, {}).title).toBe("Can't connect");
+        expect(describePlayerError('Playback error', undefined, undefined, {}).title).toBe("Can't play this source");
+        expect(describePlayerError('addon_not_ready', undefined, undefined, {}).title).toBe('Source not ready');
         // A local file keeps its wording, without "decoder".
         expect(describePlayerError('ERROR_CODE_DECODER_INIT_FAILED').body).not.toMatch(/decoder/i);
         expect(['ERROR_CODE_IO_NETWORK_CONNECTION_FAILED', 'ERROR_CODE_AUDIO_UNSUPPORTED', 'Playback error'].map(retryHelps)).toEqual([true, true, true]);

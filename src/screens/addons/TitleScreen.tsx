@@ -2,7 +2,7 @@
 // seasons and episodes, and the source sheet (S6). A live channel (S5b, 8.6) gets its logo, LIVE,
 // Watch live, its feeds and more channels. TV (S9): the backdrop at the right, the details in a
 // column at the left, episodes under them, and the sheet as a panel at the right edge.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -20,6 +20,8 @@ import {
     savedKey, seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
 import { rankContext } from '@/services/addons/playRecord';
+import { LinkChecks } from '@/services/addons/linkCheck';
+import { useNetwork } from '@/hooks/useNetwork';
 import { discoverRows, targets } from '@/services/addons/route';
 import type { Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Row, Video } from '@/services/addons/types';
@@ -92,13 +94,15 @@ export default function TitleScreen({ navigation, route }: Props) {
     const closeSheet = useCallback(() => navigation.setParams({ sheet: undefined }), [navigation]);
     // A film's sources sit under Play (S5): asked once the details are in, and again when the
     // player sends us back for another source (`sheet.at`: fresh links).
-    const filmSources = useSources(meta ?? NO_META, meta && film ? filmVideoId(meta) : '', details?.addonId,
-        !!meta && film && details?.loading === false, sheet?.at);
-    const channel = !!meta && isChannel(meta);
-    // Re-read after each play (`history` changes then): the record and speed may have moved; and
-    // when Data saver is switched.
+    // Re-ranked after each play (`history`: the record and speed may have moved), when Data saver
+    // is switched, when the connection changes, and as links are tried.
     const dataSaver = useAddonStore(s => s.dataSaver);
-    const ranking = useMemo(() => (meta ? rankContext(meta) : {}), [meta, history, dataSaver]);
+    const net = useNetwork();
+    const checks = useSyncExternalStore(LinkChecks.subscribe, LinkChecks.version);
+    const ranking = useMemo(() => (meta ? rankContext(meta, net) : {}), [meta, history, dataSaver, net, checks]);
+    const filmSources = useSources(meta ?? NO_META, meta && film ? filmVideoId(meta) : '', details?.addonId,
+        !!meta && film && details?.loading === false, sheet?.at, ranking);
+    const channel = !!meta && isChannel(meta);
     // The player also gets the next sources, tried when this one fails to start (docs/ux-overhaul.md §6):
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.
     const play = useCallback((source: Source, video?: Video, answers: Answer[] | null | undefined = filmSources.answers) => {

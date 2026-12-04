@@ -25,8 +25,12 @@ export interface RankContext {
     runtimeMin?: number;
     /** Measured download speed on this kind of connection, bytes per second. None: [ASSUMED_SPEED]. */
     speedBps?: number;
-    /** Data saver on mobile data: the best level and the most bytes per second of video allowed. */
-    dataSaver?: { maxQuality: string; maxRate: number };
+    /** Data saver on mobile data: the smallest file first at each quality. Nothing is hidden. */
+    saveData?: boolean;
+    /** The panel's height in pixels: sharper than it (1080p always allowed) goes after the rest. */
+    screen?: number;
+    /** Links already tried with a tiny request, by URL ([checkLink]): dead ones go last, real sizes win. */
+    checked?: ReadonlyMap<string, LinkCheck>;
     /** User rules (§4.4). */
     maxBytes?: number;
     maxQuality?: string;
@@ -45,8 +49,9 @@ export const ASSUMED_MOBILE_SPEED = 8e6 / 8;
  * room for the speed to dip and for seeking. At 80% a source played fine on paper and stalled.
  */
 export const HEADROOM = 0.5;
-/** Data saver: up to 720p and about 1.5 GB an hour. */
-export const DATA_SAVER = { maxQuality: '720p', maxRate: 1.5e9 / 3600 };
+
+/** A link tried with a one-byte request: it answered with video, and the file's real size. */
+export interface LinkCheck { ok: boolean; bytes?: number }
 
 export interface Excluded { source: Source; reason: string }
 
@@ -63,19 +68,23 @@ const HEIGHT: Record<string, number> = { '4K': 2160, '1440p': 1440, '1080p': 108
 /**
  * §4.1 "device can't play it well", from what the device reports ([VideoCaps]); undefined when it
  * can or the label doesn't say. Unknown codec: the better of HEVC and H.264. AV1 also has Glide's
- * own software decoder, fine up to 1080p, never at 4K. Never sharper than the screen, but 1080p always
- * allowed (owner, 2026-12-04: on a 720p TV it still looks sharper than 720p); more is data for nothing.
+ * own software decoder, fine up to 1080p, never at 4K. The words are the board's (§12.8 page 5).
  */
 export function deviceProblem(caps: VideoCaps | null, s: Source): string | undefined {
     if (!caps) { return undefined; }
     if (s.tags.includes('DV') && !s.tags.includes('HDR') && !caps.dv) { return 'Dolby Vision not supported'; }
     const need = HEIGHT[s.quality];
     if (!need) { return undefined; }
-    if (caps.screen && need > Math.max(caps.screen, 1080)) { return 'Sharper than this screen shows'; }
     const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
     const has = codec === 'AV1' ? Math.max(caps.av1, 1080) : codec === 'HEVC' ? caps.hevc : codec === 'H.264' ? caps.avc : Math.max(caps.hevc, caps.avc);
-    return has < need ? `Too heavy for this device (${s.quality}${codec ? ` ${codec}` : ''})` : undefined;
+    return has < need ? `${s.quality}${codec ? ` ${codec}` : ''} not supported` : undefined;
 }
+
+/**
+ * Sharper than the screen: plays, but the extra is data for nothing. 1080p is always allowed (owner,
+ * 2026-12-04: on a 720p TV it still looks sharper than 720p). Ranked after the rest, never dimmed.
+ */
+export const aboveScreen = (s: Source, screen?: number) => !!screen && (HEIGHT[s.quality] ?? 0) > Math.max(screen, 1080);
 
 /** §4.1: why this source is never picked by itself, or undefined. CAM is handled by the caller. */
 function exclusion(s: Source, ctx: RankContext): string | undefined {
@@ -83,34 +92,34 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
     const device = ctx.deviceProblem?.(s);
     if (device) { return device; }
     if (s.tags.includes('3D')) { return '3D'; }
-    if (ctx.maxBytes && s.bytes && s.bytes > ctx.maxBytes) { return 'Bigger than your limit'; }
-    if (ctx.maxQuality && level(s) < LEVELS.indexOf(ctx.maxQuality) && level(s) < LEVELS.indexOf('Source')) { return 'Above your quality limit'; }
-    if (ctx.hideTags?.some(t => s.tags.includes(t))) { return 'Hidden by your settings'; }
-    const saver = ctx.dataSaver;
-    if (saver && (level(s) < LEVELS.indexOf(saver.maxQuality)
-        || (ctx.runtimeMin && s.bytes && s.bytes / (ctx.runtimeMin * 60) > saver.maxRate))) { return 'Too much data for Data saver'; }
+    if (ctx.maxBytes && s.bytes && s.bytes > ctx.maxBytes) { return 'Over size limit'; }
+    if (ctx.maxQuality && level(s) < LEVELS.indexOf(ctx.maxQuality) && level(s) < LEVELS.indexOf('Source')) { return 'Over quality limit'; }
+    if (ctx.hideTags?.some(t => s.tags.includes(t))) { return 'Hidden by your filters'; }
     return undefined;
 }
 
 /** The ordered checks of §4.2: each one only breaks the previous one's ties. Lower sorts first. */
 function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number): number[] {
-    const failed = ctx.failed?.some(p => matches(s, p));
+    const check = ctx.checked?.get(s.stream.url!);
+    const failed = check?.ok === false || ctx.failed?.some(p => matches(s, p));
+    const bytes = check?.bytes ?? s.bytes;
     const worked = !failed && ctx.worked?.some(p => matches(s, p));
     const lang = !ctx.language || (!s.languages.length && !s.multi) || s.multi || s.languages.includes(ctx.language) ? 0 : 1;
     // An upscale says Blu-ray or WEB but is a stretched smaller copy: rank it as unknown.
     const type = s.tags.includes('Upscaled') ? -1 : SOURCE_TYPES.findIndex(t => s.tags.includes(t));
     // Fits the connection with room to spare (0), size unknown (1), too heavy (2). No length: no check.
-    const need = ctx.runtimeMin && s.bytes ? s.bytes / (ctx.runtimeMin * 60) : undefined;
+    const need = ctx.runtimeMin && bytes ? bytes / (ctx.runtimeMin * 60) : undefined;
     const fit = !ctx.runtimeMin ? 0 : need === undefined ? 1 : need <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
     const hdr = s.tags.some(t => t === 'HDR' || t === 'DV' || t === 'HDR10+');
     return [
-        // A source that failed here, or one the connection can't carry, only stalls: never first,
-        // whatever its quality. One of unknown size is a guess: after those known to fit.
+        // A source that failed here (or whose link is dead now), or one the connection can't carry,
+        // only stalls: never first, whatever its quality. Unknown size is a guess: after known fits.
         failed ? 1 : 0,
         fit,
+        aboveScreen(s, ctx.screen) ? 1 : 0,
         level(s),
-        // Among those too heavy, the lighter stalls less.
-        fit === 2 ? need! : 0,
+        // Among those too heavy, the lighter stalls less. Data saver: the smallest at each quality.
+        fit === 2 ? need! : ctx.saveData ? bytes ?? Infinity : 0,
         worked ? 0 : 1,
         // A debrid copy already on the server starts at once; an unmarked one may still be fetched.
         s.ready === true ? 0 : 1,
@@ -136,7 +145,7 @@ export function rankSources(sources: Source[], ctx: RankContext = {}): { ranked:
         if (reason) { excluded.push({ source: s, reason }); } else { ok.push(s); }
     }
     if (ok.some(s => !s.tags.includes('CAM'))) {
-        for (const s of ok) { if (s.tags.includes('CAM')) { excluded.push({ source: s, reason: 'Camera recording' }); } }
+        for (const s of ok) { if (s.tags.includes('CAM')) { excluded.push({ source: s, reason: 'Theatrical print' }); } }
         ok = ok.filter(s => !s.tags.includes('CAM'));
     }
     const addons = [...new Set(sources.map(s => s.addonId))];

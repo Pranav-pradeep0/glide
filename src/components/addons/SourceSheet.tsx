@@ -11,10 +11,9 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { onPaidData } from '@/services/addons/playRecord';
-import { useAddonStore } from '@/store/addonStore';
+import { checkLinks } from '@/services/addons/linkCheck';
 import {
-    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, qualityLabel, sourcesView, type Answer, type SourcesView, type Why,
+    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView, type Why,
 } from '@/services/addons/play';
 import type { RankContext } from '@/services/addons/rank';
 import type { LastUsed, Source } from '@/services/addons/streams';
@@ -32,9 +31,9 @@ const videoOf = (meta: Meta | MetaPreview, videoId: string) =>
 /**
  * Asks every addon for this video's sources while `enabled`; again when `round` changes (fresh
  * links: debrid links expire). `answers` is null until the engine names who it asks, [] when no
- * addon offers sources for it.
+ * addon offers sources for it. With `ranking`, the top links are tried as they rank (§4).
  */
-export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonId: string | undefined, enabled: boolean, round?: number) {
+export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonId: string | undefined, enabled: boolean, round?: number, ranking?: RankContext) {
     const [answers, setAnswers] = useState<Answer[] | null>(null);
     const abort = useRef<AbortController | null>(null);
     const video = videoOf(meta, videoId);
@@ -60,6 +59,11 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         ask();
         return () => abort.current?.abort();
     }, [ask, enabled, round]);
+
+    // A new top (more answers, a result, another connection) gets tried too; each link once.
+    useEffect(() => {
+        if (answers && ranking && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking)); }
+    }, [answers, ranking, meta]);
 
     // After Stop the controller is spent: a Retry gets a new one.
     const fresh = () => {
@@ -88,7 +92,7 @@ export type Sources = ReturnType<typeof useSources>;
 
 const WHY: Record<Exclude<Why, 'size'>, { icon: IconName; label: string }> = {
     best: { icon: 'star', label: 'Best quality' },
-    fits: { icon: 'wifi', label: 'Best for your connection' },
+    fastest: { icon: 'zap', label: 'Fastest start' },
 };
 
 /** True once `on` has held for `ms`: placeholders only for waits long enough to notice. */
@@ -128,10 +132,6 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
     const { colors } = useTheme();
     const [tab, setTab] = useState<string | null>(null);
     const view = sourcesView(answers ?? [], tab, last, ranking);
-    // On mobile data: say whether Data saver is on, with a switch right here.
-    const [paid] = useState(() => onPaidData());
-    const dataSaver = useAddonStore(s => s.dataSaver);
-    const setDataSaver = useAddonStore(s => s.setDataSaver);
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
@@ -139,7 +139,7 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
     const focusUrl = focusFirst ? (view.recommended[0]?.source.stream.url ?? view.lastPlayed?.stream.url ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
     const openOutside = (s: Source) => {
         const link = externalLink(s.stream, IS_TV);
-        if (link) { Linking.openURL(link).catch(() => showSnackbar({ text: "Couldn't open it", tone: 'reject' })); }
+        if (link) { Linking.openURL(link).catch(() => showSnackbar({ text: "Couldn't open the app", tone: 'reject' })); }
     };
 
     return (
@@ -159,8 +159,8 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                 <View style={[styles.notice, { backgroundColor: `${colors.error}1A` }]}>
                     <Feather name="alert-circle" size={18} color={colors.error} />
                     <View style={styles.flex}>
-                        <Text style={[type.row, { color: colors.text }]}>{notice === 'notReady' ? "That source isn't ready yet" : "That source didn't play"}</Text>
-                        <Text style={[type.caption, { color: colors.textSecondary }]}>Choose another one below.</Text>
+                        <Text style={[type.row, { color: colors.text }]}>{notice === 'notReady' ? 'Source not ready' : "That source didn't play"}</Text>
+                        <Text style={[type.caption, { color: colors.textSecondary }]}>{notice === 'notReady' ? 'Choose another source or try again later.' : 'Choose another one below.'}</Text>
                     </View>
                 </View>
             )}
@@ -171,15 +171,6 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                         {answers ? `${view.answered} of ${view.asked} addons answered` : 'Finding sources…'}
                     </Text>
                     {!!answers && <Button label="Stop" onPress={onStop} />}
-                </View>
-            )}
-            {paid && !live && (
-                <View style={styles.status}>
-                    <Feather name="smartphone" size={16} color={colors.textSecondary} />
-                    <Text style={[type.body, styles.flex, { color: colors.textSecondary }]}>
-                        {dataSaver ? 'Mobile data · Data saver: up to 720p' : 'Mobile data · Data saver off'}
-                    </Text>
-                    <Button label={dataSaver ? 'Turn off' : 'Turn on'} onPress={() => setDataSaver(!dataSaver)} />
                 </View>
             )}
             {!live && view.lastPlayed && (
@@ -263,8 +254,8 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
             {answers && answers.length > 0 && view.nothing && (
                 <View style={styles.nothing}>
                     <Feather name="film" size={32} color={colors.textSecondary} />
-                    <Text style={[type.heading, { color: colors.text }]}>No sources to play</Text>
-                    <Text style={[type.body, styles.center, { color: colors.textSecondary }]}>Your addons didn't find a link Glide can play for this one.</Text>
+                    <Text style={[type.heading, { color: colors.text }]}>No sources found</Text>
+                    <Text style={[type.body, styles.center, { color: colors.textSecondary }]}>Your addons have no playable sources for this title.</Text>
                     <View style={styles.actions}>
                         <Button label="Manage addons" onPress={onManage} />
                         <Button label="Try again" variant="primary" preferFocus={focusFirst} onPress={onTryAgain} />
@@ -273,7 +264,7 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
             )}
             {answers?.length === 0 && (
                 <View style={styles.nothing}>
-                    <Text style={[type.body, styles.center, { color: colors.textSecondary }]}>No addon offers sources for this.</Text>
+                    <Text style={[type.body, styles.center, { color: colors.textSecondary }]}>No addon provides sources for this title</Text>
                     <Button label="Manage addons" onPress={onManage} />
                 </View>
             )}
@@ -430,7 +421,7 @@ export function SourceSheet({ request, ...rest }: SheetProps) {
 }
 
 function SheetBody({ request, meta, metaAddonId, last, ranking, sources, onPlay, onManage }: Omit<SheetProps, 'request' | 'onClose'> & { request: SheetRequest }) {
-    const own = useSources(meta, request.videoId, metaAddonId, !sources);
+    const own = useSources(meta, request.videoId, metaAddonId, !sources, undefined, ranking);
     const { answers, video, retry, tryAgain, stop } = sources ?? own;
     const played = useRef(false);
 

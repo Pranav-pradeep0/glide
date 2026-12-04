@@ -111,17 +111,13 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
                             toggle={{ value: allowAdult, onChange: setAllowAdult }}
                         />
                         <ListRow
-                            title="Try the next source by itself"
-                            caption={autoNextSource
-                                ? "On: when a source won't start, the next best one plays after 5 seconds"
-                                : "Off: when a source won't start, Glide asks what to do"}
+                            title="Try the next source automatically"
+                            caption="When a source fails to start, play the next one after 5 seconds."
                             toggle={{ value: autoNextSource, onChange: setAutoNextSource }}
                         />
                         <ListRow
-                            title="Data saver on mobile data"
-                            caption={dataSaver
-                                ? 'On: on mobile data, sources up to 720p and about 1.5 GB an hour'
-                                : 'Off: mobile data picks sources like Wi-Fi does'}
+                            title="Data saver"
+                            caption="On mobile data, choose the smallest file at each quality."
                             toggle={{ value: dataSaver, onChange: setDataSaver }}
                         />
                     </ListGroup>
