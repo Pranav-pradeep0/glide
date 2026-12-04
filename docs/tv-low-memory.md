@@ -339,7 +339,9 @@ bench build, `scripts/mem-profile.sh` (rows in `reports/mem-profile.csv`):**
   Dolby-Vision-only copies and 4K AV1 (correct), keeps 1080p AV1 for dav1d (software, on a 1 GB
   TV: untested), and **allows 4K HEVC/H.264**: the decoder can, but the screen is 720p, so a 4K
   copy costs 4× the data for no gain. Quality comes first in the ranking, so 4K wins whenever it
-  fits the connection. Owner to decide whether the screen size should cap quality.
+  fits the connection. **Owner, same day: on a 720p screen or smaller, 1080p at most** (the best
+  such a screen shows). `VideoCaps` now reports the panel's height (largest display mode, not the UI
+  size), `deviceProblem()` rules out 1440p/4K as "Sharper than this screen shows"; `API_LEVEL` 35.
 - Frames (`dumpsys gfxinfo`, D-pad injected at 200 ms): **Discover** 503 frames, janky **15.7%**,
   90th **18 ms**, 99th 26 ms. **Home** with a folder opened and closed 8 times: 894 frames, janky
   **13.8%**, 90th **21 ms**, 99th 109 ms. **Home focus moves only** (search, folder, sort, rail):

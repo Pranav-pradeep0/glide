@@ -9,7 +9,8 @@ import android.view.WindowManager
 /**
  * What this device plays well, for picking a source (docs/ux-overhaul.md §4.1): per codec, the
  * tallest 16:9 picture its hardware decodes at 24 fps (0: none); a Dolby Vision decoder; an HDR
- * screen. Glide's own software decoders (dav1d) aren't counted: the ranking decides about those.
+ * screen; the panel's height (its largest mode's short side, not the UI's: 4K TVs often draw their
+ * menus at 1080p). Glide's own software decoders (dav1d) aren't counted: the ranking decides about those.
  */
 object VideoCaps {
     private val HEIGHTS = intArrayOf(2160, 1440, 1080, 720, 480)
@@ -33,6 +34,7 @@ object VideoCaps {
             "av1" to tallest("video/av01"),
             "dv" to (tallest("video/dolby-vision") > 0),
             "hdr" to (display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true),
+            "screen" to (display?.supportedModes?.maxOfOrNull { minOf(it.physicalWidth, it.physicalHeight) } ?: 0),
         )
     }
 

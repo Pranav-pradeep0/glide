@@ -93,7 +93,7 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
 
     companion object {
         const val NAME = "GlideNative"
-        const val API_LEVEL = 34
+        const val API_LEVEL = 35
         const val EVENT_SHARED_TEXT = "GlideSharedText"
         const val EVENT_PHONE_LINK = "GlidePhoneLink"
     }

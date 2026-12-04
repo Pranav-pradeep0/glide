@@ -52,13 +52,15 @@ const HEIGHT: Record<string, number> = { '4K': 2160, '1440p': 1440, '1080p': 108
 /**
  * §4.1 "device can't play it well", from what the device reports ([VideoCaps]); undefined when it
  * can or the label doesn't say. Unknown codec: the better of HEVC and H.264. AV1 also has Glide's
- * own software decoder, fine up to 1080p, never at 4K.
+ * own software decoder, fine up to 1080p, never at 4K. A 720p screen or smaller: 1080p at most (owner,
+ * 2026-12-04): the best such a screen shows, sharper than 720p; more is data for nothing.
  */
 export function deviceProblem(caps: VideoCaps | null, s: Source): string | undefined {
     if (!caps) { return undefined; }
     if (s.tags.includes('DV') && !s.tags.includes('HDR') && !caps.dv) { return "This device can't show Dolby Vision"; }
     const need = HEIGHT[s.quality];
     if (!need) { return undefined; }
+    if (caps.screen && caps.screen <= 720 && need > 1080) { return `Sharper than this screen shows (${s.quality})`; }
     const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
     const has = codec === 'AV1' ? Math.max(caps.av1, 1080) : codec === 'HEVC' ? caps.hevc : codec === 'H.264' ? caps.avc : Math.max(caps.hevc, caps.avc);
     return has < need ? `Too heavy for this device (${s.quality}${codec ? ` ${codec}` : ''})` : undefined;

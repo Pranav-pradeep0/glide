@@ -138,6 +138,14 @@ describe('device check (§4.1)', () => {
         ['Film.WEB-DL', undefined],
     ])('%s → %s', (title, want) => { expect(check(title)).toBe(want); });
 
+    it('caps a 720p screen at 1080p, even with a 4K decoder', () => {
+        const small = { avc: 2160, hevc: 2160, vp9: 1080, av1: 0, dv: false, hdr: true, screen: 720 };
+        expect(deviceProblem(small, one({ name: 'A', title: 'Film.2160p.WEB-DL.HEVC' }))).toBe('Sharper than this screen shows (4K)');
+        expect(deviceProblem(small, one({ name: 'A', title: 'Film.1440p.WEB-DL.HEVC' }))).toBe('Sharper than this screen shows (1440p)');
+        expect(deviceProblem(small, one({ name: 'A', title: 'Film.1080p.WEB-DL.HEVC' }))).toBeUndefined();
+        expect(deviceProblem({ ...small, screen: 2160 }, one({ name: 'A', title: 'Film.2160p.WEB-DL.HEVC' }))).toBeUndefined();
+    });
+
     it('says nothing on an APK too old to report', () => {
         expect(deviceProblem(null, one({ name: 'A', title: 'Film.2160p.HEVC' }))).toBeUndefined();
     });
