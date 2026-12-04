@@ -54,20 +54,29 @@ export function buildSources(results: AddonStreams[]): { play: Source[]; externa
     return { play, external };
 }
 
+// Pixel heights before words: "4K Remastered BluRay 1080p" is a 1080p copy. "TC1080P", "1080i" count.
 const QUALITIES: [RegExp, string][] = [
-    [/\b(4320p|8k|2160p|4k|uhd)\b/i, '4K'],
-    [/\b1440p\b/i, '1440p'],
-    [/\b(1080p|fhd)\b/i, '1080p'],
-    [/\b720p\b/i, '720p'],
-    [/\b(576p|480p|360p|sd)\b/i, 'SD'],
+    [/(?<!\d)(4320|2160)[pi]\b/i, '4K'],
+    [/(?<!\d)1440[pi]\b/i, '1440p'],
+    [/(?<!\d)1080[pi]\b/i, '1080p'],
+    [/(?<!\d)720[pi]\b/i, '720p'],
+    [/(?<!\d)(576|480|360)[pi]\b/i, 'SD'],
+    [/\b(8k|4k|uhd)\b/i, '4K'],
+    // Case matters: "QHD" is 1440p (AIOStreams), "qHD" in a release name is 540p.
+    [/\bQHD\b/, '1440p'],
+    [/\bfhd\b/i, '1080p'],
+    [/\bsd\b/i, 'SD'],
 ];
 
-/** `4K` … `SD` from labels; odd heights (`960p`, `400p`) by size; DVD copies are SD. */
+/** `4K` … `SD` from labels; `1920x800` by width; odd heights (`960p`) by size; DVD copies are SD. */
 function qualityOf(text: string): string | undefined {
     const known = QUALITIES.find(([re]) => re.test(text))?.[1];
     if (known) { return known; }
+    const w = Number(/\b(\d{3,4})x\d{3,4}\b/i.exec(text)?.[1] ?? 0);
+    if (w) { return w >= 3200 ? '4K' : w >= 2400 ? '1440p' : w >= 1800 ? '1080p' : w >= 1200 ? '720p' : 'SD'; }
+    // Above 4320 it's a typo ("7200p"), not a size.
     const h = Number(/\b(\d{3,4}) ?px?\b/i.exec(text)?.[1] ?? 0);
-    if (h) { return h >= 2000 ? '4K' : h >= 1300 ? '1440p' : h >= 1000 ? '1080p' : h >= 700 ? '720p' : 'SD'; }
+    if (h && h <= 4320) { return h >= 2000 ? '4K' : h >= 1300 ? '1440p' : h >= 1000 ? '1080p' : h >= 700 ? '720p' : 'SD'; }
     return /\bdvd(rip|r|5|9)?\b/i.test(text) ? 'SD' : undefined;
 }
 
@@ -85,20 +94,20 @@ const TAGS: [RegExp, string][] = [
 
 // Source type and release flags (docs/ux-overhaul.md §4.3). Badges, never groups.
 const KINDS: [RegExp, string][] = [
-    [/\b(bd|uhd)?-?remux\b/i, 'Remux'],
-    [/\b(blu-?ray|bdrip|brrip|bdmux)\b/i, 'Blu-ray'],
-    // Plain "WEB" is how scene releases name a WEB-DL; "WEB-Rip" is not one.
-    [/\bweb(-?dl|-?mux)?\b(?![-. ]?rip)/i, 'WEB-DL'],
+    [/\b(4k)?(bd|uhd)?-?remux\b/i, 'Remux'],
+    [/\b(blu-?ray|bd|bd-?rm|bd ?-?rip|br-?rip|bdmux)\b/i, 'Blu-ray'],
+    // Plain "WEB" is how scene releases name a WEB-DL; "WEB-Rip" is not one, nor "Madame Web ... WEBRip".
+    [/\bweb(-?dl|-?mux)?\b(?![-. ]?rip)(?![\s\S]*\bweb-?rip\b)/i, 'WEB-DL'],
     [/\bweb-?rip\b/i, 'WEBRip'],
-    [/\b(hdtv|pdtv|tvrip|satrip)\b/i, 'HDTV'],
+    [/\b(hdtv(rip)?|pdtv|tv-?rip|sat-?rip|dvb)\b/i, 'HDTV'],
 ];
 /** Best first; the ranking compares positions. */
 export const SOURCE_TYPES = KINDS.map(([, t]) => t);
 
 const FLAGS: [RegExp, string][] = [
-    // Cinema recordings and pre-release copies: cam, telesync/ts, telecine/tc, screener, R5.
-    // A `.ts` file extension is stripped before this.
-    [/\b(hd-?)?(cam(rip)?|telesync|ts(rip)?|telecine|tc)\b|\b(dvd-?)?(scr|screener)\b|\br5\b/i, 'CAM'],
+    // Cinema recordings and pre-release copies: cam, telesync/ts, telecine/tc, screener, R5, and
+    // the Indian "S-Print", "PreDVD", "Pre-HDRip". A `.ts` file extension is stripped before this.
+    [/\b(hd-?|hq)?(cam(rip|hd)?|telesync|ts(rip)?|telecine|tc(rip)?)(\b|(?=\d{3,4}p))|\b(dvd|bd|br|hd|web)?-?(scr|screener)\b|\br5\b|\bs[- ]print\b|\bp(re)?-?dvd(rip)?\b|\bpre-?hd-?rip\b/i, 'CAM'],
     [/\bimax\b/i, 'IMAX'],
     [/\b10-?bit\b/i, '10-bit'],
     [/\b(3d|h-?sbs|h-?ou)\b/i, '3D'],
@@ -126,24 +135,38 @@ const LANG_ROWS: [string, string, string][] = [
     ['jpn|japanese', '🇯🇵', 'ja'],
     ['kor|korean', '🇰🇷', 'ko'],
     ['chi|chinese|mandarin', '🇨🇳', 'zh'],
-    ['ara|arabic', '', 'ar'],
+    ['ara|arabic', '🇦🇪|🇸🇦', 'ar'],
     ['tur|turkish', '🇹🇷', 'tr'],
     ['pol|polish', '🇵🇱', 'pl'],
     ['swe|swedish', '🇸🇪', 'sv'],
     ['dut|nld|dutch', '🇳🇱', 'nl'],
 ];
-const LANGS = LANG_ROWS.map(([w, flags, code]) => [new RegExp(`\\b(${w})\\b${flags ? `|${flags}` : ''}`, 'iu'), code] as const);
+const LANGS = LANG_ROWS.map(([w, flags, code]) => [new RegExp(`\\b(${w})\\b`, 'i'), flags ? new RegExp(flags, 'u') : undefined, code] as const);
 const LANG_WORDS = LANG_ROWS.map(([w]) => w).join('|');
-// Subtitle languages aren't audio: "Sub Eng-Arabic", "ESub", "PLSUB", "Eng.Subs", "NAPISY-PL".
+// Subtitle languages aren't audio: "Sub Eng-Arabic", "ESub", "PLSUB", "Eng.Subs", "NAPISY-PL", and
+// AIOStreams' "🇬🇧 Subs / 🇫🇷" and "📝 🇫🇷". Torrentio's "Multi Subs / 🇬🇧" is a list item, not a heading.
+const SEP = '[ \\t,+&/|•._\\-]*';
 const SUBS = new RegExp(
-    `\\b(soft-?)?(sub(s|bed|titles?)?|napisy|legendado)\\b[ \\t:._\\-[(]*((${LANG_WORDS})\\b[ \\t,+&/._\\-]*)*`
+    `(📝|(?<!multi[ .-]?)\\b(soft-?)?(sub(s|bed|titles?)?|napisy|legendado)\\b)[ \\t:._\\-[(/]*((${LANG_WORDS})\\b${SEP}|\\p{RI}{2}${SEP})*`
     + `|\\b(${LANG_WORDS})[ ._-]subs?\\b|\\b[a-z]{1,3}subs?\\b`, 'giu');
-const MULTI = /\b(multi|dual[ .-]?audio)\b|🌐/iu;
+// Not languages: the film's own title ("The Italian Job 1969", "Shang-Chi (2021)"), up to its year,
+// or episode; and site names ("www.TamilBlasters.tel").
+// It stops at the first bracket: "[DTS Castellano English][2009]" is release detail.
+const TITLE = /^[^[\]\n]*?(?=[ \t.([]((19|20)\d\d|S\d{1,2}E\d+)\b)/gim;
+// Torrentio flags every language a release names, subtitles too. A release that mentions subtitles
+// ("mSubs", "Sub Arabic"; not AIOStreams' "🇬🇧 Subs / 🇫🇷") counts only languages named in words.
+const SUB_WORD = /(?<!\p{RI}\s?)\b([a-z]{1,3}|multi[ .-]?|soft-?)?sub(s|bed|titles?)?\b|\b(napisy|legendado)\b/iu;
+const SITE = /\bwww\d?[ .]\S+[ .][a-z]{2,4}\b/gi;
+// "Multi Subs" is subtitles. Comet's 🌎 means dubbed; AIOStreams' "🌎 English" is only a heading,
+// and MediaFusion's 🌐 marks web links and its language line.
+const MULTI = /\b(multi(?![ .-]?subs?\b)|dual[ .-]?audio)\b|🌎(?!\s*\p{L})/iu;
 
-// Debrid markers. Torrentio: "[RD+]" cached, "[RD download]" not; Comet/MediaFusion: ⚡ vs ⬇️/⏳.
+// Debrid markers (fixtures: __tests__/addons/referenceLabels.test.ts). Torrentio and AIOStreams:
+// "[RD+]" cached, "[RD download]" not, for any service ("[Putio+]", "[P.IO+]", "[PKP download]");
+// Comet, MediaFusion, AIOStreams: ⚡ vs ⬇️/⏳; AIOStreams also 🎫 vs 🎟️, "Instant", "❌ Not Ready".
 // The bare word "download" is not a marker: release names use it.
-const NOT_READY = /⬇|⏳|\buncached\b|\[(rd|ad|pm|tb|dl|ed|oc)\s+download\]/iu;
-const READY = /⚡|\b(rd|ad|pm|tb|dl|ed|oc)\+|\bcached\b|\binstant\b/iu;
+const NOT_READY = /⬇|⏳|🎟|\buncached\b|\bnot ready\b|\[[a-z][a-z.]{0,5}\s+download\]/iu;
+const READY = /⚡|🎫|\[[a-z][a-z.]{0,5}\+\]|\b(rd|ad|pm|tb|dl|ed|oc)\+|\bcached\b|\binstant\b/iu;
 
 const UNITS: Record<string, number> = { KB: 1e3, KIB: 2 ** 10, MB: 1e6, MIB: 2 ** 20, GB: 1e9, GIB: 2 ** 30, TB: 1e12, TIB: 2 ** 40 };
 
@@ -152,7 +175,8 @@ const SIZE_RE = '(\\d+(?:[.,]\\d+)?)\\s?([KMGT]i?B)\\b';
 const SIZES = [new RegExp(`💾\\s*${SIZE_RE}`, 'iu'), new RegExp(`\\b${SIZE_RE}`, 'i')];
 
 // Not release groups: the tail of "WEB-DL", "Dual-Lat", "ESub" and the like.
-const NOT_GROUP = /^(dl|rip|mux|sub|subs|esub|esubs|hd|sd|uhd|dual|lat|audio|multi|x264|x265|h264|h265|hevc|avc|aac|ac3|dts|eng|ita|hindi)$/i;
+// Nor an anime CRC ("[4CB16872]"), a year, a resolution ("[1080P]") or an episode ("- Ep13").
+const NOT_GROUP = /^([0-9a-f]{8}|(19|20)\d\d|\d{3,4}[pi]|ep?\d+|dl|rip|mux|sub|subs|esub|esubs|hd|sd|uhd|dual|lat|audio|multi|x264|x265|h264|h265|hevc|avc|aac|ac3|dts|eng|ita|hindi)$/i;
 
 /** The release group: `-FLUX` at the end of the file or release name, else a trailing `[RAV1NE]`. */
 function releaseGroupOf(name: string): string | undefined {
@@ -166,14 +190,15 @@ function releaseGroupOf(name: string): string | undefined {
 
 export function describe(addonId: string, addonName: string, stream: Stream): Source {
     const name = stream.name ?? '';
-    const text = [name, stream.description ?? '', stream.filename ?? ''].join('\n');
+    // "[1080p_bd-rip]": underscores separate words in anime and older release names.
+    const text = [name, stream.description ?? '', stream.filename ?? ''].join('\n').replace(/_/g, ' ');
     const quality = qualityOf(name) ?? qualityOf(text) ?? 'Source';
     const lines = (stream.description ?? '').split('\n').map(l => l.trim()).filter(Boolean);
     if (stream.filename && !lines.some(l => l.includes(stream.filename!))) { lines.push(stream.filename); }
     const sizeMatch = SIZES.map(re => re.exec(text)).find(Boolean);
     const sizeNum = sizeMatch ? parseFloat(sizeMatch[1].replace(',', '.')) : 0;
     const flagsText = text.replace(/\.(m2)?ts$/gim, '');
-    const audioText = text.replace(SUBS, ' ');
+    const audioText = text.replace(SITE, ' ').replace(TITLE, '').replace(SUBS, ' ');
     return {
         addonId,
         addonName,
@@ -187,7 +212,7 @@ export function describe(addonId: string, addonName: string, stream: Stream): So
             ...FLAGS.filter(([re]) => re.test(flagsText)).map(([, t]) => t),
         ],
         bytes: stream.videoSize ?? (sizeMatch ? sizeNum * UNITS[sizeMatch[2].toUpperCase()] : undefined),
-        languages: LANGS.filter(([re]) => re.test(audioText)).map(([, l]) => l),
+        languages: LANGS.filter(([word, flag]) => word.test(audioText) || (flag?.test(audioText) && !SUB_WORD.test(text))).map(([, , l]) => l),
         multi: MULTI.test(text),
         ready: NOT_READY.test(text) ? false : READY.test(text) ? true : undefined,
         releaseGroup: releaseGroupOf(stream.filename || (stream.description ?? '').split('\n')[0]),

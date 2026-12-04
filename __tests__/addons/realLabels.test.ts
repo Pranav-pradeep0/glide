@@ -11,7 +11,7 @@ const parts = [0, 400, 800].map(i => ({ streams: fixture.streams.slice(i, i + 40
 const rows = parts.flatMap(p => parseStreams(p)).map(s => {
     const src = describeSource('a', 'A', s);
     const label = (s.name ?? '').split('\n')[1]?.trim().split(/\s/)[0].toLowerCase() ?? '';
-    return { s, src, label, text: `${s.name}\n${s.description}` };
+    return { s, src, label, text: `${s.name}\n${s.description}\n${s.filename ?? ''}` };
 });
 const FLAG: Record<string, string> = {
     '🇬🇧': 'en', '🇺🇸': 'en', '🇪🇸': 'es', '🇲🇽': 'es', '🇫🇷': 'fr', '🇩🇪': 'de', '🇮🇹': 'it', '🇵🇹': 'pt', '🇧🇷': 'pt',

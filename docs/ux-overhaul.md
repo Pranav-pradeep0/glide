@@ -227,6 +227,19 @@ memory gets Stremio killed during "Open with". Do these first.
   109 GB Remux won on a 25 Mbps link), and until a speed is measured 25 Mbps is assumed
   (`ASSUMED_SPEED`); AI upscales rank as unknown copies. MediaFusion/Comet/Jackettio need a
   configured account to answer: their labels (⚡/⏳ markers) still need a pass with one.
+  **Reference pass (2026-12-04):** labels written from Torrentio, Comet, MediaFusion, Jackettio and
+  AIOStreams' own label code (public repos; each fixture names its files and licence) plus 424 PTT
+  test release names (MIT): `streams.reference-labels.json`, `ptt.release-names.json`,
+  `referenceLabels.test.ts`. Fixed: ready/not-ready for every debrid service (`[Putio+]`,
+  `[PKP download]`), AIOStreams' 🎫/🎟️ and "❌ Not Ready"; 🌐 is not "multi" (MediaFusion's web
+  link) and "Multi Subs" is not multi audio; AIOStreams' subtitle lists (`📝 🇫🇷`, `Subs / 🇫🇷`)
+  not audio; film titles ("The Italian Job 1969", "Russian Doll S02E02") and site names not
+  languages; underscores as spaces (`[1080p_bd-rip]`); "QHD" 1440p but "qHD" not; "Sprint" not a
+  cam copy; CRCs, years, resolutions, "Ep13" not release groups. **Changed:** a release that
+  mentions subtitles ("mSubs", "Sub Arabic") counts only languages named in words, not
+  Torrentio's flags (they list subtitle languages too): 100 of the 823 real labels lose a
+  language guess (neutral), none gains a wrong one. Still unread on purpose: "HD" (720p in one
+  AIOStreams format, vague elsewhere), PTT's typo heights ("7200p").
 - [ ] **Session 2 — Fallback and errors.** §6: multi-hop fallback for films/episodes with
   position kept, status line + Cancel, 15 s no-frame and 10 s too-slow checks, 3-try stop, the
   mid-film buffering prompt, error card order + Details + wording (`PlayerErrorCard.tsx`,
