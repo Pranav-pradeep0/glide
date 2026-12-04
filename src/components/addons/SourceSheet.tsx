@@ -1,17 +1,23 @@
-// Sources for a video (docs/addons.md S6, S6b): every addon asked at once, sources as each
-// answers, filter chips, Last used, Retry per addon, "Open in another app". Shown inline under a
-// film's Play (S5) and as a sheet for an episode; on TV the sheet is a panel at the right (S9).
+// Sources for a video (docs/addons.md S6, S6b; docs/ux-overhaul.md §3, §12.8 part 2): every addon
+// asked at once, Recommended, quality tabs, every source by addon in one row layout, Stop and Retry,
+// "Open in another app". Inline under a film's Play on phones, a sheet for an episode; on TV the
+// sheet is the "Choose a source" panel at the right, for films too.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, Card, Chip, ListGroup, ListRow, SectionLabel, Sheet, showSnackbar } from '@/components/ui';
+import { Button, focusColors, ListGroup, ListRow, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
+import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { autoPick, episodeLabel, externalLink, isFilm, sheetView, type Answer } from '@/services/addons/play';
+import {
+    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, qualityLabel, sourcesView, type Answer, type SourcesView, type Why,
+} from '@/services/addons/play';
+import type { RankContext } from '@/services/addons/rank';
 import type { LastUsed, Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Video } from '@/services/addons/types';
-import { metrics, type } from '@/theme/theme';
+import { metrics, TV_SCALE, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
@@ -53,36 +59,79 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         return () => abort.current?.abort();
     }, [ask, enabled, round]);
 
+    // After Stop the controller is spent: a Retry gets a new one.
+    const fresh = () => {
+        if (!abort.current || abort.current.signal.aborted) { abort.current = new AbortController(); }
+    };
     const retry = useCallback((addonId: string) => {
+        fresh();
         setAnswers(list => list?.map(x => (x.addonId === addonId ? { addonId, addonName: x.addonName, state: 'loading' } : x)) ?? null);
         ask(addonId);
     }, [ask]);
     const tryAgain = useCallback(() => {
+        fresh();
         setAnswers(list => list?.map(x => ({ addonId: x.addonId, addonName: x.addonName, state: 'loading' })) ?? null);
         ask();
     }, [ask]);
+    // Stop keeps what arrived; the addons still asked show "Not answering · Retry".
+    const stop = useCallback(() => {
+        abort.current?.abort();
+        setAnswers(list => list?.map(x => (x.state === 'loading' ? { addonId: x.addonId, addonName: x.addonName, state: 'error' } : x)) ?? null);
+    }, []);
 
-    return { answers, video, retry, tryAgain };
+    return { answers, video, retry, tryAgain, stop };
+}
+
+export type Sources = ReturnType<typeof useSources>;
+
+const WHY: Record<Exclude<Why, 'size'>, { icon: IconName; label: string }> = {
+    best: { icon: 'star', label: 'Best quality' },
+    last: { icon: 'rotate-ccw', label: 'Last used' },
+    fastest: { icon: 'zap', label: 'Fastest start' },
+};
+
+/** True once `on` has held for `ms`: placeholders only for waits long enough to notice. */
+function useAfter(on: boolean, ms: number) {
+    const [late, setLate] = useState(false);
+    useEffect(() => {
+        setLate(false);
+        if (!on) { return; }
+        const t = setTimeout(() => setLate(true), ms);
+        return () => clearTimeout(t);
+    }, [on, ms]);
+    return on && late;
 }
 
 interface ListProps {
     meta: Meta | MetaPreview;
     answers: Answer[] | null;
     last?: LastUsed;
+    /** The ranking's inputs (§4): what dims and what's recommended. */
+    ranking?: RankContext;
     notice?: SheetRequest['notice'];
+    /** "Sources" inline, "Choose a source" in the sheet and panel. */
+    title: string;
+    /** Under the title: the episode. */
+    subtitle?: string;
     onPlay: (source: Source) => void;
     onRetry: (addonId: string) => void;
     onTryAgain: () => void;
+    onStop: () => void;
     onManage: () => void;
-    /** TV: the D-pad starts on the Last used source (the sheet); inline, Play keeps it. */
-    focusLast?: boolean;
+    /** TV: the D-pad starts on the first Recommended source (the sheet and panel); inline, Play keeps it. */
+    focusFirst?: boolean;
 }
 
-/** The sources themselves, with every S6b state; the caller scrolls. */
-export function SourceList({ meta, answers, last, notice, onPlay, onRetry, onTryAgain, onManage, focusLast }: ListProps) {
+/** The sources themselves, with every state; the caller scrolls. */
+export function SourceList({ meta, answers, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onStop, onManage, focusFirst }: ListProps) {
     const { colors } = useTheme();
-    const [filter, setFilter] = useState<string | null>(null);
-    const view = sheetView(answers ?? [], filter, last);
+    const [tab, setTab] = useState<string | null>(null);
+    const view = sourcesView(answers ?? [], tab, last, ranking);
+    // A channel's feeds: a plain list, nothing to recommend between.
+    const live = isChannel(meta);
+    const waiting = !answers || view.loading;
+    const bones = useAfter(waiting, 300);
+    const focusUrl = focusFirst ? (view.recommended[0]?.source.stream.url ?? view.lastUrl ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
     const openOutside = (s: Source) => {
         const link = externalLink(s.stream, IS_TV);
         if (link) { Linking.openURL(link).catch(() => showSnackbar({ text: "Couldn't open it", tone: 'reject' })); }
@@ -90,56 +139,91 @@ export function SourceList({ meta, answers, last, notice, onPlay, onRetry, onTry
 
     return (
         <View style={styles.list}>
-            {!!notice && (
-                <Card style={styles.notice}>
-                    <Text style={[type.row, { color: colors.text }]}>{notice === 'notReady' ? "This source isn't ready yet" : "Those sources didn't play"}</Text>
+            <View style={styles.head}>
+                <View style={styles.flex}>
+                    <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">{title}</Text>
+                    {!!subtitle && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{subtitle}</Text>}
+                </View>
+                {(waiting || view.total > 0) && (
                     <Text style={[type.caption, { color: colors.textSecondary }]}>
-                        {notice === 'notReady' ? 'The addon is still preparing it. Pick another or try later.' : 'Glide tried the best ones. Pick another.'}
+                        {waiting ? 'Searching' : `${view.total} source${view.total === 1 ? '' : 's'}`}
                     </Text>
-                </Card>
+                )}
+            </View>
+            {!!notice && (
+                <View style={[styles.notice, { backgroundColor: `${colors.error}1A` }]}>
+                    <Feather name="alert-circle" size={18} color={colors.error} />
+                    <View style={styles.flex}>
+                        <Text style={[type.row, { color: colors.text }]}>{notice === 'notReady' ? "That source isn't ready yet" : "That source didn't play"}</Text>
+                        <Text style={[type.caption, { color: colors.textSecondary }]}>Choose another one below.</Text>
+                    </View>
+                </View>
             )}
-            {view.chips.length > 0 && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-                    {view.chips.map(c => (
-                        <Chip key={c.addonId ?? ''} label={c.label} selected={view.filter === c.addonId} onPress={() => setFilter(c.addonId)} />
-                    ))}
-                </ScrollView>
+            {waiting && (
+                <View style={styles.status}>
+                    <ActivityIndicator size="small" color={colors.text} />
+                    <Text style={[type.body, styles.flex, { color: colors.textSecondary }]}>
+                        {answers ? `${view.answered} of ${view.asked} addons answered` : 'Finding sources…'}
+                    </Text>
+                    {!!answers && <Button label="Stop" onPress={onStop} />}
+                </View>
             )}
-            {(!answers || view.status.length > 0) && (
-                <ListGroup inset>
-                    {!answers && <ListRow title="Asking your addons" trailing={<ActivityIndicator color={colors.primary} />} />}
-                    {view.status.map(a => a.state === 'loading' ? (
-                        <ListRow key={a.addonId} title={a.addonName} caption="Looking for sources" trailing={<ActivityIndicator color={colors.primary} />} />
-                    ) : (
-                        <ListRow
-                            key={a.addonId}
-                            title={`${a.addonName} didn't answer`}
-                            caption="It may be down or busy."
-                            trailing={<Button label="Retry" onPress={() => onRetry(a.addonId)} />}
-                        />
-                    ))}
-                </ListGroup>
+            {!live && (view.recommended.length > 0 || bones) && (
+                <View>
+                    <Section title="Recommended" />
+                    {view.recommended.length > 0 ? view.recommended.map((p, i) => {
+                        const why = p.why === 'size' ? undefined : WHY[p.why];
+                        return (
+                            <SourceRow
+                                key={p.source.stream.url}
+                                source={p.source}
+                                second={why ? joinMeta(p.source.addonName, p.source.size) : p.source.addonName}
+                                right={why?.label ?? p.source.size}
+                                icon={why?.icon}
+                                divider={i > 0}
+                                preferFocus={p.source.stream.url === focusUrl}
+                                onPress={() => onPlay(p.source)}
+                            />
+                        );
+                    }) : <Bones />}
+                </View>
             )}
+            {!live && view.tabs.length > 0 && <Tabs tabs={view.tabs} tab={view.tab} onTab={setTab} />}
             {view.groups.map(g => (
                 <View key={g.addonId}>
-                    <SectionLabel title={g.addonName} />
-                    <ListGroup inset>
-                        {g.sources.map(s => (
-                            <ListRow
+                    <Section title={g.addonName} count={g.sources.length} />
+                    {g.sources.map((s, i) => {
+                        const dim = view.dim.get(s.stream.url!);
+                        // Without Recommended, last time's source says so here.
+                        const lastHere = !view.recommended.length && s.stream.url === view.lastUrl;
+                        return (
+                            <SourceRow
                                 key={s.stream.url}
-                                title={s.lines[0] ?? s.quality}
-                                caption={[joinMeta(s.quality, s.size, ...s.tags), s.lines[1]].filter(Boolean).join('\n')}
-                                badge={s.stream.url === view.lastUrl ? 'Last used' : undefined}
-                                preferFocus={focusLast && s.stream.url === view.lastUrl}
+                                source={s}
+                                second={dim ?? s.stream.filename ?? s.lines[0] ?? s.addonName}
+                                right={lastHere ? WHY.last.label : s.size}
+                                icon={lastHere ? WHY.last.icon : undefined}
+                                dim={!!dim}
+                                divider={i > 0}
+                                preferFocus={s.stream.url === focusUrl}
                                 onPress={() => onPlay(s)}
                             />
-                        ))}
-                    </ListGroup>
+                        );
+                    })}
+                </View>
+            ))}
+            {view.failed.map(a => (
+                <View key={a.addonId}>
+                    <Section title={a.addonName} />
+                    <View style={styles.failed}>
+                        <Text style={[type.row, styles.flex, { color: colors.textSecondary }]}>Not answering</Text>
+                        <Button label="Retry" onPress={() => onRetry(a.addonId)} />
+                    </View>
                 </View>
             ))}
             {view.external.length > 0 && (
                 <View>
-                    <SectionLabel title="Open in another app" />
+                    <Section title="Open in another app" />
                     <ListGroup inset>
                         {view.external.map(s => (
                             <ListRow
@@ -160,7 +244,7 @@ export function SourceList({ meta, answers, last, notice, onPlay, onRetry, onTry
                     <Text style={[type.body, styles.center, { color: colors.textSecondary }]}>Your addons didn't find a link Glide can play for this one.</Text>
                     <View style={styles.actions}>
                         <Button label="Manage addons" onPress={onManage} />
-                        <Button label="Try again" variant="primary" preferFocus={focusLast} onPress={onTryAgain} />
+                        <Button label="Try again" variant="primary" preferFocus={focusFirst} onPress={onTryAgain} />
                     </View>
                 </View>
             )}
@@ -170,13 +254,127 @@ export function SourceList({ meta, answers, last, notice, onPlay, onRetry, onTry
                     <Button label="Manage addons" onPress={onManage} />
                 </View>
             )}
-            {view.loading && (
-                <Text style={[type.caption, styles.foot, { color: colors.textTertiary }]}>Sources appear as each addon answers. Tap one any time.</Text>
-            )}
             {!view.loading && !isFilm(meta) && view.groups.length > 0 && (
-                <Text style={[type.caption, styles.foot, { color: colors.textTertiary }]}>Glide picks the same source for the next episode.</Text>
+                <Text style={[type.caption, { color: colors.textTertiary }]}>Next episodes use the same source.</Text>
             )}
         </View>
+    );
+}
+
+/** Small capitals over a group, with its count at the right. */
+function Section({ title, count }: { title: string; count?: number }) {
+    const { colors } = useTheme();
+    return (
+        <View style={styles.section}>
+            <Text style={[styles.sectionText, styles.flex, { color: colors.textTertiary }]} numberOfLines={1} accessibilityRole="header">{title.toUpperCase()}</Text>
+            {count !== undefined && <Text style={[styles.sectionCount, { color: colors.textTertiary }]}>{count}</Text>}
+        </View>
+    );
+}
+
+interface RowProps {
+    source: Source;
+    /** Under the features: "addon · size", the file name, or why it's dimmed. */
+    second: string;
+    /** The reason or the size, at the right. */
+    right?: string;
+    icon?: IconName;
+    /** Never picked by itself (§4.1): dimmed, still playable. */
+    dim?: boolean;
+    /** The thin line above it, between rows. */
+    divider?: boolean;
+    preferFocus?: boolean;
+    onPress: () => void;
+}
+
+/** One source: quality in a fixed left column, features over `second`, the reason or size at the right. Flat, no box. */
+export function SourceRow({ source, second, right, icon, dim, divider, preferFocus, onPress }: RowProps) {
+    const { colors } = useTheme();
+    const feats = features(source);
+    const quality = qualityLabel(source.quality);
+    return (
+        <Touchable
+            onPress={onPress}
+            scaleTo={1}
+            stateLayer
+            preferFocus={preferFocus}
+            accessibilityLabel={joinMeta(quality, feats, second, right)}
+            style={styles.row}
+        >
+            {tvFocused => {
+                const c = focusColors(colors, tvFocused);
+                return (
+                    <>
+                        {divider && !tvFocused && <View style={[styles.divider, { backgroundColor: colors.border }]} />}
+                        <View style={[styles.rowInner, dim && !tvFocused && styles.dim]}>
+                            <Text style={[styles.quality, { color: c.text }]} numberOfLines={1}>{quality}</Text>
+                            <View style={styles.mid}>
+                                <Text style={[type.row, { color: c.text }]} numberOfLines={1}>{feats}</Text>
+                                <Text style={[styles.second, { color: c.textSecondary }]} numberOfLines={1}>{second}</Text>
+                            </View>
+                            {!!right && (
+                                <View style={styles.right}>
+                                    {icon && <Feather name={icon} size={13 * TV_SCALE} color={c.textSecondary} />}
+                                    <Text style={[styles.second, { color: c.textSecondary }]}>{right}</Text>
+                                </View>
+                            )}
+                        </View>
+                    </>
+                );
+            }}
+        </Touchable>
+    );
+}
+
+/** Text tabs: All / 4K / 1080p … with counts, a line under the chosen one. */
+function Tabs({ tabs, tab, onTab }: { tabs: SourcesView['tabs']; tab: string | null; onTab: (level: string | null) => void }) {
+    const { colors } = useTheme();
+    return (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.tabs, { borderColor: colors.border }]} contentContainerStyle={styles.tabsInner}>
+            {tabs.map(t => {
+                const on = t.level === tab;
+                return (
+                    <Touchable
+                        key={t.label}
+                        onPress={() => onTab(t.level)}
+                        accessibilityRole="tab"
+                        accessibilityState={{ selected: on }}
+                        accessibilityLabel={`${t.label}, ${t.n}`}
+                        style={styles.tab}
+                    >
+                        {tvFocused => (
+                            <>
+                                <Text style={[styles.tabText, { color: tvFocused ? colors.onPrimary : on ? colors.text : colors.textSecondary }, on && styles.bold]}>
+                                    {t.label}
+                                    <Text style={[styles.tabCount, { color: tvFocused ? colors.onPrimaryMuted : colors.textTertiary }]}>{`  ${t.n}`}</Text>
+                                </Text>
+                                {on && !tvFocused && <View style={[styles.tabLine, { backgroundColor: colors.text }]} />}
+                            </>
+                        )}
+                    </Touchable>
+                );
+            })}
+        </ScrollView>
+    );
+}
+
+/** Two placeholder rows shaped like SourceRow. */
+function Bones() {
+    const { colors } = useTheme();
+    const pulse = usePulseStyle();
+    const bone = { backgroundColor: colors.fillStrong };
+    return (
+        <Animated.View style={pulse} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
+            {[0, 1].map(i => (
+                <View key={i} style={[styles.row, styles.rowInner]}>
+                    <View style={[styles.boneQ, bone]} />
+                    <View style={[styles.mid, styles.boneLines]}>
+                        <View style={[styles.boneF, bone]} />
+                        <View style={[styles.boneS, bone]} />
+                    </View>
+                </View>
+            ))}
+        </Animated.View>
     );
 }
 
@@ -187,66 +385,100 @@ interface SheetProps {
     /** The addon whose details these are: owns a video's own sources. */
     metaAddonId?: string;
     last?: LastUsed;
+    ranking?: RankContext;
+    /** Sources already asked for (a film's, from its page): shown as they are, nothing plays by itself. */
+    sources?: Sources;
     onClose: () => void;
     /** `answers`: every addon's, for the sources to fall back to. */
     onPlay: (source: Source, video?: Video, answers?: Answer[] | null) => void;
     onManage: () => void;
 }
 
-/** An episode's sources as a sheet (S6). */
+/** An episode's sources as a sheet (S6); on a TV the "Choose a source" panel, a film's too. */
 export function SourceSheet({ request, ...rest }: SheetProps) {
     // The last request stays drawn while the sheet slides away.
     const [shown, setShown] = useState(request);
     if (request && request !== shown) { setShown(request); }
     return (
-        <Sheet visible={!!request} onClose={rest.onClose} title="Choose a source" side>
+        <Sheet visible={!!request} onClose={rest.onClose} side>
             {shown && <SheetBody key={shown.at} request={shown} {...rest} />}
         </Sheet>
     );
 }
 
-function SheetBody({ request, meta, metaAddonId, last, onPlay, onManage }: Omit<SheetProps, 'request' | 'onClose'> & { request: SheetRequest }) {
-    const { colors } = useTheme();
-    const { answers, video, retry, tryAgain } = useSources(meta, request.videoId, metaAddonId, true);
+function SheetBody({ request, meta, metaAddonId, last, ranking, sources, onPlay, onManage }: Omit<SheetProps, 'request' | 'onClose'> & { request: SheetRequest }) {
+    const own = useSources(meta, request.videoId, metaAddonId, !sources);
+    const { answers, video, retry, tryAgain, stop } = sources ?? own;
     const played = useRef(false);
 
     // Plays without asking: the only source, or last time's on resume / next episode.
     useEffect(() => {
-        if (played.current) { return; }
+        if (played.current || sources) { return; }
         const pick = autoPick(answers ?? [], last, !!request.auto && !request.notice);
         if (pick) {
             played.current = true;
             onPlay(pick, video, answers);
         }
-    }, [answers, last, request, onPlay, video]);
+    }, [answers, last, request, onPlay, video, sources]);
 
-    const what = joinMeta(meta.name, video && !isFilm(meta) && episodeLabel(video), video?.title !== meta.name && video?.title);
+    const what = isFilm(meta) ? '' : joinMeta(video && episodeLabel(video), video?.title !== meta.name && video?.title);
     return (
-        <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-            <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={2}>{what}</Text>
+        <ScrollView style={styles.scroll} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
             <SourceList
                 meta={meta}
                 answers={answers}
                 last={last}
+                ranking={ranking}
                 notice={request.notice}
+                title="Choose a source"
+                subtitle={what || undefined}
                 onPlay={s => onPlay(s, video, answers)}
                 onRetry={retry}
                 onTryAgain={tryAgain}
+                onStop={stop}
                 onManage={onManage}
-                focusLast
+                focusFirst
             />
         </ScrollView>
     );
 }
 
+const PAD = IS_TV ? 14 : 12;
 const styles = StyleSheet.create({
-    // The sheet pads its own sides.
-    body: { gap: metrics.space.md, paddingBottom: metrics.space.xl },
+    flex: { flex: 1 },
+    // The sheet pads its sides; the list scrolls edge to edge so a focused row's fill isn't clipped.
+    scroll: { marginHorizontal: -metrics.space.lg },
+    body: { paddingTop: metrics.space.sm, paddingBottom: metrics.space.xl, paddingHorizontal: metrics.space.lg },
     list: { gap: metrics.space.md },
-    notice: { gap: metrics.space.xs },
-    chips: { gap: metrics.space.sm },
+    head: { flexDirection: 'row', alignItems: 'baseline', gap: metrics.space.sm },
+    title: { fontSize: 20 * TV_SCALE, lineHeight: 26 * TV_SCALE, fontWeight: '700', letterSpacing: -0.3 },
+    notice: { flexDirection: 'row', gap: metrics.space.md, alignItems: 'center', padding: metrics.space.md, borderRadius: metrics.radius.md },
+    status: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
+    section: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm, paddingTop: metrics.space.xs, paddingBottom: 2 },
+    sectionText: { fontSize: 11 * TV_SCALE, lineHeight: 16 * TV_SCALE, fontWeight: '600', letterSpacing: 1 },
+    sectionCount: { fontSize: 11 * TV_SCALE, lineHeight: 16 * TV_SCALE, fontWeight: '500' },
+    // Bleeds into the list's side padding, so the quality lines up with the headers.
+    row: { marginHorizontal: -PAD, borderRadius: metrics.radius.md, minHeight: 56 },
+    rowInner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: IS_TV ? 16 : 14, paddingVertical: 11, paddingHorizontal: PAD },
+    divider: { position: 'absolute', top: 0, left: PAD, right: PAD, height: StyleSheet.hairlineWidth },
+    dim: { opacity: 0.42 },
+    quality: { width: IS_TV ? 70 : 58, fontSize: 17 * TV_SCALE, lineHeight: 20 * TV_SCALE, fontWeight: '700', letterSpacing: -0.3 },
+    mid: { flex: 1, minWidth: 0, gap: 2 },
+    second: { fontSize: 13 * TV_SCALE, lineHeight: 17 * TV_SCALE, fontVariant: ['tabular-nums'] },
+    right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    failed: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md, paddingVertical: metrics.space.sm },
+    tabs: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth },
+    tabsInner: { gap: IS_TV ? 8 : 18 },
+    tab: { paddingVertical: 9, paddingHorizontal: IS_TV ? 10 : 0, borderRadius: metrics.radius.pill },
+    tabText: { fontSize: 14 * TV_SCALE, lineHeight: 18 * TV_SCALE, fontWeight: '500' },
+    tabCount: { fontWeight: '500' },
+    tabLine: { position: 'absolute', left: IS_TV ? 10 : 0, right: IS_TV ? 10 : 0, bottom: 0, height: 2, borderRadius: 1 },
+    bold: { fontWeight: '700' },
+    boneQ: { width: 44, height: 16, borderRadius: metrics.radius.xs },
+    boneLines: { gap: 8 },
+    boneF: { width: 150, height: 12, borderRadius: metrics.radius.xs },
+    boneS: { width: 110, height: 10, borderRadius: metrics.radius.xs },
     nothing: { alignItems: 'center', gap: metrics.space.sm, paddingVertical: metrics.space.lg },
     center: { textAlign: 'center' },
     actions: { flexDirection: 'row', gap: metrics.space.sm, marginTop: metrics.space.sm },
-    foot: { paddingHorizontal: metrics.space.xs },
 });

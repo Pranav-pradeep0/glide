@@ -199,8 +199,10 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
   switch notices redone twice). Mockups can't show lag or timing: those are judged on the TV after.
 - **Design board approved (2026-12-04): §12.8.** Next: build it, in §12.8's order, one part per
   session, each checked on the TV and a phone against the board before the next part.
-- **Part 1 built (2026-12-04, `27593eb`), not yet checked on the TV or a phone.** Next: the owner
-  checks it on the TV and a phone against board pages 1 and 3, then frame numbers, then part 2.
+- **Part 1 built (2026-12-04, `27593eb`, `946a7ae`), checked on the TV; phone check and frame
+  numbers still open.**
+- **Part 2 (Sources) built (2026-12-04), not yet checked on the TV or a phone** against board
+  page 1. Next: that check, part 1's phone check, frame numbers, then part 3.
 - **Alongside, every session:** (a) check each build on a **phone** too, not only the TV (same
   app); (b) Home/Discover frame numbers on the TV after each build (target janky ≤ 5%, 90th ≤ 16 ms;
   now 14–22%, Session 0.3's work isn't enough); (c) finish the speed check: serve the "Keeps
@@ -669,6 +671,20 @@ board's strings, then review the full list with the owner before 4.0.0.
    than this screen shows", "Dolby Vision not supported"). Loading: "2 of 4 addons answered" +
    Stop, placeholder rows, "Not answering · Retry". Phone: the same rows inline on the film page
    and in the episode sheet.
+   **Built 2026-12-04; waiting for the TV and phone check.** How it was done: pure
+   `sourcesView()` / `recommendedPicks()` / `features()` / `playLine()` in `play.ts` (jest in
+   `play.test.ts`) replace `sheetView` and the per-addon chips. Recommended: the top-ranked source
+   (Best quality, or Last used when it is last time's), last time's, the smallest at 720p or better
+   when smaller than the first (Fastest start), then other levels' best (size on the right); none
+   while addons answer (two placeholder rows after 300 ms) or with under 3 playable. Tabs: levels
+   with sources, counts include dimmed ones; they filter the addon list only. Dimmed = §4.1's
+   exclusions, still playable. Stop aborts the asks; unanswered addons become "Not answering ·
+   Retry". Channels keep a plain list (no Recommended, no tabs). TV film page: `TitleScreen`'s
+   `IS_TV && film && !channel` branch; the panel is `SourceSheet` with the page's own `sources`
+   (no second ask, nothing auto-plays), opened by Sources or by the player sending back a notice.
+   The series page on TV is unchanged until part 3. Parser: "DDP5.1"/"AAC5.1" now read as 5.1.
+   Not done: "Didn't play" dimming (the play record keeps failures 30 days by bingeGroup: too
+   broad to dim on); the phone film page header (Save top right, line under Play) stays as before.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

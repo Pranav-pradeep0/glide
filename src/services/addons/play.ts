@@ -2,7 +2,7 @@
 // the title page's main button, the source sheet's states and what plays without asking. Pure.
 import type { VideoHistoryEntry } from '@/types';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { ASSUMED_SPEED, rankSources, type RankContext } from './rank';
+import { ASSUMED_SPEED, LEVELS, rankSources, recommended, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -224,46 +224,100 @@ export type Answer = { addonId: string; addonName: string } & (
 const done = (answers: Answer[]) =>
     answers.flatMap(a => (a.state === 'done' ? [{ addonId: a.addonId, addonName: a.addonName, streams: a.streams }] : []));
 
-export interface SheetView {
-    /** "All (4)" and one per addon with sources; empty unless two or more addons have some. */
-    chips: { addonId: string | null; label: string }[];
-    /** The chip in force: null (All) when the chosen addon has no chip any more. */
-    filter: string | null;
-    /** Addons still answering or that failed, in user order. */
-    status: Answer[];
-    /** Sources by addon, user order; only the chosen addon's with a filter. */
+/** Why a Recommended source is there (§3): its reason on the right of the row. */
+export type Why = 'best' | 'last' | 'fastest' | 'size';
+
+export interface SourcesView {
+    /** Sources listed (playable ones, dimmed included); "14 sources". */
+    total: number;
+    /** "2 of 4 addons answered". */
+    answered: number;
+    asked: number;
+    loading: boolean;
+    /** Up to 3, the first is what Play plays; none while addons answer or with under 3 playable. */
+    recommended: { source: Source; why: Why }[];
+    /** Quality tabs: All, then each level with sources, with counts; empty unless two levels or more. */
+    tabs: { level: string | null; label: string; n: number }[];
+    /** The tab in force: null (All) when the chosen level has no sources. */
+    tab: string | null;
+    /** Sources by addon in user order, each addon's own order, only the chosen level's. */
     groups: { addonId: string; addonName: string; sources: Source[] }[];
+    /** Why a source is never picked by itself, by its link: shown dimmed with this in place of its name. */
+    dim: Map<string, string>;
+    /** Addons that didn't answer: "Not answering · Retry". */
+    failed: Answer[];
     external: Source[];
     /** The Last used source's link, if one matches. */
     lastUrl?: string;
-    loading: boolean;
     /** Every addon answered or failed and nothing can be played or opened. */
     nothing: boolean;
 }
 
-export function sheetView(answers: Answer[], filter: string | null, last?: LastUsed): SheetView {
+/** Quality as the list shows it: the left column and the tabs. */
+export const qualityLabel = (q: string) => (q === 'Source' ? 'Other' : q);
+
+/**
+ * §3 Recommended with the reason for each: the top-ranked one (what Play plays), last time's,
+ * the smallest that starts fastest (720p or better when there is one), then the best of the other
+ * quality levels. None with under 3 playable sources: the plain list already plays at once.
+ */
+export function recommendedPicks(ranked: Source[], last?: LastUsed): SourcesView['recommended'] {
+    if (ranked.length < 3) { return []; }
+    const li = lastUsedIndex(ranked, last);
+    const out: SourcesView['recommended'] = [{ source: ranked[0], why: li === 0 ? 'last' : 'best' }];
+    if (li > 0) { out.push({ source: ranked[li], why: 'last' }); }
+    const taken = (s: Source) => out.some(p => p.source === s);
+    const sized = ranked.filter(s => s.bytes && !taken(s));
+    const sharp = sized.filter(s => LEVELS.indexOf(s.quality) <= LEVELS.indexOf('720p'));
+    const fastest = (sharp.length ? sharp : sized).reduce<Source | undefined>((a, s) => (!a || s.bytes! < a.bytes! ? s : a), undefined);
+    const top = out[0].source.bytes;
+    if (fastest && (!top || fastest.bytes! < top)) { out.push({ source: fastest, why: 'fastest' }); }
+    for (const s of recommended(ranked)) { if (!taken(s)) { out.push({ source: s, why: 'size' }); } }
+    return out.slice(0, 3);
+}
+
+const PICTURE: [string, string][] = [['DV', 'Dolby Vision'], ['HDR10+', 'HDR10+'], ['HDR', 'HDR']];
+const SOUND: [string, string][] = [['Atmos', 'Dolby Atmos'], ['7.1', '7.1'], ['5.1', '5.1']];
+const KIND = ['Remux', 'Blu-ray', 'WEB-DL', 'WEBRip', 'HDTV', 'HEVC', 'AV1', 'H.264', 'IMAX', '3D', 'Upscaled'];
+const first = (s: Source, list: [string, string][]) => list.find(([t]) => s.tags.includes(t))?.[1];
+
+/** A row's features line: "HDR · 5.1 · WEB-DL" (picture, sound, then copy and format), at most 4. */
+export function features(s: Source): string {
+    const words = [first(s, PICTURE), first(s, SOUND), ...KIND.filter(t => s.tags.includes(t))].filter(Boolean).slice(0, 4);
+    return words.length ? words.join(' · ') : s.lines[0] ?? 'Video';
+}
+
+/** Under Play (TV film page): what Play plays, "1080p · HDR · 5.1 · Torrentio · 1.4 GB". */
+export const playLine = (s: Source) =>
+    [qualityLabel(s.quality), first(s, PICTURE), first(s, SOUND), s.addonName, s.size].filter(Boolean).join(' · ');
+
+export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}): SourcesView {
     const { play, external } = buildSources(done(answers));
-    const counts = answers
-        .map(a => ({ addonId: a.addonId, label: a.addonName, n: play.filter(s => s.addonId === a.addonId).length }))
-        .filter(c => c.n > 0);
-    const chips = counts.length < 2 ? [] : [
-        { addonId: null, label: `All (${play.length})` },
-        ...counts.map(c => ({ addonId: c.addonId, label: `${c.label} (${c.n})` })),
-    ];
-    const shownFilter = chips.some(c => c.addonId === filter) ? filter : null;
-    const groups = counts
-        .filter(c => !shownFilter || c.addonId === shownFilter)
-        .map(c => ({ addonId: c.addonId, addonName: c.label, sources: play.filter(s => s.addonId === c.addonId) }));
+    const { ranked, excluded } = rankSources(play, ctx);
     const loading = answers.some(a => a.state === 'loading');
+    const levels = LEVELS.filter(l => play.some(s => s.quality === l));
+    const tabs = levels.length < 2 ? [] : [
+        { level: null, label: 'All', n: play.length },
+        ...levels.map(l => ({ level: l, label: qualityLabel(l), n: play.filter(s => s.quality === l).length })),
+    ];
+    const shownTab = tabs.some(t => t.level === tab) ? tab : null;
+    const groups = answers
+        .map(a => ({ addonId: a.addonId, addonName: a.addonName, sources: play.filter(s => s.addonId === a.addonId && (!shownTab || s.quality === shownTab)) }))
+        .filter(g => g.sources.length > 0);
     const i = lastUsedIndex(play, last);
     return {
-        chips,
-        filter: shownFilter,
-        status: answers.filter(a => a.state !== 'done'),
+        total: play.length,
+        answered: answers.filter(a => a.state !== 'loading').length,
+        asked: answers.length,
+        loading,
+        recommended: loading ? [] : recommendedPicks(ranked, last),
+        tabs,
+        tab: shownTab,
         groups,
+        dim: new Map(excluded.map(e => [e.source.stream.url!, e.reason])),
+        failed: answers.filter(a => a.state === 'error'),
         external,
         lastUrl: i >= 0 ? play[i].stream.url : undefined,
-        loading,
         nothing: !loading && play.length === 0 && external.length === 0,
     };
 }

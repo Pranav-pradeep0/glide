@@ -57,10 +57,10 @@ const HEIGHT: Record<string, number> = { '4K': 2160, '1440p': 1440, '1080p': 108
  */
 export function deviceProblem(caps: VideoCaps | null, s: Source): string | undefined {
     if (!caps) { return undefined; }
-    if (s.tags.includes('DV') && !s.tags.includes('HDR') && !caps.dv) { return "This device can't show Dolby Vision"; }
+    if (s.tags.includes('DV') && !s.tags.includes('HDR') && !caps.dv) { return 'Dolby Vision not supported'; }
     const need = HEIGHT[s.quality];
     if (!need) { return undefined; }
-    if (caps.screen && caps.screen <= 720 && need > 1080) { return `Sharper than this screen shows (${s.quality})`; }
+    if (caps.screen && caps.screen <= 720 && need > 1080) { return 'Sharper than this screen shows'; }
     const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
     const has = codec === 'AV1' ? Math.max(caps.av1, 1080) : codec === 'HEVC' ? caps.hevc : codec === 'H.264' ? caps.avc : Math.max(caps.hevc, caps.avc);
     return has < need ? `Too heavy for this device (${s.quality}${codec ? ` ${codec}` : ''})` : undefined;

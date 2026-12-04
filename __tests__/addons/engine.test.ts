@@ -363,7 +363,7 @@ describe('Settings › Addons (Session 3)', () => {
 });
 
 describe('playing a title from the mock (Session 6)', () => {
-    const { nextVideo, playerParams, sheetView } = require('../../src/services/addons/play');
+    const { nextVideo, playerParams, sourcesView } = require('../../src/services/addons/play');
 
     it('names who it asks first, then answers in their slots; Retry asks one addon', async () => {
         await add('films');
@@ -388,7 +388,7 @@ describe('playing a title from the mock (Session 6)', () => {
         expect(meta.defaultVideoId).toBe('gm:bbb');
         const results: any[] = [];
         await AddonService.streams('movie', 'gm:bbb', { meta }, (r: any) => results.push(r));
-        const v = sheetView(results.map(r => ({ ...r, state: 'done' })), null, { addonId: 'glide.mock.films', bingeGroup: 'mock|720p' });
+        const v = sourcesView(results.map(r => ({ ...r, state: "done" })), null, { addonId: 'glide.mock.films', bingeGroup: 'mock|720p' });
         expect(v.groups[0].sources.map((s: any) => s.quality)).toEqual(['1080p', '720p', 'SD', '4K']);
         expect(v.external.map((s: any) => s.stream.externalUrl)).toEqual(['https://studio.blender.org/films/']);
         expect(v.lastUrl).toBe(`http://${HOST}/films/go/gm:bbb`);

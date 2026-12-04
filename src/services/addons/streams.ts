@@ -87,9 +87,9 @@ const TAGS: [RegExp, string][] = [
     [/\b(dv|dovi|dolby ?vision)\b/i, 'DV'],
     [/\bhdr(10\+?)?\b/i, 'HDR'],
     [/\batmos\b/i, 'Atmos'],
-    // 5.1/7.1 audio, not a "7.1 GB" size.
-    [/\b7\.1\b(?!\s?[gmk]i?b)/i, '7.1'],
-    [/\b5\.1\b(?!\s?[gmk]i?b)/i, '5.1'],
+    // 5.1/7.1 audio ("DDP5.1" too), not a "7.1 GB" size nor "15.1".
+    [/(?<!\d)7\.1\b(?!\s?[gmk]i?b)/i, '7.1'],
+    [/(?<!\d)5\.1\b(?!\s?[gmk]i?b)/i, '5.1'],
 ];
 
 // Source type and release flags (docs/ux-overhaul.md §4.3). Badges, never groups.

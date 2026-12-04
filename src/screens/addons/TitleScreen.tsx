@@ -16,7 +16,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import {
-    bestSource, credits, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, nextSources, playName, playerParams, type Answer,
+    bestSource, credits, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, nextSources, playLine, playName, playerParams, type Answer,
     savedKey, seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
 import { rankContext } from '@/services/addons/playRecord';
@@ -144,6 +144,19 @@ export default function TitleScreen({ navigation, route }: Props) {
         });
         return () => abort.abort();
     }, [meta, resuming, sheet, details?.loading, details?.addonId, navigation, play]);
+    // TV: a film's sources live in the "Choose a source" panel (§12.8 part 2), opened by Sources, or
+    // by the player sending us back for another source. Local state, not the `sheet` param: that
+    // would ask the addons again.
+    const [panel, setPanel] = useState(false);
+    const [panelSheet, setPanelSheet] = useState(sheet);
+    if (sheet !== panelSheet) {
+        setPanelSheet(sheet);
+        if (IS_TV && sheet && !(sheet.auto && !sheet.notice)) { setPanel(true); }
+    }
+    const playFromPanel = useCallback((source: Source, video?: Video, answers?: Answer[] | null) => {
+        setPanel(false);
+        play(source, video, answers);
+    }, [play]);
     const stopResuming = useCallback(() => {
         if (sheet) { setResumed(sheet.at); }
         setOpening(false);
@@ -187,6 +200,63 @@ export default function TitleScreen({ navigation, route }: Props) {
         'runtime' in meta && meta.runtime,
         meta.imdbRating && `★ ${meta.imdbRating}`,
     );
+
+    // TV film page (§12.8): the picture fills the right of the screen, faded to black at the left and
+    // bottom; title, details, plot, then Play / Sources / Save and what Play plays. Its sources are
+    // in the panel.
+    if (IS_TV && film && !channel) {
+        const busy = details.loading || (!best && filmLoading);
+        return (
+            <View style={[styles.flex, { backgroundColor: colors.background }]}>
+                <View style={styles.tvPicture}>
+                    {picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                    <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.85)', 'rgba(0,0,0,0.25)', 'rgba(0,0,0,0)']} locations={[0, 0.16, 0.53, 0.75]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+                    <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.6)', colors.background]} locations={[0.52, 0.78, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+                </View>
+                <View style={[styles.tvInfo, { width: windowWidth * 0.45 }]}>
+                    <Text style={[styles.tvTitle, { color: colors.text }]} numberOfLines={2} accessibilityRole="header">{meta.name}</Text>
+                    {!!info && <Text style={[type.caption, { color: colors.textSecondary }]}>{info}</Text>}
+                    {!!meta.description && <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={3}>{meta.description}</Text>}
+                    <View style={styles.tvButtons}>
+                        {noSources ? (
+                            <Text style={[type.body, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
+                        ) : (<>
+                            <Button
+                                label={busy && !details.loading ? 'Finding sources…' : main?.label ?? 'Play'}
+                                icon="play"
+                                variant="primary"
+                                size="lg"
+                                loading={busy}
+                                disabled={!best}
+                                preferFocus
+                                onPress={() => best && play(best, filmSources.video)}
+                            />
+                            <Button label="Sources" icon="list" size="lg" disabled={details.loading} onPress={() => setPanel(true)} />
+                        </>)}
+                        <IconButton
+                            icon="bookmark"
+                            variant="filled"
+                            active={saved}
+                            onPress={toggleSaved}
+                            accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
+                        />
+                    </View>
+                    {!!best && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{playLine(best)}</Text>}
+                </View>
+                <SourceSheet
+                    request={panel && !details.loading ? { videoId: filmVideoId(meta), at: sheet?.at ?? 0, notice: sheet?.notice } : undefined}
+                    meta={meta}
+                    metaAddonId={details.addonId}
+                    last={last}
+                    ranking={ranking}
+                    sources={filmSources}
+                    onClose={() => setPanel(false)}
+                    onPlay={playFromPanel}
+                    onManage={manage}
+                />
+            </View>
+        );
+    }
 
     const tvBackdropHeight = windowWidth * TV_BACKDROP * 9 / 16;
     const header = (
@@ -234,7 +304,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                         <Text style={[type.body, styles.flex, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
                     ) : main ? (
                         <Button
-                            label={channel ? 'Watch live' : main.label}
+                            label={film && !best && filmLoading && !details.loading ? 'Finding sources…' : channel ? 'Watch live' : main.label}
                             icon="play"
                             variant="primary"
                             size="lg"
@@ -259,15 +329,17 @@ export default function TitleScreen({ navigation, route }: Props) {
                 </View>
                 {film && !noSources && !details.loading && (
                     <View style={styles.sources}>
-                        <Text style={[type.section, { color: colors.text }]} accessibilityRole="header">Sources</Text>
                         <SourceList
                             meta={meta}
                             answers={filmSources.answers}
                             last={last}
+                            ranking={ranking}
                             notice={sheet?.notice}
+                            title="Sources"
                             onPlay={s => play(s, filmSources.video)}
                             onRetry={filmSources.retry}
                             onTryAgain={filmSources.tryAgain}
+                            onStop={filmSources.stop}
                             onManage={manage}
                         />
                         {channel && (
@@ -351,6 +423,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                 meta={meta}
                 metaAddonId={details.addonId}
                 last={last}
+                ranking={ranking}
                 onClose={closeSheet}
                 onPlay={playFromSheet}
                 onManage={manage}
@@ -408,6 +481,11 @@ const styles = StyleSheet.create({
     topTvFilm: { marginTop: 0 },
     tvBackdrop: { position: 'absolute', top: 0, right: 0 },
     more: { gap: metrics.space.sm, paddingTop: metrics.space.md },
+    // TV film page: the picture over the right ~80%, the details at the bottom left (board: 960×540).
+    tvPicture: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '81%' },
+    tvInfo: { position: 'absolute', left: metrics.gutter, bottom: 54, gap: metrics.space.md },
+    tvTitle: { fontSize: 44, lineHeight: 50, fontWeight: '700', letterSpacing: -1 },
+    tvButtons: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md, marginTop: metrics.space.sm },
 });
 
 /** Resume from Recents or Continue watching: says what's happening while last time's source is found. */

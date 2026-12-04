@@ -6,7 +6,7 @@ jest.mock('react-native-mmkv', () => ({
 
 import {
     autoPick, bestSource, continueWatching, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction,
-    nextVideo, parseHistoryKey, playName, playerParams, savedKey, seasonEpisodes, seasons, sheetView, storedContext,
+    features, nextVideo, parseHistoryKey, playLine, playName, playerParams, recommendedPicks, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
 import { describe as describeSource } from '../../src/services/addons/streams';
@@ -187,37 +187,47 @@ describe('Last used (5.5) and what plays without asking (S6, 8.2)', () => {
     });
 });
 
-describe('the source sheet\'s states (S6, S6b)', () => {
-    it('while addons answer: answered ones listed, the rest spinning, no "nothing" yet', () => {
-        const v = sheetView([done('a', [stream('https://a/1')]), loading('b')], null);
+describe('the sources list\'s states (S6, S6b; ux-overhaul §3, §12.8 part 2)', () => {
+    const q = (url: string, name: string, title = '') => stream(url, { name, description: title });
+
+    it('while addons answer: "1 of 2 answered", answered ones listed, no Recommended or "nothing" yet', () => {
+        const v = sourcesView([done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p'), q('https://a/3', 'SD')]), loading('b')], null);
         expect(v.loading).toBe(true);
+        expect([v.answered, v.asked]).toEqual([1, 2]);
         expect(v.nothing).toBe(false);
-        expect(v.status.map(a => [a.addonId, a.state])).toEqual([['b', 'loading']]);
+        expect(v.recommended).toEqual([]);
+        expect(v.failed).toEqual([]);
         expect(v.groups.map(g => g.addonId)).toEqual(['a']);
-        expect(v.chips).toEqual([]);
     });
 
-    it('chips per addon with counts once two addons have sources; a filter shows one addon', () => {
-        const answers = [done('a', [stream('https://a/1'), stream('https://a/2')]), done('b', [stream('https://b/1')])];
-        expect(sheetView(answers, null).chips).toEqual([
-            { addonId: null, label: 'All (3)' }, { addonId: 'a', label: 'A (2)' }, { addonId: 'b', label: 'B (1)' },
-        ]);
-        const b = sheetView(answers, 'b');
-        expect(b.filter).toBe('b');
-        expect(b.groups.map(g => g.addonId)).toEqual(['b']);
-        // A filter for an addon without sources falls back to All.
-        expect(sheetView(answers, 'zzz').filter).toBeNull();
+    it('quality tabs with counts once two levels have sources; a tab shows that level in every addon', () => {
+        const answers = [done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p')]), done('b', [q('https://b/1', '1080p')])];
+        const v = sourcesView(answers, null);
+        expect(v.total).toBe(3);
+        expect(v.tabs.map(t => [t.label, t.n])).toEqual([['All', 3], ['1080p', 2], ['720p', 1]]);
+        const hd = sourcesView(answers, '1080p');
+        expect(hd.tab).toBe('1080p');
+        expect(hd.groups.map(g => [g.addonId, g.sources.length])).toEqual([['a', 1], ['b', 1]]);
+        // A tab whose level has no sources falls back to All; one level: no tabs.
+        expect(sourcesView(answers, '4K').tab).toBeNull();
+        expect(sourcesView([done('a', [q('https://a/1', '1080p')])], null).tabs).toEqual([]);
     });
 
     it('nothing playable: every addon answered or failed, no source and nothing to open', () => {
-        const v = sheetView([done('a', [{ kind: 'other', subtitles: [], name: 'torrent' }]), failed('b')], null);
+        const v = sourcesView([done('a', [{ kind: 'other', subtitles: [], name: 'torrent' }]), failed('b')], null);
         expect(v.nothing).toBe(true);
         expect(v.groups).toEqual([]);
-        expect(v.status.map(a => [a.addonId, a.state])).toEqual([['b', 'error']]);
+        expect(v.failed.map(a => a.addonId)).toEqual(['b']);
+    });
+
+    it('dims what is never picked by itself, with the reason', () => {
+        const v = sourcesView([done('a', [q('https://a/1', '1080p'), q('https://a/2', '1080p ⬇️')])], null);
+        expect(v.dim.get('https://a/2')).toBe('Not ready yet');
+        expect(v.dim.has('https://a/1')).toBe(false);
     });
 
     it('marks Last used and lists "Open in another app" apart', () => {
-        const v = sheetView([done('a', [
+        const v = sourcesView([done('a', [
             stream('https://a/1', { name: '720p' }), stream('https://a/2', { name: '1080p' }),
             { kind: 'external', externalUrl: 'https://web/x', androidTvUrl: 'intent://x#Intent;end', subtitles: [] },
         ])], null, { addonId: 'a', quality: '1080p' });
@@ -226,6 +236,38 @@ describe('the source sheet\'s states (S6, S6b)', () => {
         expect(externalLink(v.external[0].stream, false)).toBe('https://web/x');
         expect(externalLink(v.external[0].stream, true)).toBe('intent://x#Intent;end');
         expect(externalLink({ kind: 'external', externalUrl: 'file:///sdcard/x', subtitles: [] }, false)).toBeUndefined();
+    });
+});
+
+describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => {
+    const src = (url: string, name: string, title: string, addonId = 'a') => describeSource(addonId, addonId.toUpperCase(), stream(url, { name, description: title }));
+    const best = src('https://1', '1080p', 'Film.1080p.WEB-DL.HDR.DDP5.1 💾 1.4 GB');
+    const big = src('https://2', '1080p', 'Film.1080p.BluRay.Atmos 💾 6.2 GB', 'c');
+    const small = src('https://3', '720p', 'Film.720p.WEB 💾 650 MB');
+    const sd = src('https://4', 'SD', 'Film.480p 💾 300 MB');
+    const uhd = src('https://5', '4K', 'Film.2160p.WEB-DL 💾 14 GB');
+
+    it('best first (what Play plays), then last time\'s, then the smallest at 720p or better', () => {
+        expect(recommendedPicks([best, big, small, sd], { addonId: 'c', quality: '1080p' }).map(p => [p.source.stream.url, p.why]))
+            .toEqual([['https://1', 'best'], ['https://2', 'last'], ['https://3', 'fastest']]);
+    });
+
+    it('the first says Last used when it is last time\'s; the rest filled with other levels\' best', () => {
+        expect(recommendedPicks([best, big, small], { addonId: 'a', quality: '1080p' }).map(p => p.why)).toEqual(['last', 'fastest']);
+        expect(recommendedPicks([uhd, best, small]).map(p => [p.source.stream.url, p.why]))
+            .toEqual([['https://5', 'best'], ['https://3', 'fastest'], ['https://1', 'size']]);
+    });
+
+    it('no Fastest start bigger than the first; none at all under 3 playable', () => {
+        expect(recommendedPicks([small, best, big]).map(p => p.why)).toEqual(['best', 'size']);
+        expect(recommendedPicks([best, small])).toEqual([]);
+    });
+
+    it('features: picture, sound, then copy and format; under Play: quality, picture, sound, addon, size', () => {
+        expect(features(best)).toBe('HDR · 5.1 · WEB-DL');
+        expect(features(big)).toBe('Dolby Atmos · Blu-ray');
+        expect(features(src('https://6', '1080p', 'Just a name'))).toBe('Just a name');
+        expect(playLine(best)).toBe('1080p · HDR · 5.1 · A · 1.4 GB');
     });
 });
 
