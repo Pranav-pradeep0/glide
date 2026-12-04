@@ -192,7 +192,10 @@ export default function DiscoverScreen() {
     );
 }
 
-const SPOT_H = (type.heading.lineHeight ?? 24) + (type.caption.lineHeight ?? 16) + (type.body.lineHeight ?? 20) * 2 + metrics.space.xs * 2;
+// One line of plot: with two, the first row was 18 dp too tall for the screen, so focusing it on
+// open scrolled the list and cut Search off at the top. Part 6 of the board redoes this band.
+const SPOT_LINES = 1;
+const SPOT_H = (type.heading.lineHeight ?? 24) + (type.caption.lineHeight ?? 16) + (type.body.lineHeight ?? 20) * SPOT_LINES + metrics.space.xs * 2;
 
 /** TV (S8): the focused poster's name, year · type · genres · rating and plot; a fixed height, so the rows don't jump. */
 function Spotlight({ item }: { item: MetaPreview | null }) {
@@ -203,7 +206,7 @@ function Spotlight({ item }: { item: MetaPreview | null }) {
             {item && <>
                 <Text style={[type.heading, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
                 {!!info && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{info}</Text>}
-                {!!item.description && <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={2}>{item.description}</Text>}
+                {!!item.description && <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={SPOT_LINES}>{item.description}</Text>}
             </>}
         </View>
     );

@@ -653,6 +653,12 @@ board's strings, then review the full list with the owner before 4.0.0.
    **the player keep the old ring** (everything `onPlayer`), so the player is untouched. The rail
    always uses the dark colours (it sits on a black fade) and keeps its 80 dp slot: pages still
    start at 128 dp as on the board. Not done: list rows don't grow ~6% (clipping, above).
+   **First TV check (owner, 2026-12-04, TV now at 192.168.1.35):** the black fade hid the rail on
+   plain pages, so the rail is now a solid strip in the Settings cards' grey (#121214, owner's pick
+   after #1C1C1F and #161618 felt too strong), open as a 260 dp panel of it over the dimmed page;
+   board updated (new "TV · Home" frame on page 3). Fixed: rail icons clipped, the fade greying the
+   page, the open panel covering its own items (elevation), Discover's Search cut off at open (the
+   band above the rows is one plot line now; part 6 redoes it). Still to check: a phone, frame numbers.
 2. **Sources (Session 3)** (page 1). TV film page; "Choose a source" side panel: Recommended ×3,
    then quality tabs (All / 4K / 1080p / 720p with counts, underline on the chosen one), then every
    source by addon (small caps header with a count). **One row layout everywhere**: quality in a

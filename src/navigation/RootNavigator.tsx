@@ -9,7 +9,7 @@ import { Feather } from '@react-native-vector-icons/feather';
 import { DeepLinkService } from '../services/DeepLinkService';
 import { StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native';
 import Animated, { Easing, interpolateColor, SharedValue, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { Button, DialogHost, Gradient, Touchable, SnackbarHost, useSnackbarClearance } from '@/components/ui';
+import { Button, DialogHost, Touchable, SnackbarHost, useSnackbarClearance } from '@/components/ui';
 import { ErrorBoundary } from '../../ErrorBoundary';
 import { SystemBars } from 'react-native-edge-to-edge';
 import { metrics, motion, type } from '@/theme/theme';
@@ -79,6 +79,8 @@ const TAB_HEIGHT = 64;
 const renderTabBar = (props: BottomTabBarProps) => (IS_TV ? <SideRail {...props} /> : <TabBar {...props} />);
 
 const RAIL = { collapsed: 80, expanded: 260 };
+/** The rail's strip: the Settings cards' grey (owner's pick after #1C1C1F and #161618 felt too strong). */
+const RAIL_GREY = darkColors.surface;
 
 /**
  * TV: the side rail (§12.8, board pages 1 and 3). Slim icons on a dark fade over the page, a
@@ -148,23 +150,10 @@ function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
     const settings = state.routes.findIndex(r => r.name === 'Settings');
     return (
         <View style={styles.rail}>
-            {/* Open: the page dims and a deeper fade sits behind the labels. Closed: a light fade behind the icons. */}
+            {/* Its own grey strip, so it stands apart on plain black pages too; open, a 260 dp grey panel over the dimmed page. */}
             <Animated.View pointerEvents="none" style={[styles.railScrim, { width }, openStyle]} />
-            <Gradient
-                pointerEvents="none"
-                horizontal
-                colors={['rgba(0,0,0,0.9)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0)']}
-                locations={[0, 0.45, 1]}
-                style={[styles.railFade, styles.railFadeClosed]}
-            />
-            <Animated.View pointerEvents="none" style={[styles.railFade, styles.railFadeOpen, openStyle]}>
-                <Gradient
-                    horizontal
-                    colors={['#000000', 'rgba(0,0,0,0.97)', 'rgba(0,0,0,0.7)', 'rgba(0,0,0,0)']}
-                    locations={[0, 0.52, 0.72, 1]}
-                    style={StyleSheet.absoluteFill}
-                />
-            </Animated.View>
+            <View pointerEvents="none" style={[styles.railStrip, { width: RAIL.collapsed }]} />
+            <Animated.View pointerEvents="none" style={[styles.railStrip, styles.railStripOpen, openStyle]} />
             <Animated.View style={[styles.railPanel, panelStyle]}>
                 <RailItem
                     label="Search"
@@ -740,19 +729,20 @@ const styles = StyleSheet.create({
     // Drawn over the page (zIndex) so the panel, its fade and the dimming can reach past its slot.
     rail: { width: RAIL.collapsed, zIndex: 1 },
     railScrim: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0, 0, 0, 0.5)' },
-    railFade: { position: 'absolute', top: 0, bottom: 0, left: 0 },
-    railFadeClosed: { width: 220 },
-    railFadeOpen: { width: 420 },
+    railStrip: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: RAIL_GREY },
+    // No elevation: on Android it lifts the strip above the rail's items, hiding them.
+    railStripOpen: { width: RAIL.expanded },
     // Icons stay put as it opens: 15 dp in, then each item's 14 dp centre the glyph in a 50 dp circle.
     railPanel: { position: 'absolute', top: 0, bottom: 0, left: 0, overflow: 'hidden', paddingTop: 30, paddingBottom: 26, paddingHorizontal: 15, gap: 4 },
     railItem: {
         flexDirection: 'row', alignItems: 'center', gap: 16,
-        height: 50, paddingLeft: 14, paddingRight: 18, borderRadius: metrics.radius.pill,
+        // No right padding: closed, the item is 50 dp and the glyph needs 14 + 22 of it (the dot keeps its own margin).
+        height: 50, paddingLeft: 14, borderRadius: metrics.radius.pill,
     },
     // Fixed size, not TV-scaled: the board's 18 dp. Doesn't shrink while the rail opens (the panel clips it).
     railLabel: { fontSize: 18, lineHeight: 24, fontWeight: '500', flexShrink: 0 },
     railLabelOn: { fontWeight: '600' },
-    railDot: { width: 6, height: 6, borderRadius: 3, marginLeft: 'auto' },
+    railDot: { width: 6, height: 6, borderRadius: 3, marginLeft: 'auto', marginRight: 18 },
     // Under the glyph: 14 dp padding + 11 dp to its centre - 8.
     railLine: { position: 'absolute', left: 17, bottom: 4, width: 16, height: 3, borderRadius: 2 },
     railRule: { height: 1, backgroundColor: 'rgba(255, 255, 255, 0.12)', marginVertical: 6, marginHorizontal: 14 },
