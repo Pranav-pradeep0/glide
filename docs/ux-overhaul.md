@@ -539,6 +539,31 @@ Motion today:
 - `uiautomator dump`: one "Loading" progress node per skeleton, none before 300 ms on a cached
   load. TV runs need the owner present (no Glide on the owner's TV over adb otherwise).
 
+### 12.7 Broader design pass (owner's review on the TV, 2026-12-04) — its own session, before 4.0.0
+
+The owner's verdict after seeing Session 2's build on the TV: the addon screens read as
+unfinished, and the wording reads as machine-written. One design session fixes these together
+(after Session 3's ranking UI lands or folded into it), with screenshots on the TV before and after:
+
+- **Discover search button**: neither place worked. The full-width bar cut its focus ring and
+  pushed the rows down; beside the title the remote couldn't reach it; a small button at the left
+  above the rows looks out of place. Needs a real design: e.g. search as the first item of the side
+  rail on TV, or a top bar that the remote enters with Up from any row.
+- **Source selection (title page "Sources", the sheet, the TV side panel)**: plain grey rows, size
+  shown twice ("1080p · 1.4 GB" and "💾 1.4 GB"), half-width on TV, no sign of which source is best.
+  Session 3's Recommended + quality chips + why line, designed properly, not bolted on.
+- **Search screen**: "Type at least 2 letters to search your addons and this TV" makes people
+  count letters. Search from the first letter (or show recent searches and suggestions), and say
+  nothing until there is something to say.
+- **Wording everywhere**: owner's word: "AI slop". Strings like "Selected source isn't ready yet",
+  "Playing the next best source in 5 s (source 2 of 3)", "Finding the source you watched it with",
+  "Its server turned Glide away", empty states that explain themselves. Rules for the pass: shortest
+  words that say it, no explaining the mechanism, no "Glide …" as a subject, match what Netflix /
+  Google TV / Stremio say in the same spot. Audit every addon-area and player string in one list
+  and have the owner approve it before it ships.
+- Already recorded and still open: §12.6 (Discover layout), the clipped focus ring check on the
+  other TV lists, the player notices' look (centre waiting screen, corner prompt) judged on the TV.
+
 ### 12.6 Discover on TV: what's wrong (owner's TV, 2026-12-04; fix in Session 4)
 
 Seen on the MiTV (1280×720, density 213 → a 960×540 dp screen), "Glide Test" with only the mock
