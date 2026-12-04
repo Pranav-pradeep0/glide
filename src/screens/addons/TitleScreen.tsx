@@ -120,7 +120,11 @@ export default function TitleScreen({ navigation, route }: Props) {
     // time's source as soon as its addon answers, like Stremio; no title page or source list flashing
     // by. No such source any more: the list, so the user chooses.
     const [resumed, setResumed] = useState<number | null>(null);
-    const resuming = !!sheet?.auto && !sheet.notice && resumed !== sheet.at;
+    // The player is opening: the Resuming screen stays until it covers this page (slow TVs take a second
+    // or two), and goes when this page shows again (Back from the player).
+    const [opening, setOpening] = useState(false);
+    useEffect(() => navigation.addListener('focus', () => setOpening(false)), [navigation]);
+    const resuming = opening || (!!sheet?.auto && !sheet.notice && resumed !== sheet.at);
     const lastRef = useRef(last);
     useEffect(() => { lastRef.current = last; }, [last]);
     useEffect(() => {
@@ -131,6 +135,7 @@ export default function TitleScreen({ navigation, route }: Props) {
             if (abort.signal.aborted) { return; }
             setResumed(sheet.at);
             if (r) {
+                setOpening(true);
                 navigation.setParams({ sheet: undefined });
                 play(r.source, video, r.answers);
             } else {
@@ -141,6 +146,7 @@ export default function TitleScreen({ navigation, route }: Props) {
     }, [meta, resuming, sheet, details?.loading, details?.addonId, navigation, play]);
     const stopResuming = useCallback(() => {
         if (sheet) { setResumed(sheet.at); }
+        setOpening(false);
         navigation.setParams({ sheet: undefined });
     }, [sheet, navigation]);
     const manage = useCallback(() => {

@@ -555,7 +555,7 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         expect(handle('GET', '/fallback/resolve/gf%3Athree', { host: HOST }).headers.Location).toBe(`http://${HOST}/videos/downloading_v3.mp4`);
         expect(handle('GET', '/fallback/hang/gf%3Ahang', {}).delayMs).toBeGreaterThan(60_000);
         expect(handle('GET', '/fallback/slow/gf%3Aslow', {}).throttle).toEqual({ url: expect.stringContaining('elephantsdream'), bps: 150_000 });
-        expect(handle('GET', '/fallback/stalls/gf%3Astalls', {}).throttle).toMatchObject({ bps: 60_000, fastBytes: 30e6 });
+        expect(handle('GET', '/fallback/stalls/gf%3Astalls', {}).throttle).toMatchObject({ bps: 60_000, fastBytes: 6e6 });
         expect(JSON.parse(handle('GET', '/fallback/catalog/movie/tests.json', {}).body).metas).toHaveLength(5);
     });
 

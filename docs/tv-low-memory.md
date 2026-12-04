@@ -328,3 +328,33 @@ bench build, `scripts/mem-profile.sh` (rows in `reports/mem-profile.csv`):**
   size closes it again after counting. On the TV: sign-in page +10 threads / +7 MB native; 37 s
   after leaving, TDLib's worker threads gone (its one shared receive thread stays), native −4 MB.
 - The bench build's "Open with" entry now reads "Play with Glide Test" (both said "Play with Glide").
+
+**2026-12-04, second TV session (owner present; bench build, `API_LEVEL` 34 after this session's fixes):**
+- What the TV can play (`VIDEO_CAPS`): not shown anywhere on the device (no log in release
+  builds, not in Settings), so worked out from the TV's own decoder list
+  (`/vendor/etc/media_codecs*.xml`, Amlogic T962X "txlx") with the same rule as `VideoCaps.kt`
+  (hardware decoder, 16:9 at 24 fps): **H.264 2160, HEVC 2160, VP9 1080** (its limit is 1920×1088),
+  **AV1 0, Dolby Vision no**, **HDR yes** (the 720p panel reports HDR10, max 500 nits).
+  Matches the chip: 4K H.264/HEVC decode, no AV1, no Dolby Vision. `deviceProblem()` rules out
+  Dolby-Vision-only copies and 4K AV1 (correct), keeps 1080p AV1 for dav1d (software, on a 1 GB
+  TV: untested), and **allows 4K HEVC/H.264**: the decoder can, but the screen is 720p, so a 4K
+  copy costs 4× the data for no gain. Quality comes first in the ranking, so 4K wins whenever it
+  fits the connection. Owner to decide whether the screen size should cap quality.
+- Frames (`dumpsys gfxinfo`, D-pad injected at 200 ms): **Discover** 503 frames, janky **15.7%**,
+  90th **18 ms**, 99th 26 ms. **Home** with a folder opened and closed 8 times: 894 frames, janky
+  **13.8%**, 90th **21 ms**, 99th 109 ms. **Home focus moves only** (search, folder, sort, rail):
+  398 frames, janky **22.1%**, 90th **23 ms** ("Slow UI thread" 63). All miss the target (≤ 5%,
+  ≤ 16 ms), and are worse than the 7.3% of 96 frames before. Not fixed this session.
+- Stremio killed (caught this time): Stremio 1080p x265 "Open with" → Glide Test, player opened
+  17:11:00. Stremio was **343 MB** in the background (`prev`, adj 700; it grew 187 → 343 MB while in
+  front finding the stream), Glide's player 79–110 MB. The system ran out of cached apps
+  (`am_low_memory` 15, 17, 19 between 17:10:52 and 17:11:16; Glide's own main process, adj 700,
+  died at 17:10:52 while Stremio was in front). **17:11:21: Stremio "exited due to signal (9)"**,
+  `am_proc_died … com.stremio.one,700`, no `am_kill` line: the memory killer (lmkd), 21 s after the
+  player opened, not Stremio stopping its own server (that ends without a SIGKILL). Its server was
+  still answering range requests at 17:11:16. Last time (224 MB Stremio) it survived 25 min; this
+  time a bigger Stremio and an emptier cache. Nothing in Glide can keep another app alive; the
+  "stopped" card is what the viewer gets.
+  On screen: it played on what was downloaded to 4:53, then **"Stremio stopped / Open it again to
+  keep watching"** (with the sender's name this time), Close focused; the code `SOURCE_APP_STOPPED`
+  shows on the card (wording pass, §12.7).

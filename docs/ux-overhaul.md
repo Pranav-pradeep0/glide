@@ -281,6 +281,35 @@ memory gets Stremio killed during "Open with". Do these first.
   buffering (full speed for 30 MB, then 60 KB/s), each above a working 720p. Jest: 8 cases in
   `engine.test.ts`. Not done: fallback for Up next's auto-picked episode (it only knows last
   time's source). Not yet checked on a device: hop timing, the two cards' focus on TV.
+  **TV check (2026-12-04, owner's MiTV, bench build, "Try the next source by itself" on; times
+  from screenshots about 1 s apart, since release builds drop the `[Addons]` log line):**
+  - Dead link: player at ~2 s, "Selected source couldn't be opened" at ~4 s, 5 s countdown, Works
+    plays at ~11 s. Never starts: notice ~15 s after the player opens, Works at ~24 s. Three bad
+    sources (Play): dead → "isn't ready yet" (~1 s after its player opens) → never answers → the
+    list with "Those sources didn't play" at ~32 s, no notice before it. Each notice: the remote
+    starts on Play now. The countdown's "1 s" stays 2–3 s while the next player opens (slow TV).
+  - Fixed (real bugs): (1) the player's middle buttons were drawn over the centre notice: controls
+    now hide while it shows. (2) The 10 s slow check never fired: the player only got a speed when
+    a download finished, and a film link is one long download. Native now counts bytes as they
+    arrive and time while fetching (`GlidePlayerView` `byteCounter` + `onIsLoadingChanged`,
+    `API_LEVEL` 34); the check waits for the first reading (none while paused under Continue
+    watching). Slow link after Resume: "too slow for your connection" ~2.4 s later, then Works.
+    (3) Resume from Continue watching showed the title page for ~1 s between "Resuming" and the
+    player: "Resuming" now stays until the player covers it. (4) "Keeps buffering" appeared over
+    the switching notice and took the remote: hidden while a switch is pending.
+  - Resume still asks "Continue watching? Resume / Start over" in the player after "Resuming": the
+    same prompt every resumed video gets (local too), left as is.
+  - Mock: "Keeps buffering" said 400 MB for a 62 MB file read from archive.org at ~1 MB/s, so the
+    slow check (rightly, by its label) switched it within 10 s; and 30 MB at full speed was ~5 min
+    of it. Now 62 MB and 6 MB fast (~1 min).
+  - **Not finished: Keeps buffering.** With the label fixed and the new speed reading, it was still
+    switched by the 10 s check ("too slow for your connection", ~5 s after Start over), so the
+    corner prompt was never reached. Unknown whether the mock's relay from archive.org is that slow
+    or the new reading runs low (connect time counts as fetching). Next: serve the film from the PC
+    and log `downloadBps` (a `console.warn` in a bench build) to tell which.
+  - Stremio "Open with" run: Stremio killed by the memory killer 21 s in (`docs/tv-low-memory.md` §7).
+  - The player is black with nothing on it while a source that never answers waits (15 s): the
+    loading line is inside the hidden controls. For the §12.7 design pass.
 - [ ] **Session 3 — Sources UI.** §3: Recommended section + why line + quality chips + greyed
   excluded sources with reasons + "3 of 5 answered"/Cancel; title-page Retry and Manage addons;
   presets screen (§4.4). Phone and TV side panel; focus lands on the first Recommended card.

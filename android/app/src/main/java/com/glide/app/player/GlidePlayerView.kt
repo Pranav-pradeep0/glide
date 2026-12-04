@@ -52,6 +52,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.TransferListener
 import com.glide.app.smb.SmbAwareDataSource
 import androidx.media3.extractor.metadata.Chapter
 import androidx.media3.ui.SubtitleView
@@ -1038,6 +1040,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         emit(EVENT_LOAD_START, Arguments.createMap())
         loadedBytes = 0L
         loadMs = 0L
+        loadingSince = 0L
 
         // Low memory: the library's images aren't on screen while a film plays; free them.
         if (com.glide.app.LowMemory.on && com.facebook.react.modules.fresco.FrescoModule.hasBeenInitialized())
@@ -1073,6 +1076,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         // redirect to https failed to open.
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(requestHeaders)
+            .setTransferListener(byteCounter)
         val httpSource: DataSource.Factory = if (addonSource) {
             // A live channel has no debrid link to wait for: a dead feed should fail in seconds.
             val timeout = if (liveSource) LIVE_TIMEOUT_MS else AddonSource.TIMEOUT_MS
@@ -1537,15 +1541,29 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         }
     }
 
-    /** This video's network reads so far: bytes, and the time spent reading them ([eventMap] `downloadBps`). */
+    /**
+     * This video's network reads so far ([eventMap] `downloadBps`): bytes as they arrive, and the
+     * time the player spent fetching (not waiting with a full buffer). Counted live: a film link is
+     * one long download, so the library's own estimate (at a download's end) comes far too late.
+     */
     @Volatile private var loadedBytes = 0L
     @Volatile private var loadMs = 0L
+    @Volatile private var loadingSince = 0L
+    private val byteCounter = object : TransferListener {
+        override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+        override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+        override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+            if (isNetwork) loadedBytes += bytesTransferred
+        }
+        override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+    }
 
-    /** The decoder's input format: the video's real geometry, effects or not. Also the download speed. */
+    /** The decoder's input format: the video's real geometry, effects or not. Also the fetching time. */
     private val formatListener = object : AnalyticsListener {
-        override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
-            loadedBytes += totalBytesLoaded
-            loadMs += totalLoadTimeMs
+        override fun onIsLoadingChanged(eventTime: AnalyticsListener.EventTime, isLoading: Boolean) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (isLoading) { if (loadingSince == 0L) loadingSince = now }
+            else if (loadingSince != 0L) { loadMs += now - loadingSince; loadingSince = 0L }
         }
 
         override fun onVideoInputFormatChanged(
@@ -1788,7 +1806,9 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         if (live) map.putBoolean("atLive", clock?.atLive ?: true)
         if (p != null) map.putBoolean("seekable", seekableNow(p, clock))
         // How fast the link delivers while it's being read (not the video's own rate): for ranking (§4.2).
-        if (loadMs >= 2000) map.putDouble("downloadBps", loadedBytes * 1000.0 / loadMs)
+        val since = loadingSince
+        val ms = loadMs + if (since != 0L) android.os.SystemClock.elapsedRealtime() - since else 0L
+        if (ms >= 2000 && loadedBytes > 0) map.putDouble("downloadBps", loadedBytes * 1000.0 / ms)
         return map
     }
 

@@ -1210,10 +1210,16 @@ export default function VideoPlayerScreen({ route }: Props) {
     const { downloadBpsRef, durationShared } = player;
     useEffect(() => {
         if (!addon || isChannel(addon) || !started) { return; }
-        const id = setTimeout(() => {
+        // No reading yet (paused under Continue watching: no progress ticks): decide when one comes.
+        let poll: ReturnType<typeof setInterval> | undefined;
+        const check = () => {
+            if (!downloadBpsRef.current) { return false; }
+            clearInterval(poll);
             if (tooSlow(addon.bytes, durationShared.value, downloadBpsRef.current)) { setLate('slow'); }
-        }, SPEED_CHECK_MS);
-        return () => clearTimeout(id);
+            return true;
+        };
+        const id = setTimeout(() => { if (!check()) { poll = setInterval(check, 1000); } }, SPEED_CHECK_MS);
+        return () => { clearTimeout(id); clearInterval(poll); };
     }, [addon, started, durationShared, downloadBpsRef]);
     const why: FailReason | null = errorText === 'addon_not_ready' ? 'notReady' : errorText ? 'error' : late;
     useEffect(() => { if (why) { noteOutcome(false); } }, [why, noteOutcome]);
@@ -1814,7 +1820,8 @@ export default function VideoPlayerScreen({ route }: Props) {
             {/* Controls - hide in PIP mode. Mounted while hidden so they can fade out. */}
             {!pipPresentationActive && (
                 <PlayerControls
-                    showControls={controlsShown}
+                    // The "trying another source" notice is the waiting screen: nothing to control under it.
+                    showControls={controlsShown && !switching}
                     title={displayTitle.title}
                     subtitle={joinMeta(displayTitle.detail, albumName) || undefined}
                     videoEnhancement={settingsHook.settings.videoEnhancement}
@@ -2093,7 +2100,8 @@ export default function VideoPlayerScreen({ route }: Props) {
                     actions={[{ label: autoNext ? 'Play now' : 'Play next source', onPress: () => hopTo(hop) }, { label: 'Choose a source', onPress: switchSource }]}
                 />
             )}
-            {!pipPresentationActive && bufferAsk === 'ask' && (
+            {/* Not over the "trying another source" notice: that one is already switching. */}
+            {!pipPresentationActive && bufferAsk === 'ask' && !hop && (
                 <PlayerNotice
                     title="Keeps buffering"
                     detail="Another source may play without stopping."

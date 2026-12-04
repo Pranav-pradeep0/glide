@@ -175,15 +175,19 @@ function streamsFor(origin, film) {
 
 /** A throttled link's speed, bytes/s: far below what a 1 GB film of 10 minutes needs. */
 const SLOW_BPS = 150_000;
-/** "Keeps buffering": this much at full speed (about a minute of Big Buck Bunny), then a crawl. */
-const STALL_AFTER = 30e6;
+/**
+ * "Keeps buffering": this much at full speed (about a minute of Big Buck Bunny: 62 MB, 10 min), then
+ * a crawl below its ~100 KB/s. Its label says its real size, so the 10 s speed check passes on a
+ * ~1 MB/s line to archive.org.
+ */
+const STALL_AFTER = 6e6;
 const STALL_BPS = 60_000;
 const BAD = {
     dead: ['2.0 GB', 'Dead link (404)'],
     resolve: ['1.6 GB', 'Resolves to a placeholder clip'],
     hang: ['1.4 GB', 'Never answers'],
     slow: ['1.0 GB', `Slow link (${SLOW_BPS / 1000} KB/s)`],
-    stalls: ['400 MB', 'Fast for a minute, then crawls'],
+    stalls: ['62 MB', 'Fast for a minute, then crawls'],
 };
 const TESTS = [
     { id: 'gf:dead', name: 'Dead link', film: FILMS[3], plan: ['dead'],
