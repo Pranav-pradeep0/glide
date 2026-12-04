@@ -307,3 +307,24 @@ motion or low memory) in `Touchable` grow, Skeleton, HUD, double-tap ripple; rai
 the spring, stack/tab animations `none`, Recents blur backdrop off (no thumbnail fetched) on low
 memory. Left: image `fadeDuration` (many call sites; measure first), TDLib close, §6.3 checks on
 the TV.
+
+**2026-12-04, owner's TV (MiTV-AXSO0, now `192.168.1.42:5555`; `ro.config.low_ram=true`), release
+bench build, `scripts/mem-profile.sh` (rows in `reports/mem-profile.csv`):**
+- Settings › Version: `3.2.1 (32) · low-memory mode`, then `(33)` after this session's build.
+- Idle on Home after launch: **81 MB** PSS (target ≤ 150). Browsing (Home, a folder, Recents, 60 s
+  of D-pad; the TV holds one folder of 3 videos): peak **87 MB** (≤ 200). Frames: 90th 15 ms
+  (≤ 16), janky **7.3%** (target ≤ 5%; 96 frames, small sample — re-check with a fuller library).
+- Stremio 1080p x265 stream ("Open with" → Glide Test), volume leveler on, ~25 min: Glide peak
+  **154 MB**, last 127 MB (≤ 170). Stremio 224 MB, `prev` (adj 700), trim level 80 (COMPLETE), **no
+  foreground service**. The killer emptied the cached apps (cached PSS 3 MB, free RAM ~115–160 MB)
+  but **did not kill Stremio** in 25 min. Who kills it: no kill seen today; everything points at the
+  memory killer (Stremio unprotected, next in line), not Stremio stopping its own server.
+- "Stopped" card: Stremio's process ended alone (`am kill`, what the killer does) → **"The app that
+  sent this video stopped / Open it again to keep watching"**, Close focused, within ~1 min of
+  buffering. (`am force-stop` instead closes Stremio's whole task, Glide's player with it: not a
+  valid test.) Replayed from adb, so no sender name; "Stremio" shows when Stremio sends it.
+- TDLib close (0.3): Telegram's pages call `idle(true)` on leaving, `idle(false)` on showing; on low
+  memory TDLib closes 30 s later unless a film streams or saves (`Td.idle`), and Settings' cache
+  size closes it again after counting. On the TV: sign-in page +10 threads / +7 MB native; 37 s
+  after leaving, TDLib's worker threads gone (its one shared receive thread stays), native −4 MB.
+- The bench build's "Open with" entry now reads "Play with Glide Test" (both said "Play with Glide").

@@ -8,7 +8,7 @@ import {
     ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Linking, ScrollView, ScrollViewInstance, StyleSheet, Text, TextInput, TextInputProps, View,
 } from 'react-native';
 import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
 import { FlashList } from '@shopify/flash-list';
@@ -50,14 +50,15 @@ export default function TelegramScreen() {
     // Bumped by Retry: on TV this page never remounts, so the effect is the only way back.
     const [attempt, setAttempt] = useState(0);
 
-    useEffect(() => {
+    // On focus, not mount: on low memory Telegram closes 30 s after its pages are left.
+    useFocusEffect(useCallback(() => {
         if (!TELEGRAM_AVAILABLE) { return; }
         let heard = false;
         const { auth: first, stop } = TelegramService.start(a => { heard = true; setAuth(a); });
         // An event can overtake the first answer; it's the newer state then.
         first.then(a => { if (!heard) { setAuth(a); } }, e => setError(errorText(e)));
-        return stop;
-    }, [attempt]);
+        return () => { stop(); TelegramService.idle(true); };
+    }, [attempt]));
 
     const logOut = () => showDialog('Sign out of Telegram?', 'Videos downloaded from Telegram are deleted from this device.', [
         { text: 'Cancel', style: 'cancel' },
@@ -649,6 +650,10 @@ export function TelegramChatScreen({ route, navigation }: NativeStackScreenProps
     const [selected, setSelected] = useState<VideoFile | null>(null);
     const next = useRef(0);
     const loading = useRef(false);
+    useFocusEffect(useCallback(() => {
+        TelegramService.idle(false);
+        return () => TelegramService.idle(true);
+    }, []));
     const dragged = useRef(false);
     const saves = useTelegramSaves();
 

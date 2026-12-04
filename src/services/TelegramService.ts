@@ -65,6 +65,7 @@ const native = NativeModules.GlideTelegram as
     | {
           available: boolean;
           start(): Promise<TgAuth>;
+          idle(on: boolean): void;
           phoneNumber(n: string): Promise<null>;
           code(c: string): Promise<null>;
           resendCode(): Promise<null>;
@@ -120,6 +121,9 @@ export const TelegramService = {
         return { auth: native!.start().then(noteAuth), stop: () => sub.remove() };
     },
 
+    /** A Telegram page was left (true) or shown (false): on low memory Telegram closes after 30 s idle. */
+    idle: (on: boolean) => { if (TELEGRAM_AVAILABLE) { native!.idle(on); } },
+
     /** Signed in when the Telegram screen last looked; false if never opened. */
     signedIn: () => TELEGRAM_AVAILABLE && (mmkv.getBoolean('signedIn') ?? false),
 
@@ -154,7 +158,9 @@ export const TelegramService = {
     prefetch: (uri: string) => { if (TELEGRAM_AVAILABLE) { native!.prefetch(uri); } },
 
     /** Bytes of downloaded films; null when Telegram was never used here. */
-    cacheSize: () => (TELEGRAM_AVAILABLE && mmkv.getBoolean('used') ? native!.cacheSize() : Promise.resolve(null)),
+    // Settings starts TDLib to count; on low memory it closes again when idle.
+    cacheSize: () => (TELEGRAM_AVAILABLE && mmkv.getBoolean('used')
+        ? native!.cacheSize().finally(() => native!.idle(true)) : Promise.resolve(null)),
     clearCache: () => native!.clearCache(),
 
     saves: () => (TELEGRAM_AVAILABLE ? native!.saves().then(withMeta) : Promise.resolve([] as TgSave[])),

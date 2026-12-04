@@ -2,8 +2,11 @@ package com.glide.app.telegram
 
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.glide.app.BuildConfig
+import com.glide.app.LowMemory
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.IOException
@@ -73,8 +76,31 @@ object Td {
 
     /** Starts TDLib if needed; the sign-in state follows through [onAuth]. */
     fun start() {
+        idle(false)
         client()
     }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val closeIfIdle = Runnable {
+        synchronized(this) {
+            if (client == null || windows.isNotEmpty() || saving.isNotEmpty()) return@Runnable
+            Log.i(TAG, "idle: closing TDLib")
+            client!!.send(TdApi.Close()) {}
+        }
+    }
+
+    /**
+     * Low memory only (docs/tv-low-memory.md §5.2): [on] when the Telegram pages are left, TDLib
+     * closes 30 s later unless a film is streaming or saving; a Telegram page shown again cancels
+     * that, and the next call starts TDLib again.
+     */
+    fun idle(on: Boolean) {
+        handler.removeCallbacks(closeIfIdle)
+        if (on && LowMemory.on) handler.postDelayed(closeIfIdle, 30_000)
+    }
+
+    /** Last run's streamed films are cleared once per process, not on every restart after [idle]. */
+    private var cleaned = false
 
     /**
      * [f]'s answer, waiting for it; never call on TDLib's thread. [inOrder] sees the answer on
@@ -128,7 +154,8 @@ object Td {
                     // saves restart first, so their bytes are kept.
                     is TdApi.AuthorizationStateReady -> kotlin.concurrent.thread {
                         runCatching { TgSaves.restore() }.onFailure { Log.w(TAG, "restore saves", it) }
-                        post(optimize(0, FILMS))
+                        if (!cleaned) post(optimize(0, FILMS))
+                        cleaned = true
                     }
                     // This client is finished; the next call starts a new one.
                     is TdApi.AuthorizationStateClosed -> synchronized(this) { client = null }

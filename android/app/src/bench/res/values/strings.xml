@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Glide Test</string>
+    <!-- "Open with" lists both apps; tell them apart. -->
+    <string name="play_with_glide">Play with Glide Test</string>
 </resources>

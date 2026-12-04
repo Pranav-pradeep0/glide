@@ -124,6 +124,10 @@ class TelegramModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         promise.resolve(state(Td.auth))
     }
 
+    /** The Telegram pages were left ([on]) or shown again: on low memory, TDLib closes when idle. */
+    @ReactMethod
+    fun idle(on: Boolean) = Td.idle(on)
+
     @ReactMethod
     fun phoneNumber(number: String, promise: Promise) = td(promise) {
         Td.send(TdApi.SetAuthenticationPhoneNumber(number, null))
