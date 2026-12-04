@@ -5,7 +5,7 @@ import { getResumablePosition, isFinished } from '@/utils/playbackResume';
 import { rankSources, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
-import type { AddonPlayContext, Meta, MetaPreview, Stream, Video } from './types';
+import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
 
 // ---------------------------------------------------------------------------
 // History (8.4): addon plays are kept by title and video, never by the source's link.
@@ -32,7 +32,10 @@ export function storedContext(a: AddonPlayContext): AddonPlayContext {
     delete kept.filename;
     delete kept.videoSize;
     delete kept.videoHash;
+    delete kept.bytes;
+    delete kept.format;
     delete kept.fallback;
+    delete kept.tries;
     return kept;
 }
 
@@ -93,18 +96,11 @@ export function playName(meta: AnyMeta, video?: Video): string {
 /** The video a play of this title means: the episode, else the film itself. */
 export const videoIdOf = (meta: AnyMeta, video?: Video) => video?.id ?? filmVideoId(meta);
 
-/** VideoPlayer's params for a source (8.1); `fallback`: a channel's other feeds, in order (8.6). */
-export function playerParams(meta: AnyMeta, video: Video | undefined, source: Source, fallback?: Source[]) {
+/** What a play takes from its source: a fallback replaces every one of these. */
+function sourceFields(source: Source): SourceFields {
     const { stream } = source;
-    const addon: AddonPlayContext = {
+    return {
         addonId: source.addonId,
-        type: meta.type,
-        metaId: meta.id,
-        videoId: videoIdOf(meta, video),
-        title: meta.name,
-        poster: meta.poster ?? meta.background,
-        season: video?.season,
-        episode: video?.episode,
         bingeGroup: stream.bingeGroup,
         quality: source.quality,
         releaseGroup: source.releaseGroup,
@@ -112,10 +108,33 @@ export function playerParams(meta: AnyMeta, video: Video | undefined, source: So
         filename: stream.filename,
         videoSize: stream.videoSize,
         videoHash: stream.videoHash,
-        fallback: fallback?.map(f => ({
-            url: f.stream.url!, headers: f.stream.headers, addonId: f.addonId,
-            quality: f.quality, bingeGroup: f.stream.bingeGroup,
-        })),
+        bytes: source.bytes,
+        format: [source.quality, source.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264')].filter(Boolean).join(' ') || undefined,
+    };
+}
+
+/** At most this many sources are tried, the picked one included, before the list opens (§6). */
+export const MAX_TRIES = 3;
+/** Fallbacks a player carries: the tries left, plus a few for "switch to a faster source". */
+const CARRIED = 5;
+
+/**
+ * VideoPlayer's params for a source (8.1); `fallback`: the next ones, best first, tried when it
+ * fails to start (docs/ux-overhaul.md §6; a channel's feeds, 8.6).
+ */
+export function playerParams(meta: AnyMeta, video: Video | undefined, source: Source, fallback?: Source[]) {
+    const { stream } = source;
+    const addon: AddonPlayContext = {
+        type: meta.type,
+        metaId: meta.id,
+        videoId: videoIdOf(meta, video),
+        title: meta.name,
+        poster: meta.poster ?? meta.background,
+        season: video?.season,
+        episode: video?.episode,
+        ...sourceFields(source),
+        fallback: fallback?.slice(0, CARRIED).map((f): FallbackSource => ({ url: f.stream.url!, headers: f.stream.headers, ...sourceFields(f) })),
+        tries: fallback?.length ? { n: 1, of: 1 + fallback.length } : undefined,
     };
     return {
         videoPath: stream.url!,
@@ -289,16 +308,69 @@ export function nextFeed(answers: Answer[], source: Source): Source[] | undefine
     return rest.length ? rest : undefined;
 }
 
-/** The player's params for the next fallback feed; it carries the ones still untried, so each is tried once. */
-export function fallbackParams<P extends { videoPath: string; external?: { headers?: Record<string, string> }; addon?: AddonPlayContext }>(p: P): P | null {
+/** A film or episode's sources to fall back to (§6): the ranked rest, best first; none if it's the only one. */
+export function nextSources(answers: Answer[], source: Source, ctx: RankContext = {}): Source[] | undefined {
+    const { play } = buildSources(done(answers));
+    const rest = rankSources(play, ctx).ranked.filter(s => s.stream.url !== source.stream.url);
+    return rest.length ? rest : undefined;
+}
+
+type PlayParams = { videoPath: string; external?: { headers?: Record<string, string> }; addon?: AddonPlayContext };
+
+/**
+ * The player's params for the next source after `why`; null when none is left or [MAX_TRIES]
+ * are used. It carries the ones still untried, so each is tried once.
+ */
+export function fallbackParams<P extends PlayParams>(p: P, why: FailReason): P | null {
     const [f, ...rest] = p.addon?.fallback ?? [];
-    if (!f || !p.addon) { return null; }
+    const n = (p.addon?.tries?.n ?? 1) + 1;
+    if (!f || !p.addon || n > MAX_TRIES) { return null; }
+    const { url, headers, ...fields } = f;
     return {
         ...p,
-        videoPath: f.url,
-        external: f.headers ? { headers: f.headers } : undefined,
-        addon: { ...p.addon, addonId: f.addonId, quality: f.quality, bingeGroup: f.bingeGroup, fallback: rest.length ? rest : undefined },
+        videoPath: url,
+        external: headers ? { headers } : undefined,
+        addon: {
+            ...p.addon, ...fields,
+            fallback: rest.length ? rest : undefined,
+            tries: { n, of: p.addon.tries?.of ?? n + rest.length, why },
+        },
     };
+}
+
+/**
+ * Mid-film "Switch to a faster source" (§6): the first smaller source left, else the next one.
+ * A fresh start of the try count: the user asked. Null: nothing left to switch to.
+ */
+export function fasterParams<P extends PlayParams>(p: P): P | null {
+    const list = p.addon?.fallback;
+    if (!list?.length || !p.addon) { return null; }
+    const size = p.addon.bytes;
+    const i = Math.max(0, list.findIndex(f => !!size && !!f.bytes && f.bytes < size));
+    const fallback = [list[i], ...list.filter((_, j) => j !== i)];
+    return fallbackParams({ ...p, addon: { ...p.addon, fallback, tries: { n: 1, of: p.addon.tries?.of ?? 1 + list.length } } }, 'slow');
+}
+
+/** §6: the link reads slower than the video plays, with 20% to spare. Unknown size, length or speed: fine. */
+export const tooSlow = (bytes: number | undefined, durationSec: number, bps: number) =>
+    !!bytes && durationSec > 0 && bps > 0 && bps < (bytes / durationSec) * 1.2;
+
+/** §6 mid-film: 2 stalls within 5 minutes (stall start times, ms). One over 10 s is the caller's timer. */
+export const STALL_WINDOW_MS = 5 * 60_000;
+export const keepsBuffering = (stallStarts: number[], now: number) =>
+    stallStarts.filter(t => now - t < STALL_WINDOW_MS).length >= 2;
+
+const REASONS: Record<FailReason, string> = {
+    error: "it wouldn't open",
+    notReady: 'not ready yet',
+    noFrame: "it didn't start within 15 seconds",
+    slow: 'too slow for this connection',
+};
+
+/** The player's line while it tries the next source: "That source didn't work (not ready yet). Trying the next one, 2 of 6". */
+export function tryingLine(tries: NonNullable<AddonPlayContext['tries']>): string {
+    const why = tries.why ? ` (${REASONS[tries.why]})` : '';
+    return `That source didn't work${why}. Trying the next one, ${tries.n} of ${tries.of}`;
 }
 
 /** Director and cast from the title's links, as lines for the page. */

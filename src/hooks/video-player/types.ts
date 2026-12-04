@@ -367,6 +367,8 @@ export interface UsePlayerCoreReturn {
     currentTimeRef: React.MutableRefObject<number>;
     /** The link's measured speed this play, bytes/s; 0 until known. */
     downloadBpsRef: React.MutableRefObject<number>;
+    /** Until when a committed seek is still landing (ms since epoch): buffering then is the seek's. */
+    seekSettledUntilRef: React.MutableRefObject<number>;
 
     // State
     state: PlayerState;

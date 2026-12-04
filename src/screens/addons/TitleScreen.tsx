@@ -16,7 +16,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import {
-    autoPick, bestSource, credits, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, playName, playerParams,
+    autoPick, bestSource, credits, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, nextSources, playName, playerParams, type Answer,
     savedKey, seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
 import { rankContext } from '@/services/addons/playRecord';
@@ -94,15 +94,18 @@ export default function TitleScreen({ navigation, route }: Props) {
     const filmSources = useSources(meta ?? NO_META, meta && film ? filmVideoId(meta) : '', details?.addonId,
         !!meta && film && details?.loading === false, sheet?.at);
     const channel = !!meta && isChannel(meta);
-    // A channel's player also gets its next feed, tried once if this one fails (8.6).
-    const play = useCallback((source: Source, video?: Video) => {
+    // Re-read after each play (`history` changes then): the record and speed may have moved.
+    const ranking = useMemo(() => (meta ? rankContext(meta) : {}), [meta, history]);
+    // The player also gets the next sources, tried when this one fails to start (docs/ux-overhaul.md §6):
+    // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.
+    const play = useCallback((source: Source, video?: Video, answers: Answer[] | null | undefined = filmSources.answers) => {
         if (!meta) { return; }
-        const fallback = isChannel(meta) ? nextFeed(filmSources.answers ?? [], source) : undefined;
+        const fallback = isChannel(meta) ? nextFeed(answers ?? [], source) : nextSources(answers ?? [], source, ranking);
         navigation.navigate('VideoPlayer', playerParams(meta, video, source, fallback));
-    }, [navigation, meta, filmSources.answers]);
-    const playFromSheet = useCallback((source: Source, video?: Video) => {
+    }, [navigation, meta, filmSources.answers, ranking]);
+    const playFromSheet = useCallback((source: Source, video?: Video, answers?: Answer[] | null) => {
         closeSheet();
-        play(source, video);
+        play(source, video, answers);
     }, [closeSheet, play]);
     // S5b: the channel's addon (the one with its details, else the first with feeds) and its first channel row.
     const channelAddon = details?.addonId ?? filmSources.answers?.find(a => a.state === 'done' && a.streams.length)?.addonId;
@@ -111,8 +114,6 @@ export default function TitleScreen({ navigation, route }: Props) {
         [channel, active, channelAddon],
     );
     const addonName = channel ? active?.find(a => a.id === channelAddon)?.manifest.name : undefined;
-    // Re-read after each play (`history` changes then): the record and speed may have moved.
-    const ranking = useMemo(() => (meta ? rankContext(meta) : {}), [meta, history]);
     const best = bestSource(filmSources.answers ?? [], ranking);
     const autoPlayed = useRef<number | null>(null);
     // Resume from Recents or Continue watching: last time's source as soon as it answers.

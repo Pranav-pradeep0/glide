@@ -450,18 +450,18 @@ describe('live TV channels from the mock (Session 6b, 8.6)', () => {
         const params = playerParams(meta, undefined, play[0], nextFeed(answers, play[0]));
         expect(params.addon.fallback).toMatchObject([{ url: `http://${HOST}/live/hls/ch2.m3u8`, headers: { 'X-Glide-Mock': 'yes' } }]);
         expect(storedContext(params.addon).fallback).toBeUndefined();
-        const next = fallbackParams(params);
+        const next = fallbackParams(params, 'error');
         expect(next.videoPath).toBe(`http://${HOST}/live/hls/ch2.m3u8`);
         expect(next.external.headers['X-Glide-Mock']).toBe('yes');
         expect(next.addon.fallback).toBeUndefined();
-        expect(fallbackParams(next)).toBeNull();
+        expect(fallbackParams(next, 'error')).toBeNull();
         // Several feeds: each is tried once, in order.
-        const many = { ...params, addon: { ...params.addon, fallback: [{ url: 'a', addonId: 'x' }, { url: 'b', addonId: 'y' }] } };
-        const a = fallbackParams(many);
-        expect([a.videoPath, a.addon.addonId, a.addon.fallback]).toEqual(['a', 'x', [{ url: 'b', addonId: 'y' }]]);
-        const b = fallbackParams(a);
+        const many = { ...params, addon: { ...params.addon, fallback: [{ url: 'a', addonId: 'x' }, { url: 'b', addonId: 'y' }], tries: undefined } };
+        const a = fallbackParams(many, 'error');
+        expect([a.videoPath, a.addon.addonId, a.addon.fallback, a.addon.tries]).toEqual(['a', 'x', [{ url: 'b', addonId: 'y' }], { n: 2, of: 3, why: 'error' }]);
+        const b = fallbackParams(a, 'error');
         expect([b.videoPath, b.addon.fallback]).toEqual(['b', undefined]);
-        expect(fallbackParams(b)).toBeNull();
+        expect(fallbackParams(b, 'error')).toBeNull();
         // Picking the last feed wraps to the first; a channel with one feed has none.
         expect(nextFeed(answers, play[1]).map((s: any) => s.stream.url)).toEqual([play[0].stream.url]);
         const only = await feeds('gm:ch3');
@@ -486,5 +486,119 @@ describe('live TV channels from the mock (Session 6b, 8.6)', () => {
         expect(loop).toContain('#EXT-X-DISCONTINUITY\n#EXTINF:10.000,\nhttps://test-streams.mux.dev/x36xhzz/url_0/url_462/');
         expect(loop).toContain('#EXT-X-DISCONTINUITY-SEQUENCE:0');
         expect(at(630)).toContain('#EXT-X-DISCONTINUITY-SEQUENCE:1');
+    });
+});
+
+describe('fallback when a source fails to start, from the mock (docs/ux-overhaul.md §6)', () => {
+    const play = require('../../src/services/addons/play');
+    const { describePlayerError, retryHelps } = require('../../src/utils/playerErrors');
+    const film = (id: string) => ({ id, type: 'movie', name: id, genres: [] });
+    const sources = async (id: string) => {
+        const meta = film(id);
+        const answers: any[] = [];
+        await AddonService.streams('movie', id, { meta }, (r: any) => answers.push({ ...r, state: 'done' }));
+        const { ranked } = require('../../src/services/addons/rank').rankSources(buildSources(answers).play);
+        return { meta, answers, ranked };
+    };
+    const host = (u: string) => u.replace(`http://${HOST}`, '');
+
+    it('bad links rank first; the player carries the ranked rest, each with its own details', async () => {
+        await add('fallback');
+        const { meta, answers, ranked } = await sources('gm:bbb');
+        expect(ranked.map((s: any) => host(s.stream.url))).toEqual([
+            '/fallback/dead/gm%3Abbb', '/fallback/resolve/gm%3Abbb', '/fallback/hang/gm%3Abbb',
+            'https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4',
+        ]);
+        const params = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
+        expect(params.addon.tries).toEqual({ n: 1, of: 4 });
+        expect(params.addon.bytes).toBe(2e9);
+        expect(params.addon.fallback.map((f: any) => host(f.url))).toEqual(ranked.slice(1).map((s: any) => host(s.stream.url)));
+        expect(params.addon.fallback[2]).toMatchObject({ quality: '720p', bytes: 300e6 });
+        // History keeps none of the try's details.
+        const kept = play.storedContext(params.addon);
+        expect([kept.fallback, kept.tries, kept.bytes, kept.format]).toEqual([undefined, undefined, undefined, undefined]);
+    });
+
+    it('tries the next source with the reason, at most 3 sources, then gives up', async () => {
+        await add('fallback');
+        const { meta, answers, ranked } = await sources('gm:bbb');
+        const first = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
+        const second = play.fallbackParams(first, 'error');
+        expect(host(second.videoPath)).toBe('/fallback/resolve/gm%3Abbb');
+        expect(second.addon.tries).toEqual({ n: 2, of: 4, why: 'error' });
+        expect(second.addon.bytes).toBe(1.6e9);
+        expect(play.tryingLine(second.addon.tries)).toBe("That source didn't work (it wouldn't open). Trying the next one, 2 of 4");
+        const third = play.fallbackParams(second, 'notReady');
+        expect(host(third.videoPath)).toBe('/fallback/hang/gm%3Abbb');
+        expect(play.tryingLine(third.addon.tries)).toBe("That source didn't work (not ready yet). Trying the next one, 3 of 4");
+        // The 720p that works is left: still, 3 tries are the limit.
+        expect(third.addon.fallback).toHaveLength(1);
+        expect(play.fallbackParams(third, 'noFrame')).toBeNull();
+        expect(play.MAX_TRIES).toBe(3);
+    });
+
+    it('a film with one other source tries it, then has none; one source has no fallback', async () => {
+        await add('fallback');
+        const { meta, answers, ranked } = await sources('gm:sintel');
+        const first = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
+        const next = play.fallbackParams(first, 'noFrame');
+        expect(next.addon.quality).toBe('720p');
+        expect(play.tryingLine(next.addon.tries)).toBe("That source didn't work (it didn't start within 15 seconds). Trying the next one, 2 of 2");
+        expect(play.fallbackParams(next, 'error')).toBeNull();
+        const alone = play.playerParams(meta, undefined, ranked[1], undefined);
+        expect([alone.addon.tries, play.fallbackParams(alone, 'error')]).toEqual([undefined, null]);
+    });
+
+    it('the mock serves a dead link, a placeholder, one that never answers and a throttled one', () => {
+        expect(handle('GET', '/fallback/dead/gm%3Abbb', {}).status).toBe(404);
+        expect(handle('GET', '/fallback/resolve/gm%3Abbb', { host: HOST }).headers.Location).toBe(`http://${HOST}/videos/downloading_v3.mp4`);
+        expect(handle('GET', '/fallback/hang/gm%3Asintel', {}).delayMs).toBeGreaterThan(60_000);
+        expect(handle('GET', '/fallback/slow/gm%3Aed', {}).throttle).toEqual({ url: expect.stringContaining('elephantsdream'), bps: 150_000 });
+    });
+
+    it('too slow: below the video\'s rate plus 20%; unknown size, length or speed is fine', () => {
+        const gb = 1e9; // 1 GB over 600 s needs ~1.7 MB/s, 2 MB/s with the spare
+        expect(play.tooSlow(gb, 600, 150_000)).toBe(true);
+        expect(play.tooSlow(gb, 600, 1_900_000)).toBe(true);
+        expect(play.tooSlow(gb, 600, 2_100_000)).toBe(false);
+        expect([play.tooSlow(undefined, 600, 1), play.tooSlow(gb, 0, 1), play.tooSlow(gb, 600, 0)]).toEqual([false, false, false]);
+    });
+
+    it('keeps buffering: 2 stalls within 5 minutes', () => {
+        const t = 10_000_000;
+        expect(play.keepsBuffering([t], t)).toBe(false);
+        expect(play.keepsBuffering([t - 4 * 60_000, t], t)).toBe(true);
+        expect(play.keepsBuffering([t - 6 * 60_000, t], t)).toBe(false);
+    });
+
+    it('a faster source: the first smaller one left, else the next; the try count starts again', async () => {
+        await add('fallback');
+        const { meta, answers, ranked } = await sources('gm:bbb');
+        const p = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
+        const used = { ...p, addon: { ...p.addon, tries: { n: 3, of: 4 } } };
+        const faster = play.fasterParams(used);
+        expect(host(faster.videoPath)).toBe('/fallback/resolve/gm%3Abbb');
+        expect(faster.addon.tries).toEqual({ n: 2, of: 4, why: 'slow' });
+        // Nothing smaller: the next. Nothing left: null (the list opens).
+        const big = { ...p, addon: { ...p.addon, bytes: 1 } };
+        expect(host(play.fasterParams(big).videoPath)).toBe('/fallback/resolve/gm%3Abbb');
+        const small = { ...p, addon: { ...p.addon, bytes: 1.5e9 } };
+        expect(host(play.fasterParams(small).videoPath)).toBe('/fallback/hang/gm%3Abbb');
+        expect(play.fasterParams({ ...p, addon: { ...p.addon, fallback: undefined } })).toBeNull();
+    });
+
+    it('the error card on an addon play speaks of sources; Retry only where it can help', () => {
+        expect(describePlayerError('ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES', undefined, undefined, { format: '4K HEVC' }))
+            .toEqual({ title: "This device can't play this video's format (4K HEVC)", body: 'Choose another source.' });
+        expect(describePlayerError('ERROR_CODE_IO_BAD_HTTP_STATUS', undefined, undefined, {}).title).toBe("This source's link doesn't work");
+        expect(describePlayerError('ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT', undefined, undefined, {}).title).toBe("This source's server didn't answer");
+        expect(describePlayerError('ERROR_CODE_IO_NETWORK_CONNECTION_FAILED', undefined, undefined, {}).title).toBe("Can't reach this source");
+        expect(describePlayerError('Playback error', undefined, undefined, {}).title).toBe("This source couldn't be played");
+        expect(describePlayerError('addon_not_ready', undefined, undefined, {}).title).toBe("This source isn't ready yet");
+        // A local file keeps its wording, without "decoder".
+        expect(describePlayerError('ERROR_CODE_DECODER_INIT_FAILED').body).not.toMatch(/decoder/i);
+        expect(['ERROR_CODE_IO_NETWORK_CONNECTION_FAILED', 'ERROR_CODE_AUDIO_UNSUPPORTED', 'Playback error'].map(retryHelps)).toEqual([true, true, true]);
+        expect(['ERROR_CODE_DECODING_FORMAT_UNSUPPORTED', 'ERROR_CODE_IO_BAD_HTTP_STATUS', 'addon_not_ready', 'ERROR_CODE_PARSING_CONTAINER_MALFORMED'].map(retryHelps))
+            .toEqual([false, false, false, false]);
     });
 });

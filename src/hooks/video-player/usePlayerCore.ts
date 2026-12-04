@@ -724,6 +724,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         videoRef,
         currentTimeRef,
         downloadBpsRef,
+        seekSettledUntilRef,
         state,
         currentTimeShared,
         durationShared,

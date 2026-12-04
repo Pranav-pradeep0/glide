@@ -12,6 +12,10 @@
 //   pwa     a website's own manifest.json, not an addon
 //   live    live TV: channels whose feed is Big Buck Bunny as a looping live HLS window (needs
 //           its headers), a dead feed, and a programme-guide row Glide should skip
+//   fallback  sources only, for the films' ids (add it next to `films`, or alone): bad links
+//           ranked above one that works (docs/ux-overhaul.md §6). Big Buck Bunny: dead, not
+//           ready, never answers, then the good one (3 tries, then the list); Sintel: never
+//           answers (15 s), good; Elephants Dream: slow (150 KB/s), good; Tears of Steel: dead, good
 // Every request is printed. Tests import `handle` and call it without a socket.
 'use strict';
 const http = require('http');
@@ -133,6 +137,7 @@ const MANIFESTS = {
         resources: ['catalog'], catalogs: [{ type: 'movie', id: 'adult', name: 'Adult row' }],
         behaviorHints: { adult: true },
     }),
+    fallback: manifest('fallback', 'Mock fallback', { resources: ['stream'] }),
     live: manifest('live', 'Mock live', {
         types: ['tv'],
         resources: ['catalog', 'meta', 'stream'],
@@ -162,6 +167,26 @@ function streamsFor(origin, film) {
         { name: 'Torrent', infoHash: '0123456789abcdef0123456789abcdef01234567', fileIdx: 0 },
         { name: 'YouTube', ytId: 'aqz-KE-bpKQ' },
         { name: 'Blender', title: 'About the project', externalUrl: 'https://studio.blender.org/films/' },
+    ];
+}
+
+/** A throttled link's speed, bytes/s: far below what a 1 GB film of 10 minutes needs. */
+const SLOW_BPS = 150_000;
+const BAD = {
+    dead: ['2.0 GB', 'Dead link (404)'],
+    resolve: ['1.6 GB', 'Resolves to a placeholder clip'],
+    hang: ['1.4 GB', 'Never answers'],
+    slow: ['1.0 GB', `Slow link (${SLOW_BPS / 1000} KB/s)`],
+};
+const FALLBACK_PLAN = { 'gm:bbb': ['dead', 'resolve', 'hang'], 'gm:sintel': ['hang'], 'gm:ed': ['slow'], 'gm:tos': ['dead'] };
+
+/** 1080p bad links, biggest first so they rank first, then the real file at 720p. */
+function fallbackStreams(origin, film) {
+    const plan = FALLBACK_PLAN[film.id] ?? FALLBACK_PLAN['gm:tos'];
+    return [
+        ...plan.map(kind => ({ name: 'Mock\n1080p', description: `${BAD[kind][1]}\n💾 ${BAD[kind][0]}`,
+            url: `${origin}/fallback/${kind}/${encodeURIComponent(film.id)}` })),
+        { name: 'Mock\n720p', description: 'Works\n💾 300 MB', url: film.video },
     ];
 }
 
@@ -224,6 +249,16 @@ function handle(method, rawUrl, headers = {}, now = Date.now()) {
     if (variant === 'html') { return { status: 200, headers: { 'Content-Type': 'text/html' }, body: HTML }; }
     if (variant === 'adult') { return json({ metas: [] }); }
     if (variant === 'live') { return handleLive(origin, route, headers, now); }
+    if (variant === 'fallback') {
+        const bad = /^(dead|resolve|hang|slow)\/(.+)$/.exec(route);
+        const film = filmById(decodeURIComponent((bad ?? /^stream\/[^/]+\/([^/]+)\.json$/.exec(route) ?? [])[bad ? 2 : 1] ?? ''));
+        if (!film) { return { status: 404, headers: {}, body: 'Not found' }; }
+        if (!bad) { return json({ streams: fallbackStreams(origin, film) }); }
+        if (bad[1] === 'dead') { return { status: 404, headers: {}, body: 'Gone' }; }
+        if (bad[1] === 'resolve') { return redirect(`${origin}/videos/downloading_v3.mp4`); }
+        if (bad[1] === 'hang') { return { status: 200, headers: { 'Content-Type': 'video/mp4' }, body: '', delayMs: 10 * 60_000 }; }
+        return { status: 200, headers: {}, body: '', throttle: { url: film.video, bps: SLOW_BPS } };
+    }
 
     if (variant === 'subs') {
         if (route === 'file/en.srt') { return { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: SRT_EN }; }
@@ -283,10 +318,38 @@ function handle(method, rawUrl, headers = {}, now = Date.now()) {
 
 module.exports = { handle, livePlaylist, FILMS, EPISODES, CHANNELS };
 
+/** Relays `url` (ranges too) at `bps`, so the player measures a slow link. */
+async function throttle(req, res, { url, bps }) {
+    const abort = new AbortController();
+    req.on('close', () => abort.abort());
+    try {
+        const up = await fetch(url, { headers: req.headers.range ? { range: req.headers.range } : {}, signal: abort.signal });
+        const headers = { 'Content-Type': up.headers.get('content-type') || 'video/mp4', 'Accept-Ranges': 'bytes' };
+        for (const h of ['content-length', 'content-range']) { if (up.headers.get(h)) { headers[h] = up.headers.get(h); } }
+        res.writeHead(up.status, headers);
+        const start = Date.now();
+        let sent = 0;
+        for await (const chunk of up.body) {
+            sent += chunk.length;
+            const wait = (sent / bps) * 1000 - (Date.now() - start);
+            if (wait > 0) { await new Promise(r => setTimeout(r, wait)); }
+            if (!res.write(chunk)) { await new Promise(r => res.once('drain', r)); }
+        }
+        res.end();
+    } catch {
+        res.destroy();
+    }
+}
+
 if (require.main === module) {
     const port = Number(process.argv[2]) || 7000;
     http.createServer((req, res) => {
         const answer = handle(req.method, req.url, req.headers);
+        if (answer.throttle) {
+            console.log(`${new Date().toISOString().slice(11, 19)} ${req.method} ${req.url} -> throttled ${req.headers.range ?? ''}`);
+            throttle(req, res, answer.throttle);
+            return;
+        }
         const send = () => {
             res.writeHead(answer.status, answer.headers);
             res.end(answer.body);

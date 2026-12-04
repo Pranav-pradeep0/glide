@@ -132,8 +132,26 @@ export interface AddonPlayContext {
     filename?: string;
     videoSize?: number;
     videoHash?: string;
-    /** A live channel's other feeds, each tried once in order if the one playing fails (8.6). Memory only, like the headers. */
-    fallback?: { url: string; headers?: Record<string, string>; addonId: string; quality?: string; bingeGroup?: string }[];
+    /** Size in bytes (the addon's number or its label): the 10 s speed check (docs/ux-overhaul.md §6). */
+    bytes?: number;
+    /** "4K HEVC": named when this device can't play it. */
+    format?: string;
+    /** The next sources, best first, tried when this one fails to start (§6, a channel's feeds 8.6). Memory only, like the headers. */
+    fallback?: FallbackSource[];
+    /** Which try this is (1 = the one picked), of how many sources, and why the one before failed. */
+    tries?: { n: number; of: number; why?: FailReason };
+}
+
+/** Why a source failed to start (§6). */
+export type FailReason = 'error' | 'notReady' | 'noFrame' | 'slow';
+
+/** Everything in a play that belongs to its source: a fallback replaces all of it. */
+export type SourceFields = Pick<AddonPlayContext,
+    'addonId' | 'bingeGroup' | 'quality' | 'releaseGroup' | 'subtitles' | 'filename' | 'videoSize' | 'videoHash' | 'bytes' | 'format'>;
+
+export interface FallbackSource extends SourceFields {
+    url: string;
+    headers?: Record<string, string>;
 }
 
 /** A row on Discover: one catalogue of one addon. */

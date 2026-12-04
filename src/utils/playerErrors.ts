@@ -1,8 +1,13 @@
 /**
  * Media3 error code names, grouped into what a person can act on. `server`: the share's host,
- * for a video on a network share. `sourceApp`: the app that sent the video.
+ * for a video on a network share. `sourceApp`: the app that sent the video. `addon`: an addon
+ * play, where the answer is nearly always another source (docs/ux-overhaul.md §6).
  */
-export function describePlayerError(code: string, server?: string, sourceApp?: string): { title: string; body: string } {
+export function describePlayerError(code: string, server?: string, sourceApp?: string, addon?: { format?: string }): { title: string; body: string } {
+    if (addon) {
+        const said = addonError(code, addon.format);
+        if (said) { return said; }
+    }
     // A link served by another app on this device (Stremio) whose app has stopped.
     if (code === 'SOURCE_APP_STOPPED') {
         return { title: `${sourceApp || 'The app that sent this video'} stopped`, body: 'Open it again to keep watching.' };
@@ -32,7 +37,7 @@ export function describePlayerError(code: string, server?: string, sourceApp?: s
         return { title: "Can't play this video's sound", body: 'Its audio format is not supported. Retry plays the picture without sound.' };
     }
     if (/UNSUPPORTED|EXCEEDS_CAPABILITIES|DECODER|DECODING/.test(code)) {
-        return { title: "Your device can't play this video", body: 'Its format or resolution is beyond what the decoder supports.' };
+        return { title: "Your device can't play this video", body: 'Its format or picture size is more than this device can handle.' };
     }
     if (/AUDIO_TRACK/.test(code)) {
         return { title: "Sound couldn't start", body: 'Another app may be holding the audio output.' };
@@ -45,3 +50,29 @@ export function describePlayerError(code: string, server?: string, sourceApp?: s
 
 /** GL failures from colour enhancement: recoverable by switching it off. */
 export const isEnhancementError = (code: string) => /VIDEO_FRAME_PROCESS/.test(code);
+
+/** An addon source's failure in plain words, each ending in what to do; undefined: the general wording fits. */
+function addonError(code: string, format?: string): { title: string; body: string } | undefined {
+    // These say what to do already.
+    if (/SOURCE_APP_STOPPED|addon_not_ready|LOCAL_NETWORK_DENIED|AUDIO|DRM|NO_PERMISSION/.test(code)) { return undefined; }
+    if (/UNSUPPORTED|EXCEEDS_CAPABILITIES|DECODER|DECODING/.test(code)) {
+        return { title: `This device can't play this video's format${format ? ` (${format})` : ''}`, body: 'Choose another source.' };
+    }
+    if (/BAD_HTTP_STATUS|FILE_NOT_FOUND/.test(code)) {
+        return { title: "This source's link doesn't work", body: 'Its server turned Glide away. The link may have expired. Choose another source.' };
+    }
+    if (/TIMEOUT/.test(code)) {
+        return { title: "This source's server didn't answer", body: 'It may be busy. Try again, or choose another source.' };
+    }
+    if (/NETWORK|HTTP|CLEARTEXT/.test(code)) {
+        return { title: "Can't reach this source", body: 'Check your connection, or choose another source.' };
+    }
+    if (/MALFORMED/.test(code)) {
+        return { title: 'This copy looks damaged', body: 'Part of it could not be read. Choose another source.' };
+    }
+    return { title: "This source couldn't be played", body: 'Choose another source.' };
+}
+
+/** Whether pressing Retry can change anything: not for a format, a broken copy, a dead link or a placeholder. */
+export const retryHelps = (code: string) =>
+    /AUDIO_UNSUPPORTED/.test(code) || !/UNSUPPORTED|EXCEEDS_CAPABILITIES|DECODER|DECODING|MALFORMED|DRM|FILE_NOT_FOUND|BAD_HTTP_STATUS|NO_PERMISSION|addon_not_ready/.test(code);

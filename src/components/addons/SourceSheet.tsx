@@ -90,10 +90,12 @@ export function SourceList({ meta, answers, last, notice, onPlay, onRetry, onTry
 
     return (
         <View style={styles.list}>
-            {notice === 'notReady' && (
+            {!!notice && (
                 <Card style={styles.notice}>
-                    <Text style={[type.row, { color: colors.text }]}>This source isn't ready yet</Text>
-                    <Text style={[type.caption, { color: colors.textSecondary }]}>The addon is still preparing it. Pick another or try later.</Text>
+                    <Text style={[type.row, { color: colors.text }]}>{notice === 'notReady' ? "This source isn't ready yet" : "Those sources didn't play"}</Text>
+                    <Text style={[type.caption, { color: colors.textSecondary }]}>
+                        {notice === 'notReady' ? 'The addon is still preparing it. Pick another or try later.' : 'Glide tried the best ones. Pick another.'}
+                    </Text>
                 </Card>
             )}
             {view.chips.length > 0 && (
@@ -186,7 +188,8 @@ interface SheetProps {
     metaAddonId?: string;
     last?: LastUsed;
     onClose: () => void;
-    onPlay: (source: Source, video?: Video) => void;
+    /** `answers`: every addon's, for the sources to fall back to. */
+    onPlay: (source: Source, video?: Video, answers?: Answer[] | null) => void;
     onManage: () => void;
 }
 
@@ -213,7 +216,7 @@ function SheetBody({ request, meta, metaAddonId, last, onPlay, onManage }: Omit<
         const pick = autoPick(answers ?? [], last, !!request.auto && !request.notice);
         if (pick) {
             played.current = true;
-            onPlay(pick, video);
+            onPlay(pick, video, answers);
         }
     }, [answers, last, request, onPlay, video]);
 
@@ -226,7 +229,7 @@ function SheetBody({ request, meta, metaAddonId, last, onPlay, onManage }: Omit<
                 answers={answers}
                 last={last}
                 notice={request.notice}
-                onPlay={s => onPlay(s, video)}
+                onPlay={s => onPlay(s, video, answers)}
                 onRetry={retry}
                 onTryAgain={tryAgain}
                 onManage={onManage}
