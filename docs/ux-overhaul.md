@@ -680,6 +680,15 @@ board's strings, then review the full list with the owner before 4.0.0.
    line under the title ("1080p · HDR · 5.1 · English · Torrentio"; local files: no addon) and
    "Ends at 22:41" after the time left.
 
+9. **Player panels** (page 2c). The sources row layout in the player's side panels. Subtitles:
+   language left; source (OpenSubtitles, Subdl, track name) over the file name or "Matches this
+   video"; ✓ on the one shown; Built-in / Addons / Files / Online as text tabs with counts; best
+   match first; Off first; timing and style below as today. Audio: language left; format ("Dolby
+   Digital 5.1", "Stereo · AAC") over Original / Commentary / Dubbed / Default; ✓ on the one
+   playing; Audio sync below. Chapters: picture left (as today), name over "start · length",
+   "Playing" with a bar on the current one. Bookmarks: time in the left column, name, when saved.
+   Settings and the video lists keep their own layouts.
+
 Each part: build, `tsc` + jest, then on the TV (owner present) and a phone, screenshot next to the
 board's page; the owner signs off before the next part. TV frame numbers (Home/Discover) after
 each build, as §9 says.
