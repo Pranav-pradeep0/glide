@@ -2,7 +2,7 @@
 // the title page's main button, the source sheet's states and what plays without asking. Pure.
 import type { VideoHistoryEntry } from '@/types';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { rankSources, type RankContext } from './rank';
+import { ASSUMED_SPEED, rankSources, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -339,14 +339,21 @@ export function fallbackParams<P extends PlayParams>(p: P, why: FailReason): P |
 }
 
 /**
- * Mid-film "Switch to a faster source" (§6): the first smaller source left, else the next one.
+ * Mid-film "Switch to a faster source" (§6). This link's speed (`bps`) against the usual one
+ * (recent plays; none: [ASSUMED_SPEED]) says what is slow:
+ * - under half the usual, or unknown: its server. The next ranked source, same size or better.
+ * - near the usual: the connection. The best one left that fits `bps` (size ÷ length × 1.2),
+ *   else the smallest known.
  * A fresh start of the try count: the user asked. Null: nothing left to switch to.
  */
-export function fasterParams<P extends PlayParams>(p: P): P | null {
+export function fasterParams<P extends PlayParams>(p: P, bps: number, durationSec: number, usualBps = ASSUMED_SPEED): P | null {
     const list = p.addon?.fallback;
     if (!list?.length || !p.addon) { return null; }
-    const size = p.addon.bytes;
-    const i = Math.max(0, list.findIndex(f => !!size && !!f.bytes && f.bytes < size));
+    let i = 0;
+    if (bps > 0 && durationSec > 0 && bps >= usualBps / 2) {
+        const fits = list.findIndex(f => !!f.bytes && !tooSlow(f.bytes, durationSec, bps));
+        i = fits >= 0 ? fits : list.reduce((best, f, j) => (f.bytes && f.bytes < (list[best].bytes ?? Infinity) ? j : best), 0);
+    }
     const fallback = [list[i], ...list.filter((_, j) => j !== i)];
     return fallbackParams({ ...p, addon: { ...p.addon, fallback, tries: { n: 1, of: p.addon.tries?.of ?? 1 + list.length } } }, 'slow');
 }

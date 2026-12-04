@@ -268,17 +268,19 @@ memory gets Stremio killed during "Open with". Do these first.
   (no hop). Play record: every one of those failures, and Cancel / Choose another source /
   Switch within 2 min, mark the source failed. Mid-film prompt "Keeps buffering. Switch to a
   faster source?" (Switch / Not now) after 2 stalls in 5 min or one over 10 s, stalls within 2 s
-  of a seek not counted; once a play, gone after 20 s; Switch plays the first smaller source left
-  (`fasterParams`), else the next, else opens the list. TV: both cards hold the remote (Back
+  of a seek not counted; once a play, gone after 20 s. Switch (`fasterParams`) compares this
+  link's speed with the usual one (last plays; none: 25 Mbps): under half means a slow server, so
+  the next ranked source (same size or better); near the usual means the connection, so the best
+  one left that fits the speed, else the smallest. Nothing left: the list. TV: both cards hold the remote (Back
   dismisses the prompt). Error card on addon plays: Choose another source first and focused,
   Retry only where it can help (`retryHelps`: not formats, broken copies, dead links,
   placeholders), code behind Details, "This device can't play this video's format (4K HEVC)",
   link/timeout/network cases each say why; "decoder" gone from the local wording too.
-  Mock: `fallback` variant (sources only; add it alone): dead, placeholder, never answers, and a
-  150 KB/s relay of the real file, ranked above the working 720p (header of `mock-addon.js` says
-  which title gets which). Jest: 8 cases in `engine.test.ts`. Not done: fallback for Up next's
-  auto-picked episode (it only knows last time's source); "a smaller copy of the same release"
-  is any smaller source. Not yet checked on a device: hop timing, the two cards' focus on TV.
+  Mock: `fallback` variant, its own "Fallback tests" row (`gf:` ids, so other mock addons don't
+  answer): Dead link, Never starts, Slow link (150 KB/s relay), Three bad sources, Keeps
+  buffering (full speed for 30 MB, then 60 KB/s), each above a working 720p. Jest: 8 cases in
+  `engine.test.ts`. Not done: fallback for Up next's auto-picked episode (it only knows last
+  time's source). Not yet checked on a device: hop timing, the two cards' focus on TV.
 - [ ] **Session 3 — Sources UI.** §3: Recommended section + why line + quality chips + greyed
   excluded sources with reasons + "3 of 5 answered"/Cancel; title-page Retry and Manage addons;
   presets screen (§4.4). Phone and TV side panel; focus lands on the first Recommended card.

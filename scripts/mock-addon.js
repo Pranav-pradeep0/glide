@@ -12,10 +12,10 @@
 //   pwa     a website's own manifest.json, not an addon
 //   live    live TV: channels whose feed is Big Buck Bunny as a looping live HLS window (needs
 //           its headers), a dead feed, and a programme-guide row Glide should skip
-//   fallback  sources only, for the films' ids (add it next to `films`, or alone): bad links
-//           ranked above one that works (docs/ux-overhaul.md §6). Big Buck Bunny: dead, not
-//           ready, never answers, then the good one (3 tries, then the list); Sintel: never
-//           answers (15 s), good; Elephants Dream: slow (150 KB/s), good; Tears of Steel: dead, good
+//   fallback  a "Fallback tests" row of its own (docs/ux-overhaul.md §6): each title's bad
+//           sources rank above one that works. Dead link; Never starts (15 s); Slow link
+//           (150 KB/s, the 10 s check); Three bad sources (dead, placeholder, never answers:
+//           3 tries, then the list); Keeps buffering (fast for ~30 MB, then 60 KB/s: the prompt)
 // Every request is printed. Tests import `handle` and call it without a socket.
 'use strict';
 const http = require('http');
@@ -137,7 +137,10 @@ const MANIFESTS = {
         resources: ['catalog'], catalogs: [{ type: 'movie', id: 'adult', name: 'Adult row' }],
         behaviorHints: { adult: true },
     }),
-    fallback: manifest('fallback', 'Mock fallback', { resources: ['stream'] }),
+    fallback: manifest('fallback', 'Mock fallback', {
+        types: ['movie'], idPrefixes: ['gf:'],
+        resources: ['catalog', 'meta', 'stream'], catalogs: [{ type: 'movie', id: 'tests', name: 'Fallback tests' }],
+    }),
     live: manifest('live', 'Mock live', {
         types: ['tv'],
         resources: ['catalog', 'meta', 'stream'],
@@ -172,22 +175,55 @@ function streamsFor(origin, film) {
 
 /** A throttled link's speed, bytes/s: far below what a 1 GB film of 10 minutes needs. */
 const SLOW_BPS = 150_000;
+/** "Keeps buffering": this much at full speed (about a minute of Big Buck Bunny), then a crawl. */
+const STALL_AFTER = 30e6;
+const STALL_BPS = 60_000;
 const BAD = {
     dead: ['2.0 GB', 'Dead link (404)'],
     resolve: ['1.6 GB', 'Resolves to a placeholder clip'],
     hang: ['1.4 GB', 'Never answers'],
     slow: ['1.0 GB', `Slow link (${SLOW_BPS / 1000} KB/s)`],
+    stalls: ['400 MB', 'Fast for a minute, then crawls'],
 };
-const FALLBACK_PLAN = { 'gm:bbb': ['dead', 'resolve', 'hang'], 'gm:sintel': ['hang'], 'gm:ed': ['slow'], 'gm:tos': ['dead'] };
+const TESTS = [
+    { id: 'gf:dead', name: 'Dead link', film: FILMS[3], plan: ['dead'],
+      description: 'Its best source is gone: Glide plays the next one at once.' },
+    { id: 'gf:hang', name: 'Never starts', film: FILMS[1], plan: ['hang'],
+      description: 'Its best source never answers: after 15 seconds Glide tries the next.' },
+    { id: 'gf:slow', name: 'Slow link', film: FILMS[2], plan: ['slow'],
+      description: 'Its best source plays, but too slowly: after 10 seconds Glide tries the next.' },
+    { id: 'gf:three', name: 'Three bad sources', film: FILMS[0], plan: ['dead', 'resolve', 'hang'],
+      description: 'Dead, not ready, never answers: after 3 tries Glide opens the source list.' },
+    { id: 'gf:stalls', name: 'Keeps buffering', film: FILMS[0], plan: ['stalls'],
+      description: 'Plays well for about a minute, then crawls: Glide asks to switch.' },
+];
+const testPreview = t => ({
+    id: t.id, type: 'movie', name: t.name, description: t.description, genres: ['Tests'], ...(t.film.poster && { poster: t.film.poster }),
+});
 
-/** 1080p bad links, biggest first so they rank first, then the real file at 720p. */
-function fallbackStreams(origin, film) {
-    const plan = FALLBACK_PLAN[film.id] ?? FALLBACK_PLAN['gm:tos'];
+/** Bad links first (bigger, so they rank first), then the real file at 720p. */
+function fallbackStreams(origin, t) {
     return [
-        ...plan.map(kind => ({ name: 'Mock\n1080p', description: `${BAD[kind][1]}\n💾 ${BAD[kind][0]}`,
-            url: `${origin}/fallback/${kind}/${encodeURIComponent(film.id)}` })),
-        { name: 'Mock\n720p', description: 'Works\n💾 300 MB', url: film.video },
+        ...t.plan.map(kind => ({ name: 'Mock\n1080p', description: `${BAD[kind][1]}\n💾 ${BAD[kind][0]}`,
+            url: `${origin}/fallback/${kind}/${encodeURIComponent(t.id)}` })),
+        { name: 'Mock\n720p', description: 'Works\n💾 300 MB', url: t.film.video },
     ];
+}
+
+function handleFallback(origin, route) {
+    if (/^catalog\/movie\/tests/.test(route)) { return json({ metas: TESTS.map(testPreview) }); }
+    const m = /^(meta|stream)\/movie\/([^/]+)\.json$/.exec(route) ?? /^(dead|resolve|hang|slow|stalls)\/(.+)$/.exec(route);
+    const t = m && TESTS.find(x => x.id === decodeURIComponent(m[2]));
+    if (!t) { return { status: 404, headers: {}, body: 'Not found' }; }
+    switch (m[1]) {
+        case 'meta': return json({ meta: { ...testPreview(t), behaviorHints: { defaultVideoId: t.id } } });
+        case 'stream': return json({ streams: fallbackStreams(origin, t) });
+        case 'dead': return { status: 404, headers: {}, body: 'Gone' };
+        case 'resolve': return redirect(`${origin}/videos/downloading_v3.mp4`);
+        case 'hang': return { status: 200, headers: { 'Content-Type': 'video/mp4' }, body: '', delayMs: 10 * 60_000 };
+        case 'slow': return { status: 200, headers: {}, body: '', throttle: { url: t.film.video, bps: SLOW_BPS } };
+        default: return { status: 200, headers: {}, body: '', throttle: { url: t.film.video, bps: STALL_BPS, fastBytes: STALL_AFTER } };
+    }
 }
 
 const filmById = id => FILMS.find(f => f.id === id) ?? EPISODES.find(e => e.id === id)?.film;
@@ -249,16 +285,7 @@ function handle(method, rawUrl, headers = {}, now = Date.now()) {
     if (variant === 'html') { return { status: 200, headers: { 'Content-Type': 'text/html' }, body: HTML }; }
     if (variant === 'adult') { return json({ metas: [] }); }
     if (variant === 'live') { return handleLive(origin, route, headers, now); }
-    if (variant === 'fallback') {
-        const bad = /^(dead|resolve|hang|slow)\/(.+)$/.exec(route);
-        const film = filmById(decodeURIComponent((bad ?? /^stream\/[^/]+\/([^/]+)\.json$/.exec(route) ?? [])[bad ? 2 : 1] ?? ''));
-        if (!film) { return { status: 404, headers: {}, body: 'Not found' }; }
-        if (!bad) { return json({ streams: fallbackStreams(origin, film) }); }
-        if (bad[1] === 'dead') { return { status: 404, headers: {}, body: 'Gone' }; }
-        if (bad[1] === 'resolve') { return redirect(`${origin}/videos/downloading_v3.mp4`); }
-        if (bad[1] === 'hang') { return { status: 200, headers: { 'Content-Type': 'video/mp4' }, body: '', delayMs: 10 * 60_000 }; }
-        return { status: 200, headers: {}, body: '', throttle: { url: film.video, bps: SLOW_BPS } };
-    }
+    if (variant === 'fallback') { return handleFallback(origin, route); }
 
     if (variant === 'subs') {
         if (route === 'file/en.srt') { return { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8' }, body: SRT_EN }; }
@@ -318,8 +345,8 @@ function handle(method, rawUrl, headers = {}, now = Date.now()) {
 
 module.exports = { handle, livePlaylist, FILMS, EPISODES, CHANNELS };
 
-/** Relays `url` (ranges too) at `bps`, so the player measures a slow link. */
-async function throttle(req, res, { url, bps }) {
+/** Relays `url` (ranges too) at `bps`, so the player measures a slow link; the file's first `fastBytes` at full speed. */
+async function throttle(req, res, { url, bps, fastBytes = 0 }) {
     const abort = new AbortController();
     req.on('close', () => abort.abort());
     try {
@@ -327,10 +354,12 @@ async function throttle(req, res, { url, bps }) {
         const headers = { 'Content-Type': up.headers.get('content-type') || 'video/mp4', 'Accept-Ranges': 'bytes' };
         for (const h of ['content-length', 'content-range']) { if (up.headers.get(h)) { headers[h] = up.headers.get(h); } }
         res.writeHead(up.status, headers);
-        const start = Date.now();
+        let at = Number(/bytes=(\d+)/.exec(req.headers.range ?? '')?.[1] ?? 0);
+        let start = Date.now();
         let sent = 0;
         for await (const chunk of up.body) {
-            sent += chunk.length;
+            at += chunk.length;
+            if (at <= fastBytes) { start = Date.now(); } else { sent += chunk.length; }
             const wait = (sent / bps) * 1000 - (Date.now() - start);
             if (wait > 0) { await new Promise(r => setTimeout(r, wait)); }
             if (!res.write(chunk)) { await new Promise(r => res.once('drain', r)); }

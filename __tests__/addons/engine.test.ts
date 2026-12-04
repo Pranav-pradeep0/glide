@@ -504,9 +504,9 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
 
     it('bad links rank first; the player carries the ranked rest, each with its own details', async () => {
         await add('fallback');
-        const { meta, answers, ranked } = await sources('gm:bbb');
+        const { meta, answers, ranked } = await sources('gf:three');
         expect(ranked.map((s: any) => host(s.stream.url))).toEqual([
-            '/fallback/dead/gm%3Abbb', '/fallback/resolve/gm%3Abbb', '/fallback/hang/gm%3Abbb',
+            '/fallback/dead/gf%3Athree', '/fallback/resolve/gf%3Athree', '/fallback/hang/gf%3Athree',
             'https://archive.org/download/BigBuckBunny_124/Content/big_buck_bunny_720p_surround.mp4',
         ]);
         const params = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
@@ -521,15 +521,15 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
 
     it('tries the next source with the reason, at most 3 sources, then gives up', async () => {
         await add('fallback');
-        const { meta, answers, ranked } = await sources('gm:bbb');
+        const { meta, answers, ranked } = await sources('gf:three');
         const first = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
         const second = play.fallbackParams(first, 'error');
-        expect(host(second.videoPath)).toBe('/fallback/resolve/gm%3Abbb');
+        expect(host(second.videoPath)).toBe('/fallback/resolve/gf%3Athree');
         expect(second.addon.tries).toEqual({ n: 2, of: 4, why: 'error' });
         expect(second.addon.bytes).toBe(1.6e9);
         expect(play.tryingLine(second.addon.tries)).toBe("That source didn't work (it wouldn't open). Trying the next one, 2 of 4");
         const third = play.fallbackParams(second, 'notReady');
-        expect(host(third.videoPath)).toBe('/fallback/hang/gm%3Abbb');
+        expect(host(third.videoPath)).toBe('/fallback/hang/gf%3Athree');
         expect(play.tryingLine(third.addon.tries)).toBe("That source didn't work (not ready yet). Trying the next one, 3 of 4");
         // The 720p that works is left: still, 3 tries are the limit.
         expect(third.addon.fallback).toHaveLength(1);
@@ -539,7 +539,7 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
 
     it('a film with one other source tries it, then has none; one source has no fallback', async () => {
         await add('fallback');
-        const { meta, answers, ranked } = await sources('gm:sintel');
+        const { meta, answers, ranked } = await sources('gf:hang');
         const first = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
         const next = play.fallbackParams(first, 'noFrame');
         expect(next.addon.quality).toBe('720p');
@@ -550,10 +550,12 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
     });
 
     it('the mock serves a dead link, a placeholder, one that never answers and a throttled one', () => {
-        expect(handle('GET', '/fallback/dead/gm%3Abbb', {}).status).toBe(404);
-        expect(handle('GET', '/fallback/resolve/gm%3Abbb', { host: HOST }).headers.Location).toBe(`http://${HOST}/videos/downloading_v3.mp4`);
-        expect(handle('GET', '/fallback/hang/gm%3Asintel', {}).delayMs).toBeGreaterThan(60_000);
-        expect(handle('GET', '/fallback/slow/gm%3Aed', {}).throttle).toEqual({ url: expect.stringContaining('elephantsdream'), bps: 150_000 });
+        expect(handle('GET', '/fallback/dead/gf%3Athree', {}).status).toBe(404);
+        expect(handle('GET', '/fallback/resolve/gf%3Athree', { host: HOST }).headers.Location).toBe(`http://${HOST}/videos/downloading_v3.mp4`);
+        expect(handle('GET', '/fallback/hang/gf%3Ahang', {}).delayMs).toBeGreaterThan(60_000);
+        expect(handle('GET', '/fallback/slow/gf%3Aslow', {}).throttle).toEqual({ url: expect.stringContaining('elephantsdream'), bps: 150_000 });
+        expect(handle('GET', '/fallback/stalls/gf%3Astalls', {}).throttle).toMatchObject({ bps: 60_000, fastBytes: 30e6 });
+        expect(JSON.parse(handle('GET', '/fallback/catalog/movie/tests.json', {}).body).metas).toHaveLength(5);
     });
 
     it('too slow: below the video\'s rate plus 20%; unknown size, length or speed is fine', () => {
@@ -571,20 +573,23 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         expect(play.keepsBuffering([t - 6 * 60_000, t], t)).toBe(false);
     });
 
-    it('a faster source: the first smaller one left, else the next; the try count starts again', async () => {
+    it('a faster source: a slow server gets the next ranked; a slow connection the best that fits', async () => {
         await add('fallback');
-        const { meta, answers, ranked } = await sources('gm:bbb');
+        const { meta, answers, ranked } = await sources('gf:three');
         const p = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
         const used = { ...p, addon: { ...p.addon, tries: { n: 3, of: 4 } } };
-        const faster = play.fasterParams(used);
-        expect(host(faster.videoPath)).toBe('/fallback/resolve/gm%3Abbb');
-        expect(faster.addon.tries).toEqual({ n: 2, of: 4, why: 'slow' });
-        // Nothing smaller: the next. Nothing left: null (the list opens).
-        const big = { ...p, addon: { ...p.addon, bytes: 1 } };
-        expect(host(play.fasterParams(big).videoPath)).toBe('/fallback/resolve/gm%3Abbb');
-        const small = { ...p, addon: { ...p.addon, bytes: 1.5e9 } };
-        expect(host(play.fasterParams(small).videoPath)).toBe('/fallback/hang/gm%3Abbb');
-        expect(play.fasterParams({ ...p, addon: { ...p.addon, fallback: undefined } })).toBeNull();
+        const to = (bps: number, usual?: number) => host(play.fasterParams(used, bps, 600, usual).videoPath);
+        // Left: 1.6 GB (needs 3.2 MB/s over 10 minutes), 1.4 GB (2.8 MB/s), the 300 MB that works (0.6 MB/s).
+        // Far below the usual speed: the server. The next ranked, however big.
+        expect(to(100_000, 3e6)).toBe('/fallback/resolve/gf%3Athree');
+        expect(to(0, 3e6)).toBe('/fallback/resolve/gf%3Athree');
+        // Near the usual: the connection. The best that fits, else the smallest.
+        expect(to(2.9e6, 3e6)).toBe('/fallback/hang/gf%3Athree');
+        expect(to(1e6, 1e6)).toMatch(/big_buck_bunny_720p/);
+        expect(to(0.5e6, 0.6e6)).toMatch(/big_buck_bunny_720p/);
+        // The user asked: the try count starts again. Nothing left: null (the list opens).
+        expect(play.fasterParams(used, 100_000, 600, 3e6).addon.tries).toEqual({ n: 2, of: 4, why: 'slow' });
+        expect(play.fasterParams({ ...p, addon: { ...p.addon, fallback: undefined } }, 1, 600)).toBeNull();
     });
 
     it('the error card on an addon play speaks of sources; Retry only where it can help', () => {

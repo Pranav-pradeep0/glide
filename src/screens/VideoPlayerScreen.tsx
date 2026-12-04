@@ -1268,11 +1268,11 @@ export default function VideoPlayerScreen({ route }: Props) {
     }, [bufferAsk]);
     const switchFaster = useCallback(() => {
         setBufferAsk('done');
-        const next = fasterParams(route.params);
+        const next = fasterParams(route.params, downloadBpsRef.current, durationShared.value, PlayRecord.speed());
         if (!next) { switchSource(); return; }
         if (Date.now() - openedAt.current < SWITCHED_MS) { noteOutcome(false); }
         hopTo(next);
-    }, [route.params, switchSource, noteOutcome, hopTo]);
+    }, [route.params, downloadBpsRef, durationShared, switchSource, noteOutcome, hopTo]);
 
     // Up next starts looking for the next episode's source, so Play rarely waits.
     const advancing = useRef(false);
