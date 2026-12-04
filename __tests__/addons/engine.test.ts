@@ -391,7 +391,7 @@ describe('playing a title from the mock (Session 6)', () => {
         const v = sourcesView(results.map(r => ({ ...r, state: "done" })), null, { addonId: 'glide.mock.films', bingeGroup: 'mock|720p' });
         expect(v.groups[0].sources.map((s: any) => s.quality)).toEqual(['1080p', '720p', 'SD', '4K']);
         expect(v.external.map((s: any) => s.stream.externalUrl)).toEqual(['https://studio.blender.org/films/']);
-        expect(v.lastUrl).toBe(`http://${HOST}/films/go/gm:bbb`);
+        expect(v.lastPlayed?.stream.url).toBe(`http://${HOST}/films/go/gm:bbb`);
         // The headers source plays with its headers.
         const guarded = v.groups[0].sources[2];
         expect(playerParams(meta, undefined, guarded).external.headers).toEqual({ 'X-Glide-Mock': 'yes', Referer: `http://${HOST}/` });
@@ -528,10 +528,11 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         expect(host(second.videoPath)).toBe('/fallback/resolve/gf%3Athree');
         expect(second.addon.tries).toEqual({ n: 2, of: 4, why: 'error' });
         expect(second.addon.bytes).toBe(1.6e9);
-        expect(play.switchText(second.addon.tries, 5)).toEqual({ title: "Selected source couldn't be opened", detail: 'Playing the next best source in 5 s (source 2 of 3)' });
+        expect(play.switchText(second.addon, 5)).toEqual({ title: "Selected source couldn't be opened", detail: `Playing ${play.sourceLine(second.addon)} in 5 s (source 2 of 3)` });
+        expect(play.sourceLine(second.addon)).toBe("1080p · Mock fallback · 1.49 GB");
         const third = play.fallbackParams(second, 'notReady');
         expect(host(third.videoPath)).toBe('/fallback/hang/gf%3Athree');
-        expect(play.switchText(third.addon.tries)).toEqual({ title: "Selected source isn't ready yet", detail: 'Play the next best source? (source 3 of 3)' });
+        expect(play.switchText(third.addon)).toEqual({ title: "Selected source isn't ready yet", detail: `Play ${play.sourceLine(third.addon)} next? (source 3 of 3)` });
         // The 720p that works is left: still, 3 tries are the limit.
         expect(third.addon.fallback).toHaveLength(1);
         expect(play.fallbackParams(third, 'noFrame')).toBeNull();
@@ -544,7 +545,7 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         const first = play.playerParams(meta, undefined, ranked[0], play.nextSources(answers, ranked[0]));
         const next = play.fallbackParams(first, 'noFrame');
         expect(next.addon.quality).toBe('720p');
-        expect(play.switchText(next.addon.tries, 1).title).toBe("Selected source didn't start in 15 seconds");
+        expect(play.switchText(next.addon, 1).title).toBe("Selected source didn't start in 15 seconds");
         expect(play.fallbackParams(next, 'error')).toBeNull();
         const alone = play.playerParams(meta, undefined, ranked[1], undefined);
         expect([alone.addon.tries, play.fallbackParams(alone, 'error')]).toEqual([undefined, null]);

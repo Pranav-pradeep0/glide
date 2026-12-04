@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
-import { deviceProblem, rankSources, recommended } from '../../src/services/addons/rank';
+import { deviceProblem, rankSources } from '../../src/services/addons/rank';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -75,6 +75,14 @@ describe('ranking (§4.1–4.2)', () => {
         expect(excluded[0].reason).toBe('Too heavy for this device');
     });
 
+    it('puts a source that failed here, or one the connection cannot carry, below every level', () => {
+        expect(order([src('a', '4k', '', { bingeGroup: 'g1' }), src('a', '1080p')], { failed: [{ addonId: 'a', bingeGroup: 'g1' }] }))
+            .toEqual(['1080p', '4k']);
+        // 2 h at 25 Mbps: 60 GB needs ~67 Mbps, 4 GB ~4.4 Mbps.
+        expect(order([src('a', '4k', '💾 60 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['1080p', '4k']);
+        expect(order([src('a', '4k', '💾 15 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['4k', '1080p']);
+    });
+
     it('puts what worked here first, and a failure last, within a level', () => {
         const r = [src('a', '1080p one', '', { bingeGroup: 'g1' }), src('a', '1080p two', '', { bingeGroup: 'g2' }), src('a', '1080p three', '', { bingeGroup: 'g3' })];
         expect(order(r, { worked: [{ addonId: 'a', bingeGroup: 'g2' }], failed: [{ addonId: 'a', bingeGroup: 'g1' }] }))
@@ -112,17 +120,6 @@ describe('ranking (§4.1–4.2)', () => {
     });
 });
 
-describe('recommended (§3)', () => {
-    const ranked = rankSources(buildSources([src('a', '4k'), src('a', '4k two'), src('a', '1080p'), src('a', '720p'), src('a', 'SD 480p')]).play).ranked;
-    it('takes the best of each level, at most 3, preferred level first', () => {
-        expect(recommended(ranked).map(s => s.stream.name)).toEqual(['4k', '1080p', '720p']);
-        expect(recommended(ranked, '1080p').map(s => s.stream.name)).toEqual(['1080p', '720p', 'SD 480p']);
-    });
-    it('is empty with only one or two sources', () => {
-        expect(recommended(ranked.slice(0, 2))).toEqual([]);
-    });
-});
-
 describe('device check (§4.1)', () => {
     // A 1080p TV box: H.264 and HEVC to 1080p, no AV1, no Dolby Vision, SDR screen.
     const tv = { avc: 1080, hevc: 1080, vp9: 1080, av1: 0, dv: false, hdr: false };
@@ -138,12 +135,15 @@ describe('device check (§4.1)', () => {
         ['Film.WEB-DL', undefined],
     ])('%s → %s', (title, want) => { expect(check(title)).toBe(want); });
 
-    it('caps a 720p screen at 1080p, even with a 4K decoder', () => {
+    it('caps at the screen, 1080p always allowed, even with a 4K decoder', () => {
         const small = { avc: 2160, hevc: 2160, vp9: 1080, av1: 0, dv: false, hdr: true, screen: 720 };
         expect(deviceProblem(small, one({ name: 'A', title: 'Film.2160p.WEB-DL.HEVC' }))).toBe('Sharper than this screen shows');
         expect(deviceProblem(small, one({ name: 'A', title: 'Film.1440p.WEB-DL.HEVC' }))).toBe('Sharper than this screen shows');
         expect(deviceProblem(small, one({ name: 'A', title: 'Film.1080p.WEB-DL.HEVC' }))).toBeUndefined();
         expect(deviceProblem({ ...small, screen: 2160 }, one({ name: 'A', title: 'Film.2160p.WEB-DL.HEVC' }))).toBeUndefined();
+        // A 1080p or 1440p phone: no 4K.
+        expect(deviceProblem({ ...small, screen: 1080 }, one({ name: 'A', title: 'Film.2160p.WEB-DL.HEVC' }))).toBe('Sharper than this screen shows');
+        expect(deviceProblem({ ...small, screen: 1440 }, one({ name: 'A', title: 'Film.1440p.WEB-DL.HEVC' }))).toBeUndefined();
     });
 
     it('says nothing on an APK too old to report', () => {

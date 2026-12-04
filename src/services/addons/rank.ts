@@ -21,7 +21,7 @@ export interface RankContext {
     deviceProblem?: (s: Source) => string | undefined;
     /** The display shows HDR. Unknown: SDR first. */
     hdr?: boolean;
-    /** Film or episode length, minutes; with `speedBps` turns size into a bitrate check. */
+    /** Film or episode length, minutes; with `speedBps` turns size into a bitrate check. None: no check. */
     runtimeMin?: number;
     /** Measured download speed, bytes per second (average of recent plays). None: [ASSUMED_SPEED]. */
     speedBps?: number;
@@ -52,15 +52,15 @@ const HEIGHT: Record<string, number> = { '4K': 2160, '1440p': 1440, '1080p': 108
 /**
  * §4.1 "device can't play it well", from what the device reports ([VideoCaps]); undefined when it
  * can or the label doesn't say. Unknown codec: the better of HEVC and H.264. AV1 also has Glide's
- * own software decoder, fine up to 1080p, never at 4K. A 720p screen or smaller: 1080p at most (owner,
- * 2026-12-04): the best such a screen shows, sharper than 720p; more is data for nothing.
+ * own software decoder, fine up to 1080p, never at 4K. Never sharper than the screen, but 1080p always
+ * allowed (owner, 2026-12-04: on a 720p TV it still looks sharper than 720p); more is data for nothing.
  */
 export function deviceProblem(caps: VideoCaps | null, s: Source): string | undefined {
     if (!caps) { return undefined; }
     if (s.tags.includes('DV') && !s.tags.includes('HDR') && !caps.dv) { return 'Dolby Vision not supported'; }
     const need = HEIGHT[s.quality];
     if (!need) { return undefined; }
-    if (caps.screen && caps.screen <= 720 && need > 1080) { return 'Sharper than this screen shows'; }
+    if (caps.screen && need > Math.max(caps.screen, 1080)) { return 'Sharper than this screen shows'; }
     const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
     const has = codec === 'AV1' ? Math.max(caps.av1, 1080) : codec === 'HEVC' ? caps.hevc : codec === 'H.264' ? caps.avc : Math.max(caps.hevc, caps.avc);
     return has < need ? `Too heavy for this device (${s.quality}${codec ? ` ${codec}` : ''})` : undefined;
@@ -89,10 +89,12 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number)
     const tooFast = !!(ctx.runtimeMin && s.bytes && s.bytes / (ctx.runtimeMin * 60) > speed * 0.8);
     const hdr = s.tags.some(t => t === 'HDR' || t === 'DV' || t === 'HDR10+');
     return [
-        level(s),
-        worked ? 0 : failed ? 2 : 1,
-        // Before language and source type: a Remux the connection can't carry only stalls.
+        // A source that failed here, or one the connection can't carry, only stalls: never first,
+        // whatever its quality. Quality decides among those that can play.
+        failed ? 1 : 0,
         tooFast ? 1 : 0,
+        level(s),
+        worked ? 0 : 1,
         lang,
         type < 0 ? SOURCE_TYPES.length : type,
         // Bigger is better among those that fit; unknown sizes after known ones.
@@ -131,15 +133,4 @@ export function rankSources(sources: Source[], ctx: RankContext = {}): { ranked:
         return 0;
     });
     return { ranked: keyed.map(x => x.s), excluded };
-}
-
-/**
- * §3 Recommended: the best source of each quality level, at most 3, the preferred level first.
- * Empty with only 1–2 playable sources: the plain list already plays at once.
- */
-export function recommended(ranked: Source[], preferLevel?: string): Source[] {
-    if (ranked.length <= 2) { return []; }
-    const best = LEVELS.map(l => ranked.find(s => s.quality === l)).filter((s): s is Source => !!s && s.quality !== 'Source');
-    const first = preferLevel ? best.findIndex(s => level(s) >= LEVELS.indexOf(preferLevel)) : 0;
-    return (first > 0 ? [...best.slice(first), ...best.slice(0, first)] : best).slice(0, 3);
 }

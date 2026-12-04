@@ -94,7 +94,7 @@ import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
-import { fallbackParams, fasterParams, historyKey, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText, tooSlow } from '@/services/addons/play';
+import { fallbackParams, fasterParams, historyKey, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
 import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
 import { PlayRecord, rankContext } from '@/services/addons/playRecord';
@@ -146,7 +146,7 @@ const UNSEEKABLE_MESSAGE = "Can't seek in this video: the file has no index";
 const UNSEEKABLE_LIVE_MESSAGE = "This channel can't go back";
 /** An addon source that shows no picture this long has failed (docs/ux-overhaul.md §6). */
 const NO_FRAME_MS = 15_000;
-/** Its speed is checked this long after the first frame. */
+/** Its speed is logged this long after the first frame. */
 const SPEED_CHECK_MS = 10_000;
 /** Leaving a source for another this soon counts as a failure (§5). */
 const SWITCHED_MS = 120_000;
@@ -1196,8 +1196,8 @@ export default function VideoPlayerScreen({ route }: Props) {
         if (!addon) { return; }
         appNavigation.popTo('Title', { type: addon.type, id: addon.metaId, sheet: { videoId, notice, at: Date.now() } }, { merge: true });
     }, [addon, appNavigation]);
-    // A source that fails to start (docs/ux-overhaul.md §6): an error, not ready, no first frame in
-    // 15 s, or slower than the video in its first 10 s. The next ranked source plays from the same
+    // A source that fails to start (docs/ux-overhaul.md §6): an error, not ready, or no first frame in
+    // 15 s. The next ranked source plays from the same
     // place; with none left, or after MAX_TRIES, the source list. A channel's feed: at any time (8.6).
     const started = player.state.isVideoLoaded;
     const errorText = player.state.errorText;
@@ -1208,6 +1208,8 @@ export default function VideoPlayerScreen({ route }: Props) {
         return () => clearTimeout(id);
     }, [addon, started, errorText]);
     const { downloadBpsRef, durationShared } = player;
+    // The link's speed, logged only. Never a reason to switch: 10 s in, the reading still carries the
+    // connection's setup and reads low while the video plays fine. Only real stalls ask (Keeps buffering).
     useEffect(() => {
         if (!addon || isChannel(addon) || !started) { return; }
         // No reading yet (paused under Continue watching: no progress ticks): decide when one comes.
@@ -1217,7 +1219,6 @@ export default function VideoPlayerScreen({ route }: Props) {
             clearInterval(poll);
             // warn, not log: release builds keep it, so the TV's logcat shows the reading.
             console.warn(`[Addons] Speed check: ${Math.round(downloadBpsRef.current / 1000)} KB/s read, needs ${addon.bytes && durationShared.value ? Math.round(addon.bytes / durationShared.value * 1.2 / 1000) : '?'} KB/s`);
-            if (tooSlow(addon.bytes, durationShared.value, downloadBpsRef.current)) { setLate('slow'); }
             return true;
         };
         const id = setTimeout(() => { if (!check()) { poll = setInterval(check, 1000); } }, SPEED_CHECK_MS);
@@ -1226,7 +1227,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     const why: FailReason | null = errorText === 'addon_not_ready' ? 'notReady' : errorText ? 'error' : late;
     useEffect(() => { if (why) { noteOutcome(false); } }, [why, noteOutcome]);
     // Mid-film an error keeps its card: another source could change the audio or subtitles.
-    const atStart = !!addon && !!why && (!started || why === 'slow' || isChannel(addon));
+    const atStart = !!addon && !!why && (!started || isChannel(addon));
     const hop = useMemo(() => (atStart && why ? fallbackParams(route.params, why) : null), [atStart, why, route.params]);
     // Once: this player is on its way out, and callbacks changing meanwhile must not hop twice.
     const hopped = useRef(false);
@@ -1255,10 +1256,10 @@ export default function VideoPlayerScreen({ route }: Props) {
         }, 1000);
         return () => { clearInterval(id); setLeft(null); };
     }, [hop, autoNext]);
-    const switching = hop?.addon?.tries ? switchText(hop.addon.tries, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;
-    // Nothing left to try: the list, saying why. A slow source that plays stays on.
+    const switching = hop?.addon?.tries ? switchText(hop.addon, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;
+    // Nothing left to try: the list, saying why.
     const tried = (addon?.tries?.n ?? 1) > 1;
-    const giveUp = atStart && !hop && why !== 'slow' && (tried || why === 'notReady');
+    const giveUp = atStart && !hop && (tried || why === 'notReady');
     useEffect(() => {
         if (giveUp && addon) { chooseSource(addon.videoId, tried ? 'failed' : 'notReady'); }
     }, [giveUp, addon, tried, chooseSource]);

@@ -116,6 +116,8 @@ export interface Subtitle {
 /** What the player gets for an addon play (8.1): history, next episode and subtitles use it. */
 export interface AddonPlayContext {
     addonId: string;
+    /** The source's addon, as the switch notice names it. */
+    addonName?: string;
     type: string;
     metaId: string;
     videoId: string;
@@ -147,7 +149,7 @@ export type FailReason = 'error' | 'notReady' | 'noFrame' | 'slow';
 
 /** Everything in a play that belongs to its source: a fallback replaces all of it. */
 export type SourceFields = Pick<AddonPlayContext,
-    'addonId' | 'bingeGroup' | 'quality' | 'releaseGroup' | 'subtitles' | 'filename' | 'videoSize' | 'videoHash' | 'bytes' | 'format'>;
+    'addonId' | 'addonName' | 'bingeGroup' | 'quality' | 'releaseGroup' | 'subtitles' | 'filename' | 'videoSize' | 'videoHash' | 'bytes' | 'format'>;
 
 export interface FallbackSource extends SourceFields {
     url: string;

@@ -86,8 +86,7 @@ export type Sources = ReturnType<typeof useSources>;
 
 const WHY: Record<Exclude<Why, 'size'>, { icon: IconName; label: string }> = {
     best: { icon: 'star', label: 'Best quality' },
-    last: { icon: 'rotate-ccw', label: 'Last used' },
-    fastest: { icon: 'zap', label: 'Fastest start' },
+    fits: { icon: 'wifi', label: 'Best for your connection' },
 };
 
 /** True once `on` has held for `ms`: placeholders only for waits long enough to notice. */
@@ -131,7 +130,7 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
     const bones = useAfter(waiting, 300);
-    const focusUrl = focusFirst ? (view.recommended[0]?.source.stream.url ?? view.lastUrl ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
+    const focusUrl = focusFirst ? (view.recommended[0]?.source.stream.url ?? view.lastPlayed?.stream.url ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
     const openOutside = (s: Source) => {
         const link = externalLink(s.stream, IS_TV);
         if (link) { Linking.openURL(link).catch(() => showSnackbar({ text: "Couldn't open it", tone: 'reject' })); }
@@ -168,6 +167,18 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                     {!!answers && <Button label="Stop" onPress={onStop} />}
                 </View>
             )}
+            {!live && view.lastPlayed && (
+                <View>
+                    <Section title="Last played" />
+                    <SourceRow
+                        source={view.lastPlayed}
+                        second={view.dim.get(view.lastPlayed.stream.url!) ?? joinMeta(view.lastPlayed.addonName, view.lastPlayed.size)}
+                        dim={view.dim.has(view.lastPlayed.stream.url!)}
+                        preferFocus={view.lastPlayed.stream.url === focusUrl}
+                        onPress={() => onPlay(view.lastPlayed!)}
+                    />
+                </View>
+            )}
             {!live && (view.recommended.length > 0 || bones) && (
                 <View>
                     <Section title="Recommended" />
@@ -194,15 +205,12 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                     <Section title={g.addonName} count={g.sources.length} />
                     {g.sources.map((s, i) => {
                         const dim = view.dim.get(s.stream.url!);
-                        // Without Recommended, last time's source says so here.
-                        const lastHere = !view.recommended.length && s.stream.url === view.lastUrl;
                         return (
                             <SourceRow
                                 key={s.stream.url}
                                 source={s}
                                 second={dim ?? s.stream.filename ?? s.lines[0] ?? s.addonName}
-                                right={lastHere ? WHY.last.label : s.size}
-                                icon={lastHere ? WHY.last.icon : undefined}
+                                right={s.size}
                                 dim={!!dim}
                                 divider={i > 0}
                                 preferFocus={s.stream.url === focusUrl}

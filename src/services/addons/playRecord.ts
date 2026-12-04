@@ -32,7 +32,8 @@ export const averageSpeed = (speeds: number[]) => (speeds.length ? speeds.reduce
 export const playedSource = (s: Source): PlayedSource =>
     ({ addonId: s.addonId, bingeGroup: s.stream.bingeGroup, releaseGroup: s.releaseGroup, quality: s.quality });
 
-const store = createMMKV({ id: 'glide_play_record_v1' });
+// v2: v1 holds false failures from the old 10 s speed check, which flagged sources that played fine.
+const store = createMMKV({ id: 'glide_play_record_v2' });
 const read = <T>(key: string, empty: T): T => {
     try { return JSON.parse(store.getString(key) ?? '') as T; } catch { return empty; }
 };
@@ -62,7 +63,8 @@ export function rankContext(meta: { type: string; id: string; runtime?: string }
         ...PlayRecord.forTitle(`${meta.type}/${meta.id}`),
         deviceProblem: s => deviceProblem(VIDEO_CAPS, s),
         hdr: VIDEO_CAPS?.hdr,
-        runtimeMin: runtimeMinutes(meta.runtime),
+        // Unknown length: a typical one, so size still says what the connection can carry.
+        runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),
         speedBps: PlayRecord.speed(),
     };
 }

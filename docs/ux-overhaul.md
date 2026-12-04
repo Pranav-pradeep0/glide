@@ -685,6 +685,19 @@ board's strings, then review the full list with the owner before 4.0.0.
    The series page on TV is unchanged until part 3. Parser: "DDP5.1"/"AAC5.1" now read as 5.1.
    Not done: "Didn't play" dimming (the play record keeps failures 30 days by bingeGroup: too
    broad to dim on); the phone film page header (Save top right, line under Play) stays as before.
+   **Owner's check (2026-12-04), root causes fixed:** (1) the "too slow, playing the next source"
+   notice came up on films playing fine: the 10 s speed reading still carries the link's setup and
+   reads low, and it also marked good sources failed. It now only logs; switching for speed is left
+   to real stalls (Keeps buffering). The play record moved to a new store (v2) to drop those false
+   failures. (2) Ranking put quality first, so a source that failed here or that the connection
+   can't carry (size ÷ length vs measured speed) still topped its level: those now sort below every
+   level, quality decides among the rest; unknown length counts as 120 min (film) / 45 (episode).
+   (3) No 4K above the screen: cap is max(screen, 1080p), so 1080p/1440p phones get no 4K.
+   (4) Recommended: the top-ranked, then one per lower level ("Best quality", or "Best for your
+   connection" when a sharper one was passed over); shown from the first answer, not after all.
+   (5) **Last played** is its own section above Recommended, never inside it. (6) The switch notice
+   names the next source ("Playing 1080p · Torrentio · 2.1 GB in 5 s"). Not done: probing a link
+   before recommending it (a request to a debrid link can start its download).
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

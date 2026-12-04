@@ -142,7 +142,7 @@ describe('episodes (S5, 8.2)', () => {
             videoPath: 'https://x/v.mkv', videoName: 'The Show S01E02', cleanTitle: 'The Show', imdbId: undefined,
             playMode: 'normal', external: { headers: { Referer: 'https://x/' } },
             addon: {
-                addonId: 'a', type: 'series', metaId: 'tt1', videoId: 'tt1:1:2', title: 'The Show', poster: 'https://p/show.jpg',
+                addonId: 'a', addonName: 'A', type: 'series', metaId: 'tt1', videoId: 'tt1:1:2', title: 'The Show', poster: 'https://p/show.jpg',
                 season: 1, episode: 2, bingeGroup: 'g', quality: '1080p',
                 subtitles: [{ id: 's', url: 'https://x/s.srt', lang: 'eng' }], filename: 'v.mkv', videoSize: 5, videoHash: undefined,
                 releaseGroup: undefined, bytes: 5, format: '1080p', fallback: undefined, tries: undefined,
@@ -190,12 +190,12 @@ describe('Last used (5.5) and what plays without asking (S6, 8.2)', () => {
 describe('the sources list\'s states (S6, S6b; ux-overhaul §3, §12.8 part 2)', () => {
     const q = (url: string, name: string, title = '') => stream(url, { name, description: title });
 
-    it('while addons answer: "1 of 2 answered", answered ones listed, no Recommended or "nothing" yet', () => {
+    it('while addons answer: "1 of 2 answered", answered ones listed, answered ones recommended, no "nothing" yet', () => {
         const v = sourcesView([done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p'), q('https://a/3', 'SD')]), loading('b')], null);
         expect(v.loading).toBe(true);
         expect([v.answered, v.asked]).toEqual([1, 2]);
         expect(v.nothing).toBe(false);
-        expect(v.recommended).toEqual([]);
+        expect(v.recommended.map(p => p.source.stream.url)).toEqual(['https://a/1', 'https://a/2', 'https://a/3']);
         expect(v.failed).toEqual([]);
         expect(v.groups.map(g => g.addonId)).toEqual(['a']);
     });
@@ -226,12 +226,15 @@ describe('the sources list\'s states (S6, S6b; ux-overhaul §3, §12.8 part 2)',
         expect(v.dim.has('https://a/1')).toBe(false);
     });
 
-    it('marks Last used and lists "Open in another app" apart', () => {
+    it('keeps Last played apart from Recommended, and lists "Open in another app" apart', () => {
         const v = sourcesView([done('a', [
             stream('https://a/1', { name: '720p' }), stream('https://a/2', { name: '1080p' }),
             { kind: 'external', externalUrl: 'https://web/x', androidTvUrl: 'intent://x#Intent;end', subtitles: [] },
         ])], null, { addonId: 'a', quality: '1080p' });
-        expect(v.lastUrl).toBe('https://a/2');
+        expect(v.lastPlayed?.stream.url).toBe('https://a/2');
+        const three = sourcesView([done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p'), q('https://a/3', 'SD'), q('https://a/4', '1080p two')])], null, { addonId: 'a', quality: '1080p' });
+        expect(three.lastPlayed?.stream.url).toBe('https://a/1');
+        expect(three.recommended.map(p => p.source.stream.url)).toEqual(['https://a/4', 'https://a/2', 'https://a/3']);
         expect(v.external.map(s => s.stream.externalUrl)).toEqual(['https://web/x']);
         expect(externalLink(v.external[0].stream, false)).toBe('https://web/x');
         expect(externalLink(v.external[0].stream, true)).toBe('intent://x#Intent;end');
@@ -247,19 +250,19 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
     const sd = src('https://4', 'SD', 'Film.480p 💾 300 MB');
     const uhd = src('https://5', '4K', 'Film.2160p.WEB-DL 💾 14 GB');
 
-    it('best first (what Play plays), then last time\'s, then the smallest at 720p or better', () => {
-        expect(recommendedPicks([best, big, small, sd], { addonId: 'c', quality: '1080p' }).map(p => [p.source.stream.url, p.why]))
-            .toEqual([['https://1', 'best'], ['https://2', 'last'], ['https://3', 'fastest']]);
-    });
-
-    it('the first says Last used when it is last time\'s; the rest filled with other levels\' best', () => {
-        expect(recommendedPicks([best, big, small], { addonId: 'a', quality: '1080p' }).map(p => p.why)).toEqual(['last', 'fastest']);
+    it('the top-ranked first (what Play plays), then one per lower level', () => {
+        expect(recommendedPicks([best, big, small, sd]).map(p => [p.source.stream.url, p.why]))
+            .toEqual([['https://1', 'best'], ['https://3', 'size'], ['https://4', 'size']]);
         expect(recommendedPicks([uhd, best, small]).map(p => [p.source.stream.url, p.why]))
-            .toEqual([['https://5', 'best'], ['https://3', 'fastest'], ['https://1', 'size']]);
+            .toEqual([['https://5', 'best'], ['https://1', 'size'], ['https://3', 'size']]);
     });
 
-    it('no Fastest start bigger than the first; none at all under 3 playable', () => {
-        expect(recommendedPicks([small, best, big]).map(p => p.why)).toEqual(['best', 'size']);
+    it('a sharper level ranked lower (too heavy, failed here) is passed over and not recommended', () => {
+        expect(recommendedPicks([best, small, uhd]).map(p => [p.source.stream.url, p.why]))
+            .toEqual([['https://1', 'fits'], ['https://3', 'size']]);
+    });
+
+    it('none under 3 playable', () => {
         expect(recommendedPicks([best, small])).toEqual([]);
     });
 
