@@ -5,7 +5,8 @@ import { sharedAddonLink } from '@/services/addons/url';
 const native = NativeModules.GlideNative as
     | {
           apiLevel?: number;
-    lowMemory?: boolean;
+          lowMemory?: boolean;
+          videoCaps?: VideoCaps;
           versionName?: string;
           versionCode?: number;
           env?: string;
@@ -48,6 +49,13 @@ export const NATIVE_API_LEVEL: number = native?.apiLevel ?? 1;
 
 /** Low-memory mode (≤ 1.5 GB RAM): lighter caches and motion. Decided natively once per launch. */
 export const LOW_MEMORY: boolean = native?.lowMemory ?? false;
+
+/**
+ * What the device plays well: per codec the tallest picture its hardware decodes (0: none), a Dolby
+ * Vision decoder, an HDR screen. Null on an APK too old to say.
+ */
+export interface VideoCaps { avc: number; hevc: number; vp9: number; av1: number; dv: boolean; hdr: boolean }
+export const VIDEO_CAPS: VideoCaps | null = native?.videoCaps ?? null;
 
 /** The APK's version name (`3.2.1`). */
 export const APP_VERSION: string = native?.versionName ?? '';

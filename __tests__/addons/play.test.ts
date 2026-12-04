@@ -252,11 +252,12 @@ describe('Continue watching (8.4)', () => {
 });
 
 describe("a film's page (S5 with its sources inline)", () => {
-    it("Play uses last time's source, else the first, once any answered", () => {
+    it('Play uses the top-ranked source, else the first when every one is ruled out, once any answered', () => {
         const answers = [done('a', [stream('https://a/1', { name: '720p' }), stream('https://a/2', { name: '1080p' })]), loading('b')];
-        expect(bestSource(answers, { addonId: 'a', quality: '1080p' })?.stream.url).toBe('https://a/2');
-        expect(bestSource(answers, undefined)?.stream.url).toBe('https://a/1');
-        expect(bestSource([loading('a')], undefined)).toBeNull();
+        expect(bestSource(answers)?.stream.url).toBe('https://a/2');
+        expect(bestSource(answers, { deviceProblem: s => (s.quality === '1080p' ? 'Too heavy' : undefined) })?.stream.url).toBe('https://a/1');
+        expect(bestSource(answers, { deviceProblem: () => 'Too heavy' })?.stream.url).toBe('https://a/1');
+        expect(bestSource([loading('a')])).toBeNull();
     });
 
     it('lists director and cast from the links, each name once', () => {

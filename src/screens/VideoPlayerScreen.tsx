@@ -94,6 +94,7 @@ import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
 import { fallbackParams, historyKey, isChannel, playerParams, storedContext } from '@/services/addons/play';
+import { PlayRecord } from '@/services/addons/playRecord';
 import type { RootStackParamList as AppStackParamList } from '@/types';
 import { carriedAudio, carriedSubtitle } from '@/hooks/video-player/types';
 import { type HapticMark } from '@/native/HapticModule';
@@ -690,8 +691,25 @@ export default function VideoPlayerScreen({ route }: Props) {
     // SAVING LOGIC (Defined after hooks to avoid circular dependencies)
     // ========================================================================
 
+    // The play record (docs/ux-overhaul.md §5): an error marks this source failed for the title,
+    // 5 minutes played marks it worked; the first outcome of a play counts.
+    // ponytail: "no first frame in 15 s" and "switched source within 2 min" come with Session 2's fallback.
+    const outcomeNoted = useRef(false);
+    const noteOutcome = useCallback((worked: boolean) => {
+        if (!addon || isChannel(addon) || outcomeNoted.current) { return; }
+        outcomeNoted.current = true;
+        const { addonId, bingeGroup, releaseGroup, quality } = addon;
+        PlayRecord.note(`${addon.type}/${addon.metaId}`, { addonId, bingeGroup, releaseGroup, quality }, worked);
+    }, [addon]);
+    useEffect(() => { if (player.state.errorText) { noteOutcome(false); } }, [player.state.errorText, noteOutcome]);
+
     const savePlaybackProgress = useCallback((atExit = false) => {
         if (!videoPath || !videoName) {return;}
+        if (player.currentTimeRef.current >= 300) { noteOutcome(true); }
+        // The link's speed, for ranking the next title's sources; a local server's says nothing.
+        if (atExit && addon && player.downloadBpsRef.current > 0 && !/^https?:\/\/(127\.|localhost|\[::1\])/i.test(videoPath)) {
+            PlayRecord.noteSpeed(player.downloadBpsRef.current);
+        }
 
         // Before the stream check: Stremio's videos are streams, and it keeps their progress.
         if (inExternalPlayer && player.state.duration > 0) {
@@ -748,6 +766,9 @@ export default function VideoPlayerScreen({ route }: Props) {
         player.state.duration,
         player.state.isLive,
         player.currentTimeRef,
+        player.downloadBpsRef,
+        noteOutcome,
+        addon,
         player.resumePosRef,
         tracksHook.savedAudioTrack,
         tracksHook.selectedSubtitleTrackIndex,

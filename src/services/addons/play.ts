@@ -2,6 +2,7 @@
 // the title page's main button, the source sheet's states and what plays without asking. Pure.
 import type { VideoHistoryEntry } from '@/types';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
+import { rankSources, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, Meta, MetaPreview, Stream, Video } from './types';
@@ -106,6 +107,7 @@ export function playerParams(meta: AnyMeta, video: Video | undefined, source: So
         episode: video?.episode,
         bingeGroup: stream.bingeGroup,
         quality: source.quality,
+        releaseGroup: source.releaseGroup,
         subtitles: stream.subtitles.length ? stream.subtitles : undefined,
         filename: stream.filename,
         videoSize: stream.videoSize,
@@ -269,11 +271,14 @@ export function externalLink(s: Stream, tv: boolean): string | undefined {
     return link && /^(https?|intent):/i.test(link) ? link : undefined;
 }
 
-/** A film's Play (S5): last time's source, else the first one, once one has answered. */
-export function bestSource(answers: Answer[], last: LastUsed | undefined): Source | null {
+/**
+ * A film's Play (S5), once one addon has answered: the top-ranked source (docs/ux-overhaul.md §4:
+ * "worked here before" replaces plain "last used"). If the checks rule every source out (all not
+ * ready, all too heavy), the addons' first one: the user pressed Play.
+ */
+export function bestSource(answers: Answer[], ctx: RankContext = {}): Source | null {
     const { play } = buildSources(done(answers));
-    const i = lastUsedIndex(play, last);
-    return play[i >= 0 ? i : 0] ?? null;
+    return rankSources(play, ctx).ranked[0] ?? play[0] ?? null;
 }
 
 /** A channel's feeds to try when `source` fails (8.6): the rest in list order, wrapping; none if it's the only one. */

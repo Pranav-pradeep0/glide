@@ -1,5 +1,6 @@
 // Which source plays first (docs/ux-overhaul.md §4). A fixed order of checks, not a points score,
 // so the "why" line can always name the check that decided. Pure.
+import type { VideoCaps } from '@/native/GlideNative';
 import { SOURCE_TYPES, type Source } from './streams';
 
 /** A source the play record knows (§5): same addon + bingeGroup, else addon + release group + quality. */
@@ -45,6 +46,23 @@ const level = (s: Source) => LEVELS.indexOf(s.quality);
 export const matches = (s: Source, p: PlayedSource) => s.addonId === p.addonId && (
     p.bingeGroup ? s.stream.bingeGroup === p.bingeGroup
         : !!p.releaseGroup && s.releaseGroup === p.releaseGroup && s.quality === p.quality);
+
+const HEIGHT: Record<string, number> = { '4K': 2160, '1440p': 1440, '1080p': 1080, '720p': 720, SD: 480 };
+
+/**
+ * §4.1 "device can't play it well", from what the device reports ([VideoCaps]); undefined when it
+ * can or the label doesn't say. Unknown codec: the better of HEVC and H.264. AV1 also has Glide's
+ * own software decoder, fine up to 1080p, never at 4K.
+ */
+export function deviceProblem(caps: VideoCaps | null, s: Source): string | undefined {
+    if (!caps) { return undefined; }
+    if (s.tags.includes('DV') && !s.tags.includes('HDR') && !caps.dv) { return "This device can't show Dolby Vision"; }
+    const need = HEIGHT[s.quality];
+    if (!need) { return undefined; }
+    const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
+    const has = codec === 'AV1' ? Math.max(caps.av1, 1080) : codec === 'HEVC' ? caps.hevc : codec === 'H.264' ? caps.avc : Math.max(caps.hevc, caps.avc);
+    return has < need ? `Too heavy for this device (${s.quality}${codec ? ` ${codec}` : ''})` : undefined;
+}
 
 /** §4.1: why this source is never picked by itself, or undefined. CAM is handled by the caller. */
 function exclusion(s: Source, ctx: RankContext): string | undefined {

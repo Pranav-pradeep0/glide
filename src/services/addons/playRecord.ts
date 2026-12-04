@@ -1,0 +1,68 @@
+// The play record and measured speed (docs/ux-overhaul.md §5, §4.2 check 4). Local only.
+import { createMMKV } from 'react-native-mmkv';
+import { VIDEO_CAPS } from '@/native/GlideNative';
+import { deviceProblem, type PlayedSource, type RankContext } from './rank';
+import type { Source } from './streams';
+
+export interface Outcome extends PlayedSource { at: number; worked: boolean }
+
+const DAYS_30 = 30 * 864e5;
+const PER_TITLE = 20;
+const SPEEDS = 5;
+
+/** The same source: same addon + bingeGroup, else addon + release group + quality. */
+const same = (a: PlayedSource, b: PlayedSource) => a.addonId === b.addonId && (a.bingeGroup || b.bingeGroup
+    ? a.bingeGroup === b.bingeGroup
+    : a.releaseGroup === b.releaseGroup && a.quality === b.quality);
+
+/** Adds one play's outcome: the newest per source wins; older than 30 days forgotten; at most 20. Pure. */
+export function addOutcome(list: Outcome[], o: Outcome): Outcome[] {
+    return [...list.filter(x => o.at - x.at < DAYS_30 && !same(x, o)), o].slice(-PER_TITLE);
+}
+
+/** For [rankSources]: sources that worked and failed here (§5). Pure. */
+export function split(list: Outcome[], now: number): { worked: PlayedSource[]; failed: PlayedSource[] } {
+    const live = list.filter(x => now - x.at < DAYS_30);
+    return { worked: live.filter(x => x.worked), failed: live.filter(x => !x.worked) };
+}
+
+/** The speed to rank by: the average of the last few plays' measured speeds, bytes/s. Pure. */
+export const averageSpeed = (speeds: number[]) => (speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : undefined);
+
+export const playedSource = (s: Source): PlayedSource =>
+    ({ addonId: s.addonId, bingeGroup: s.stream.bingeGroup, releaseGroup: s.releaseGroup, quality: s.quality });
+
+const store = createMMKV({ id: 'glide_play_record_v1' });
+const read = <T>(key: string, empty: T): T => {
+    try { return JSON.parse(store.getString(key) ?? '') as T; } catch { return empty; }
+};
+
+/** `titleKey`: `${type}/${metaId}` (the whole show for an episode). */
+export const PlayRecord = {
+    note(titleKey: string, source: PlayedSource, worked: boolean, at = Date.now()) {
+        store.set(`t:${titleKey}`, JSON.stringify(addOutcome(read<Outcome[]>(`t:${titleKey}`, []), { ...source, at, worked })));
+    },
+    forTitle: (titleKey: string, now = Date.now()) => split(read<Outcome[]>(`t:${titleKey}`, []), now),
+    noteSpeed(bps: number) {
+        store.set('speeds', JSON.stringify([...read<number[]>('speeds', []), bps].slice(-SPEEDS)));
+    },
+    speed: () => averageSpeed(read<number[]>('speeds', [])),
+};
+
+/** "148 min", "2h 28min", "45" → minutes; undefined when it doesn't say. Pure. */
+export function runtimeMinutes(runtime?: string): number | undefined {
+    const h = Number(/(\d+)\s*h/i.exec(runtime ?? '')?.[1] ?? 0);
+    const m = Number(/(\d+)\s*(m|min)?\s*$/i.exec(runtime ?? '')?.[1] ?? 0);
+    return h * 60 + m || undefined;
+}
+
+/** What the ranking needs for one title (§4): this device, this title's record, the measured speed. */
+export function rankContext(meta: { type: string; id: string; runtime?: string }): RankContext {
+    return {
+        ...PlayRecord.forTitle(`${meta.type}/${meta.id}`),
+        deviceProblem: s => deviceProblem(VIDEO_CAPS, s),
+        hdr: VIDEO_CAPS?.hdr,
+        runtimeMin: runtimeMinutes(meta.runtime),
+        speedBps: PlayRecord.speed(),
+    };
+}

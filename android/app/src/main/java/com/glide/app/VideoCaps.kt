@@ -1,0 +1,43 @@
+package com.glide.app
+
+import android.content.Context
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.os.Build
+import android.view.WindowManager
+
+/**
+ * What this device plays well, for picking a source (docs/ux-overhaul.md §4.1): per codec, the
+ * tallest 16:9 picture its hardware decodes at 24 fps (0: none); a Dolby Vision decoder; an HDR
+ * screen. Glide's own software decoders (dav1d) aren't counted: the ranking decides about those.
+ */
+object VideoCaps {
+    private val HEIGHTS = intArrayOf(2160, 1440, 1080, 720, 480)
+
+    fun read(context: Context): Map<String, Any> {
+        val decoders = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }.getOrDefault(emptyArray())
+            .filter { !it.isEncoder && hardware(it) }
+        fun tallest(mime: String) = HEIGHTS.firstOrNull { h ->
+            decoders.any { c ->
+                c.supportedTypes.any { it.equals(mime, true) } && runCatching {
+                    c.getCapabilitiesForType(mime).videoCapabilities?.areSizeAndRateSupported(h * 16 / 9, h, 24.0) == true
+                }.getOrDefault(false)
+            }
+        } ?: 0
+        @Suppress("DEPRECATION")
+        val display = context.getSystemService(WindowManager::class.java)?.defaultDisplay
+        return mapOf(
+            "avc" to tallest("video/avc"),
+            "hevc" to tallest("video/hevc"),
+            "vp9" to tallest("video/x-vnd.on2.vp9"),
+            "av1" to tallest("video/av01"),
+            "dv" to (tallest("video/dolby-vision") > 0),
+            "hdr" to (display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true),
+        )
+    }
+
+    /** Before Android 10 there is no flag: Google's own decoders are the software ones. */
+    private fun hardware(c: MediaCodecInfo) =
+        if (Build.VERSION.SDK_INT >= 29) c.isHardwareAccelerated
+        else !c.name.startsWith("OMX.google.", true) && !c.name.startsWith("c2.android.", true)
+}

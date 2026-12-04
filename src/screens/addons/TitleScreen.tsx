@@ -19,6 +19,7 @@ import {
     autoPick, bestSource, credits, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, playName, playerParams,
     savedKey, seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
+import { rankContext } from '@/services/addons/playRecord';
 import { discoverRows, targets } from '@/services/addons/route';
 import type { Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Row, Video } from '@/services/addons/types';
@@ -110,7 +111,9 @@ export default function TitleScreen({ navigation, route }: Props) {
         [channel, active, channelAddon],
     );
     const addonName = channel ? active?.find(a => a.id === channelAddon)?.manifest.name : undefined;
-    const best = bestSource(filmSources.answers ?? [], last);
+    // Re-read after each play (`history` changes then): the record and speed may have moved.
+    const ranking = useMemo(() => (meta ? rankContext(meta) : {}), [meta, history]);
+    const best = bestSource(filmSources.answers ?? [], ranking);
     const autoPlayed = useRef<number | null>(null);
     // Resume from Recents or Continue watching: last time's source as soon as it answers.
     useEffect(() => {

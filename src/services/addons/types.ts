@@ -125,6 +125,8 @@ export interface AddonPlayContext {
     episode?: number;
     bingeGroup?: string;
     quality?: string;
+    /** The release group (`FLUX`), for the play record (docs/ux-overhaul.md §5). */
+    releaseGroup?: string;
     /** From the source: shown in the player's Addons tab and sent to subtitle addons (8.3). */
     subtitles?: Subtitle[];
     filename?: string;

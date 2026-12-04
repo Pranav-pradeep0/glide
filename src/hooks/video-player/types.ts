@@ -61,6 +61,8 @@ export interface PlayerProgressData {
     duration: number;
     position: number;
     remainingTime?: number;
+    /** How fast the link delivered while read, bytes/s (after 2 s of reading); network links only. */
+    downloadBps?: number;
     /** Live now (false once an ended playlist plays out as a normal video). */
     isLive?: boolean;
     /** Live: at the live point (native snaps the place to it within about a segment). */
@@ -363,6 +365,8 @@ export interface UsePlayerCoreReturn {
     // Refs - allowing null for useRef initialization
     videoRef: React.RefObject< GlidePlayerRef | null>;
     currentTimeRef: React.MutableRefObject<number>;
+    /** The link's measured speed this play, bytes/s; 0 until known. */
+    downloadBpsRef: React.MutableRefObject<number>;
 
     // State
     state: PlayerState;

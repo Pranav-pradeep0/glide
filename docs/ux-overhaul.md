@@ -240,6 +240,18 @@ memory gets Stremio killed during "Open with". Do these first.
   Torrentio's flags (they list subtitle languages too): 100 of the 823 real labels lose a
   language guess (neutral), none gains a wrong one. Still unread on purpose: "HD" (720p in one
   AIOStreams format, vague elsewhere), PTT's typo heights ("7200p").
+  **2026-12-04 part 2 (`API_LEVEL` 33):** device check — `VideoCaps.kt` (tallest 16:9 picture each
+  codec decodes in hardware at 24 fps, Dolby Vision decoder, HDR screen) → `VIDEO_CAPS` →
+  `deviceProblem()` in `rank.ts` (4K beyond the decoder, DV-only without a DV decoder; AV1 also via
+  dav1d up to 1080p). Speed — the player's `downloadBps` (bytes read ÷ time reading, per play) is
+  saved at exit for network addon plays, not loopback; the ranking uses the last 5 plays' average.
+  Play record — `playRecord.ts` (own MMKV, `${type}/${metaId}` → newest outcome per source, 30 days,
+  20 per title): an error marks the source failed, 5 min played marks it worked. Play on the title
+  page now plays `rankSources(...)[0]` with `rankContext(meta)`, else the addon's first source when
+  every one is ruled out. Left: "no first frame in 15 s" / "switched within 2 min" as failures
+  (with Session 2's fallback), the stage-timing log, ranking in `SourceSheet`/auto-resume (Session 3),
+  the user's audio language (no setting yet; language check neutral until then). Not yet checked on a
+  device: what `VIDEO_CAPS` reports on the TV (the build starts cleanly with it).
 - [ ] **Session 2 — Fallback and errors.** §6: multi-hop fallback for films/episodes with
   position kept, status line + Cancel, 15 s no-frame and 10 s too-slow checks, 3-try stop, the
   mid-film buffering prompt, error card order + Details + wording (`PlayerErrorCard.tsx`,

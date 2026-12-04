@@ -79,6 +79,8 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
 
     // Time tracking — refs are source of truth; state drives display only
     const currentTimeRef = useRef<number>(0);
+    /** The link's measured speed this play, bytes/s; 0 until known. */
+    const downloadBpsRef = useRef<number>(0);
 
     // Resume position (cleared after first use)
     const resumePosRef = useRef<number | null>(getResumePosition?.() ?? null);
@@ -471,6 +473,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         // Native's stop tick (pause, buffering, error). First, so no early return below can
         // leave the clock running while the player is not.
         if (data.isPlaying === false) {isPlayingShared.value = false;}
+        if (data.downloadBps) {downloadBpsRef.current = data.downloadBps;}
         if (isScrubbingShared.value) {return;}
         if (playerStoppedRef.current) {return;}
 
@@ -720,6 +723,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
     return useMemo(() => ({
         videoRef,
         currentTimeRef,
+        downloadBpsRef,
         state,
         currentTimeShared,
         durationShared,

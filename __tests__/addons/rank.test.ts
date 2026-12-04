@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
-import { rankSources, recommended } from '../../src/services/addons/rank';
+import { deviceProblem, rankSources, recommended } from '../../src/services/addons/rank';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -120,5 +120,25 @@ describe('recommended (§3)', () => {
     });
     it('is empty with only one or two sources', () => {
         expect(recommended(ranked.slice(0, 2))).toEqual([]);
+    });
+});
+
+describe('device check (§4.1)', () => {
+    // A 1080p TV box: H.264 and HEVC to 1080p, no AV1, no Dolby Vision, SDR screen.
+    const tv = { avc: 1080, hevc: 1080, vp9: 1080, av1: 0, dv: false, hdr: false };
+    const check = (title: string) => deviceProblem(tv, one({ name: 'A', title }));
+    it.each([
+        ['Film.2160p.WEB-DL.HEVC', 'Too heavy for this device (4K HEVC)'],
+        ['Film.2160p.WEB-DL', 'Too heavy for this device (4K)'],
+        ['Film.2160p.WEB-DL.AV1', 'Too heavy for this device (4K AV1)'],
+        ['Film.1080p.WEB-DL.AV1', undefined],
+        ['Film.1080p.BluRay.x265', undefined],
+        ['Film.1080p.WEB-DL.DV.HEVC', "This device can't show Dolby Vision"],
+        ['Film.1080p.WEB-DL.DV.HDR.HEVC', undefined],
+        ['Film.WEB-DL', undefined],
+    ])('%s → %s', (title, want) => { expect(check(title)).toBe(want); });
+
+    it('says nothing on an APK too old to report', () => {
+        expect(deviceProblem(null, one({ name: 'A', title: 'Film.2160p.HEVC' }))).toBeUndefined();
     });
 });

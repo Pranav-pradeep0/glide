@@ -1036,6 +1036,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         releasePlayer()
 
         emit(EVENT_LOAD_START, Arguments.createMap())
+        loadedBytes = 0L
+        loadMs = 0L
 
         // Low memory: the library's images aren't on screen while a film plays; free them.
         if (com.glide.app.LowMemory.on && com.facebook.react.modules.fresco.FrescoModule.hasBeenInitialized())
@@ -1535,8 +1537,17 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         }
     }
 
-    /** The decoder's input format: the video's real geometry, effects or not. */
+    /** This video's network reads so far: bytes, and the time spent reading them ([eventMap] `downloadBps`). */
+    @Volatile private var loadedBytes = 0L
+    @Volatile private var loadMs = 0L
+
+    /** The decoder's input format: the video's real geometry, effects or not. Also the download speed. */
     private val formatListener = object : AnalyticsListener {
+        override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
+            loadedBytes += totalBytesLoaded
+            loadMs += totalLoadTimeMs
+        }
+
         override fun onVideoInputFormatChanged(
             eventTime: AnalyticsListener.EventTime,
             format: Format,
@@ -1776,6 +1787,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         map.putBoolean("isLive", live)
         if (live) map.putBoolean("atLive", clock?.atLive ?: true)
         if (p != null) map.putBoolean("seekable", seekableNow(p, clock))
+        // How fast the link delivers while it's being read (not the video's own rate): for ranking (§4.2).
+        if (loadMs >= 2000) map.putDouble("downloadBps", loadedBytes * 1000.0 / loadMs)
         return map
     }
 

@@ -1,0 +1,40 @@
+import { describe, expect, it, jest } from '@jest/globals';
+import { addOutcome, averageSpeed, runtimeMinutes, split, type Outcome } from '../../src/services/addons/playRecord';
+jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }));
+jest.mock('../../src/native/GlideNative', () => ({ VIDEO_CAPS: null }));
+
+const DAY = 864e5;
+const o = (at: number, worked: boolean, extra: Partial<Outcome> = {}): Outcome => ({ addonId: 'a', bingeGroup: 'g1', at, worked, ...extra });
+
+describe('play record (§5)', () => {
+    it('keeps the newest outcome per source: one failure takes the bonus away', () => {
+        const list = addOutcome(addOutcome([], o(1, true)), o(2, false));
+        expect(split(list, 3)).toEqual({ worked: [], failed: [o(2, false)] });
+    });
+
+    it('tells sources apart by bingeGroup, else release group and quality', () => {
+        let list = addOutcome([], o(1, true));
+        list = addOutcome(list, o(2, false, { bingeGroup: 'g2' }));
+        list = addOutcome(list, o(3, true, { bingeGroup: undefined, releaseGroup: 'FLUX', quality: '1080p' }));
+        list = addOutcome(list, o(4, true, { bingeGroup: undefined, releaseGroup: 'FLUX', quality: '720p' }));
+        expect(list).toHaveLength(4);
+    });
+
+    it('forgets after 30 days and keeps at most 20', () => {
+        expect(split([o(0, true)], 31 * DAY).worked).toEqual([]);
+        expect(addOutcome([o(0, true)], o(31 * DAY, true, { bingeGroup: 'x' }))).toHaveLength(1);
+        let list: Outcome[] = [];
+        for (let i = 0; i < 25; i++) { list = addOutcome(list, o(i, true, { bingeGroup: `g${i}` })); }
+        expect(list).toHaveLength(20);
+        expect(list[0].bingeGroup).toBe('g5');
+    });
+
+    it('averages the measured speeds; none measured says nothing', () => {
+        expect(averageSpeed([])).toBeUndefined();
+        expect(averageSpeed([1e6, 3e6])).toBe(2e6);
+    });
+
+    it.each([['148 min', 148], ['2h 28min', 148], ['1h 30m', 90], ['2h', 120], ['45', 45], [undefined, undefined], ['N/A', undefined]])(
+        'reads the running time %s', (text, want) => { expect(runtimeMinutes(text)).toBe(want); },
+    );
+});
