@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A local addon server for device tests and store screenshots (docs/addons.md 9.4).
-//   node scripts/mock-addon.js [port]          (default 7000)
+//   node scripts/mock-addon.js [port] [folder]  (default 7000; folder: local copies of the films,
+//                                                by file name, served instead of archive.org)
 // Then add http://<pc-ip>:7000/<variant>/manifest.json in Glide. Variants:
 //   films   rows (Blender open movies + a series), details, every kind of source
 //   slow    sources only, every answer after 25 s (longer than Glide waits)
@@ -354,7 +355,8 @@ async function throttle(req, res, { url, bps, fastBytes = 0 }) {
     const abort = new AbortController();
     req.on('close', () => abort.abort());
     try {
-        const up = await fetch(url, { headers: req.headers.range ? { range: req.headers.range } : {}, signal: abort.signal });
+        const up = localCopy(url, req.headers.range)
+            ?? await fetch(url, { headers: req.headers.range ? { range: req.headers.range } : {}, signal: abort.signal });
         const headers = { 'Content-Type': up.headers.get('content-type') || 'video/mp4', 'Accept-Ranges': 'bytes' };
         for (const h of ['content-length', 'content-range']) { if (up.headers.get(h)) { headers[h] = up.headers.get(h); } }
         res.writeHead(up.status, headers);
@@ -374,7 +376,22 @@ async function throttle(req, res, { url, bps, fastBytes = 0 }) {
     }
 }
 
+/** With a folder given, a film with the same file name is read from disk: no archive.org speed in the test. */
+let LOCAL_DIR = null;
+function localCopy(url, range) {
+    const fs = require('fs');
+    const file = LOCAL_DIR && require('path').join(LOCAL_DIR, url.split('/').pop());
+    if (!file || !fs.existsSync(file)) { return null; }
+    const size = fs.statSync(file).size;
+    const m = /bytes=(\d*)-(\d*)/.exec(range ?? '');
+    const start = m ? Number(m[1] || 0) : 0;
+    const end = m && m[2] ? Number(m[2]) : size - 1;
+    const h = { 'content-type': 'video/mp4', 'content-length': String(end - start + 1), ...(m && { 'content-range': `bytes ${start}-${end}/${size}` }) };
+    return { status: m ? 206 : 200, headers: { get: k => h[k] }, body: fs.createReadStream(file, { start, end }) };
+}
+
 if (require.main === module) {
+    LOCAL_DIR = process.argv[3] ?? null;
     const port = Number(process.argv[2]) || 7000;
     http.createServer((req, res) => {
         const answer = handle(req.method, req.url, req.headers);

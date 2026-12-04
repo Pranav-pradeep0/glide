@@ -1215,6 +1215,8 @@ export default function VideoPlayerScreen({ route }: Props) {
         const check = () => {
             if (!downloadBpsRef.current) { return false; }
             clearInterval(poll);
+            // warn, not log: release builds keep it, so the TV's logcat shows the reading.
+            console.warn(`[Addons] Speed check: ${Math.round(downloadBpsRef.current / 1000)} KB/s read, needs ${addon.bytes && durationShared.value ? Math.round(addon.bytes / durationShared.value * 1.2 / 1000) : '?'} KB/s`);
             if (tooSlow(addon.bytes, durationShared.value, downloadBpsRef.current)) { setLate('slow'); }
             return true;
         };
