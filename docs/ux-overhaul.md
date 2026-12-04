@@ -199,6 +199,8 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
   switch notices redone twice). Mockups can't show lag or timing: those are judged on the TV after.
 - **Design board approved (2026-12-04): §12.8.** Next: build it, in §12.8's order, one part per
   session, each checked on the TV and a phone against the board before the next part.
+- **Part 1 built (2026-12-04, `27593eb`), not yet checked on the TV or a phone.** Next: the owner
+  checks it on the TV and a phone against board pages 1 and 3, then frame numbers, then part 2.
 - **Alongside, every session:** (a) check each build on a **phone** too, not only the TV (same
   app); (b) Home/Discover frame numbers on the TV after each build (target janky ≤ 5%, 90th ≤ 16 ms;
   now 14–22%, Session 0.3's work isn't enough); (c) finish the speed check: serve the "Keeps
@@ -639,6 +641,18 @@ board's strings, then review the full list with the owner before 4.0.0.
    Network, Telegram, Settings at the bottom. Left opens it over the page (260 dp, labels, page
    dimmed); focused item white, current page a dot. Rail Search opens Discover's search when
    addons are set up, else video search.
+   **Built 2026-12-04 (`27593eb`); waiting for the TV and phone check.** How it was done:
+   `Touchable`'s `tvFocus` (`fill` default, `picture`, `none`; pure parts in `ui/focus.ts`, jest
+   `tvFocus.test.ts`). A function child gets `tvFocused` to switch its text to `focusColors()`
+   (accent fill = white on dark, `onPrimary` text, new `onPrimaryMuted` for captions). Pictures:
+   posters, the video and folder grid cards, the Continue card, subtitle colour swatches; only
+   `PictureRow` (Discover's poster rows) dims the rest; grids just grow. Rows (`stateLayer`) and
+   `scaleTo={1}` items turn white without growing: they span their list, which would clip a grow.
+   TV primary buttons, selected chips and the chosen Segmented option are grey until focused. The
+   three search fields turn white when focused. TV onboarding uses the shared `Button`. Phones and
+   **the player keep the old ring** (everything `onPlayer`), so the player is untouched. The rail
+   always uses the dark colours (it sits on a black fade) and keeps its 80 dp slot: pages still
+   start at 128 dp as on the board. Not done: list rows don't grow ~6% (clipping, above).
 2. **Sources (Session 3)** (page 1). TV film page; "Choose a source" side panel: Recommended ×3,
    then quality tabs (All / 4K / 1080p / 720p with counts, underline on the chosen one), then every
    source by addon (small caps header with a count). **One row layout everywhere**: quality in a
