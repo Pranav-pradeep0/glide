@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FlatList, Linking, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { groupItemStyle, ListGroup, ListRow, Sheet, showSnackbar, Touchable } from '@/components/ui';
+import { focusColors, groupItemStyle, ListGroup, ListRow, Sheet, showSnackbar, Touchable } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { metrics, type } from '@/theme/theme';
 import licences from '@/data/licences.json';
@@ -52,7 +52,7 @@ export function LicencesSheet({ visible, onClose }: { visible: boolean; onClose:
                         // Text can't take D-pad focus on Android; a focusable wrapper lets the
                         // remote land here, and the ScrollView then pages through it.
                         <Touchable focusable stateLayer scaleTo={1} accessibilityRole="text">
-                            <Text style={[type.caption, { color: colors.textSecondary }]}>{texts[open.text]}</Text>
+                            {tvFocused => <Text style={[type.caption, { color: focusColors(colors, tvFocused).textSecondary }]}>{texts[open.text]}</Text>}
                         </Touchable>
                     ) : (
                         <Text selectable style={[type.caption, { color: colors.textSecondary }]}>

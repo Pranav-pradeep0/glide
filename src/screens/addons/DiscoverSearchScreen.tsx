@@ -5,7 +5,7 @@ import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
-import { IconButton } from '@/components/ui';
+import { focusColors, IconButton } from '@/components/ui';
 import { EmptyState, SectionTitle, VideoRow, joinMeta } from '@/components/VideoRow';
 import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
@@ -140,15 +140,15 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
         <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
             <View style={[styles.bar, IS_TV && styles.barTv]}>
                 {!IS_TV && <IconButton icon="arrow-left" onPress={navigation.goBack} accessibilityLabel="Back" />}
-                <View style={[styles.field, { backgroundColor: colors.cardElevated }, fieldFocused && [styles.ring, { outlineColor: colors.primary }]]}>
-                    <Feather name="search" size={18} color={colors.textSecondary} />
+                <View style={[styles.field, { backgroundColor: focusColors(colors, fieldFocused).fill ?? colors.cardElevated }]}>
+                    <Feather name="search" size={18} color={focusColors(colors, fieldFocused).textSecondary} />
                     <TextInput
                         autoFocus={!IS_TV}
                         onFocus={IS_TV ? () => setFieldFocused(true) : undefined}
                         onBlur={IS_TV ? () => setFieldFocused(false) : undefined}
-                        style={[type.body, styles.input, { color: colors.text }]}
+                        style={[type.body, styles.input, { color: focusColors(colors, fieldFocused).text }]}
                         placeholder="Search films and shows"
-                        placeholderTextColor={colors.textTertiary}
+                        placeholderTextColor={fieldFocused ? colors.onPrimaryMuted : colors.textTertiary}
                         selectionColor={colors.primary}
                         value={text}
                         onChangeText={onChange}
@@ -191,7 +191,6 @@ const styles = StyleSheet.create({
         height: 48, paddingLeft: metrics.space.lg, paddingRight: metrics.space.xs, borderRadius: metrics.radius.pill,
     },
     input: { flex: 1, padding: 0 },
-    ring: { outlineWidth: metrics.focus.ring, outlineOffset: 2 },
     row: { gap: metrics.space.sm, paddingTop: metrics.space.md },
     local: { paddingHorizontal: metrics.gutter, paddingTop: metrics.space.lg },
     video: { paddingHorizontal: metrics.gutter - metrics.space.sm },

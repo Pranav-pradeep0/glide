@@ -25,7 +25,7 @@ import { formatFileSize } from '@/utils/formatUtils';
 import { Loader } from '@/components/Loader';
 import { metrics, type } from '@/theme/theme';
 import { VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
-import { IconButton } from '@/components/ui';
+import { focusColors, IconButton } from '@/components/ui';
 import { IS_TV } from '@/utils/tv';
 import {
     EmptyState, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
@@ -158,16 +158,16 @@ export default function SearchScreen() {
         <View style={[styles.container, { backgroundColor: theme.colors.background, paddingTop: insets.top }]}>
             <View style={[styles.bar, IS_TV && styles.barTv]}>
                 {!IS_TV && <IconButton icon="arrow-left" onPress={() => navigation.goBack()} accessibilityLabel="Back" />}
-                <View style={[styles.searchField, { backgroundColor: theme.colors.cardElevated }, fieldFocused && [styles.ring, { outlineColor: theme.colors.primary }]]}>
-                    <Feather name="search" size={18} color={theme.colors.textSecondary} />
+                <View style={[styles.searchField, { backgroundColor: focusColors(theme.colors, fieldFocused).fill ?? theme.colors.cardElevated }]}>
+                    <Feather name="search" size={18} color={focusColors(theme.colors, fieldFocused).textSecondary} />
                     <TextInput
                         ref={inputRef}
                         autoFocus={!IS_TV}
                         onFocus={IS_TV ? () => setFieldFocused(true) : undefined}
                         onBlur={IS_TV ? () => setFieldFocused(false) : undefined}
-                        style={[type.body, styles.searchInput, { color: theme.colors.text }]}
+                        style={[type.body, styles.searchInput, { color: focusColors(theme.colors, fieldFocused).text }]}
                         placeholder="Search all videos"
-                        placeholderTextColor={theme.colors.textTertiary}
+                        placeholderTextColor={fieldFocused ? theme.colors.onPrimaryMuted : theme.colors.textTertiary}
                         selectionColor={theme.colors.primary}
                         value={query}
                         onChangeText={setQuery}
@@ -259,5 +259,4 @@ const styles = StyleSheet.create({
     },
     searchInput: { flex: 1, padding: 0 },
     // TV: the focus ring the shared buttons draw.
-    ring: { outlineWidth: metrics.focus.ring, outlineOffset: 2 },
 });

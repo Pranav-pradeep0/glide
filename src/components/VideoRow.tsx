@@ -16,7 +16,7 @@ import { metrics, type } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
 import { formatDuration } from '@/utils/formatUtils';
 import { FilenameParser } from '@/utils/FilenameParser';
-import { Button, Gradient, IconButton, IconName, showDialog, showSnackbar, Touchable } from '@/components/ui';
+import { Button, focusColors, Gradient, IconButton, IconName, showDialog, showSnackbar, Touchable } from '@/components/ui';
 import { MediaService } from '@/services/MediaService';
 import { sourceOf } from '@/utils/videoSource';
 
@@ -158,16 +158,17 @@ function Thumbnail({ path, timeMs, progress, duration, source, style }: {
 }
 
 /** The title with the part matching `highlight` in the accent. */
-function HighlightedTitle({ title, highlight, lines }: { title: string; highlight?: string; lines: number }) {
+/** `focus`: on a TV, the row holding focus (white, so dark text) or the card holding it (bold title). */
+function HighlightedTitle({ title, highlight, lines, focus }: { title: string; highlight?: string; lines: number; focus?: 'row' | 'card' }) {
     const { colors } = useTheme();
     const q = highlight?.trim().toLowerCase() ?? '';
     const at = q ? title.toLowerCase().indexOf(q) : -1;
     return (
-        <Text style={[type.row, { color: colors.text }]} numberOfLines={lines}>
+        <Text style={[type.row, { color: focus === 'row' ? colors.onPrimary : colors.text }, focus === 'card' && styles.bold]} numberOfLines={lines}>
             {at < 0 ? title : (
                 <>
                     {title.slice(0, at)}
-                    <Text style={{ color: colors.primary }}>{title.slice(at, at + q.length)}</Text>
+                    <Text style={focus === 'row' ? styles.bold : { color: colors.primary }}>{title.slice(at, at + q.length)}</Text>
                     {title.slice(at + q.length)}
                 </>
             )}
@@ -230,20 +231,24 @@ function VideoRowBase<T>({ item, path, name, meta, duration, progress = 0, thumb
             accessibilityHint={text.meta}
             style={styles.row}
         >
-            <Thumbnail path={path} timeMs={thumbnailTime} progress={progress} duration={duration} style={styles.rowThumb} />
-            <View style={styles.info}>
-                <HighlightedTitle title={text.title} highlight={highlight} lines={2} />
-                {!!text.meta && (
-                    <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{text.meta}</Text>
-                )}
-            </View>
-            <IconButton
-                icon="more-vertical"
-                color={colors.textTertiary}
-                onPress={() => onMore(item)}
-                accessibilityLabel={`More options for ${text.title}`}
-                style={IS_TV && styles.rowMoreTv}
-            />
+            {tvFocused => (
+                <>
+                    <Thumbnail path={path} timeMs={thumbnailTime} progress={progress} duration={duration} style={styles.rowThumb} />
+                    <View style={styles.info}>
+                        <HighlightedTitle title={text.title} highlight={highlight} lines={2} focus={tvFocused ? 'row' : undefined} />
+                        {!!text.meta && (
+                            <Text style={[type.caption, { color: focusColors(colors, tvFocused).textSecondary }]} numberOfLines={1}>{text.meta}</Text>
+                        )}
+                    </View>
+                    <IconButton
+                        icon="more-vertical"
+                        color={tvFocused ? colors.onPrimaryMuted : colors.textTertiary}
+                        onPress={() => onMore(item)}
+                        accessibilityLabel={`More options for ${text.title}`}
+                        style={IS_TV && styles.rowMoreTv}
+                    />
+                </>
+            )}
         </Touchable>
     );
 }
@@ -257,16 +262,18 @@ function VideoCardBase<T>({ item, path, name, meta, duration, progress = 0, thum
             onPress={() => onPress(item)}
             onLongPress={() => onMore(item)}
             scaleTo={0.98}
+            tvFocus="picture"
             preferFocus={preferFocus}
             accessibilityRole="button"
             accessibilityLabel={`Play ${text.title}`}
             accessibilityHint={text.meta}
             style={styles.gridCard}
         >
+            {tvFocused => (<>
             <Thumbnail path={path} timeMs={thumbnailTime} progress={progress} duration={duration} source={source} style={styles.gridThumb} />
             <View style={styles.gridInfo}>
                 <View style={styles.info}>
-                    <HighlightedTitle title={text.title} highlight={highlight} lines={1} />
+                    <HighlightedTitle title={text.title} highlight={highlight} lines={1} focus={tvFocused ? 'card' : undefined} />
                     {!!text.meta && (
                         <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{text.meta}</Text>
                     )}
@@ -284,6 +291,7 @@ function VideoCardBase<T>({ item, path, name, meta, duration, progress = 0, thum
                     />
                 )}
             </View>
+            </>)}
         </Touchable>
     );
 }
@@ -301,6 +309,7 @@ export function ContinueCard<T>({ item, path, name, meta, progress = 0, thumbnai
             onPress={() => onPress(item)}
             onLongPress={() => onMore(item)}
             scaleTo={0.985}
+            tvFocus="picture"
             preferFocus={preferFocus}
             accessibilityRole="button"
             accessibilityLabel={`${progress > 0 ? 'Resume' : 'Play'} ${text.title}`}
@@ -448,6 +457,7 @@ export function EmptyState({
 const GRID_HALF_GAP = metrics.grid.halfGap;
 
 const styles = StyleSheet.create({
+    bold: { fontWeight: '700' },
     row: {
         flexDirection: 'row',
         alignItems: 'center',

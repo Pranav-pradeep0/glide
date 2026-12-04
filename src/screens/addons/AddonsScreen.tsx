@@ -7,7 +7,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
-import { Card, ListGroup, ListRow, SectionLabel, Switch, Touchable, groupItemStyle, showDialog } from '@/components/ui';
+import { Card, focusColors, groupItemStyle, ListGroup, ListRow, SectionLabel, showDialog, Switch, Touchable } from '@/components/ui';
 import { ListHeader } from '@/components/VideoRow';
 import { AddAddonSheet, AddonLogo, Steps } from '@/components/addons/AddAddonSheet';
 import { useTheme } from '@/hooks/useTheme';
@@ -260,11 +260,13 @@ function AddonRow({ addon, index, count, broken, drag, onOpen, onMove }: {
                     accessibilityLabel={manifest.name}
                     accessibilityHint={line}
                 >
-                    <AddonLogo manifest={manifest} size={40} />
-                    <View style={[styles.text, !on && styles.off]}>
-                        <Text style={[type.row, { color: colors.text }]} numberOfLines={1}>{manifest.name}</Text>
-                        <Text style={[type.caption, { color: broken ? colors.error : colors.textSecondary }]} numberOfLines={1}>{line}</Text>
-                    </View>
+                    {tvFocused => (<>
+                        <AddonLogo manifest={manifest} size={40} />
+                        <View style={[styles.text, !on && styles.off]}>
+                            <Text style={[type.row, { color: focusColors(colors, tvFocused).text }]} numberOfLines={1}>{manifest.name}</Text>
+                            <Text style={[type.caption, { color: broken ? colors.error : focusColors(colors, tvFocused).textSecondary }]} numberOfLines={1}>{line}</Text>
+                        </View>
+                    </>)}
                 </Touchable>
                 <View style={styles.switch}>
                     <Switch

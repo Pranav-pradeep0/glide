@@ -7,7 +7,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
-import { Chip, Touchable } from '@/components/ui';
+import { Chip, focusColors, Touchable } from '@/components/ui';
 import { EmptyState, ListHeader, joinMeta, timeLabel } from '@/components/VideoRow';
 import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
@@ -137,8 +137,10 @@ export default function DiscoverScreen() {
             accessibilityLabel="Search films and shows"
             style={[IS_TV ? styles.searchTv : styles.search, { backgroundColor: colors.cardElevated }]}
         >
-            <Feather name="search" size={18} color={colors.textSecondary} />
-            <Text style={[type.body, { color: colors.textTertiary }]}>{IS_TV ? 'Search' : 'Search films and shows'}</Text>
+            {tvFocused => (<>
+                <Feather name="search" size={18} color={focusColors(colors, tvFocused).textSecondary} />
+                <Text style={[type.body, { color: tvFocused ? colors.onPrimary : colors.textTertiary }]}>{IS_TV ? 'Search' : 'Search films and shows'}</Text>
+            </>)}
         </Touchable>
     );
     // TV: a small Search button at the left, right above the rows: Up from a poster reaches it (on

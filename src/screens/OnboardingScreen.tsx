@@ -11,7 +11,6 @@ import {
     StyleSheet,
     FlatList,
     useWindowDimensions,
-    Pressable,
     type NativeScrollEvent,
     type NativeSyntheticEvent,
     type LayoutChangeEvent,
@@ -30,7 +29,7 @@ import FeatureShowcaseIcon from '../components/onboarding/FeatureShowcaseIcon';
 import PrivacyIcon from '../components/onboarding/PrivacyIcon';
 import { IS_TV } from '../utils/tv';
 import { motion, type } from '../theme/theme';
-import { Touchable } from '../components/ui';
+import { Button, Touchable } from '../components/ui';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const BTN_H = 48;
@@ -463,10 +462,6 @@ interface TvCTAProps {
     isLastSlide: boolean;
     onNext: () => void;
     onSkip: () => void;
-    primaryColor: string;
-    onPrimaryColor: string;
-    textColor: string;
-    borderColor: string;
 }
 
 /**
@@ -475,40 +470,12 @@ interface TvCTAProps {
  * Next comes first in the tree (drawn on the right by row-reverse), so Android's default focus
  * also picks it if hasTVPreferredFocus fires before the view is attached.
  */
-function TvCTA({ isLastSlide, onNext, onSkip, primaryColor, onPrimaryColor, textColor, borderColor }: TvCTAProps) {
+function TvCTA({ isLastSlide, onNext, onSkip }: TvCTAProps) {
     return (
         <View style={ctaStyles.tvRow}>
-            <TvButton
-                label={isLastSlide ? 'Get Started' : 'Next'}
-                onPress={onNext}
-                fill={primaryColor}
-                color={onPrimaryColor}
-                edge={primaryColor}
-                ring={textColor}
-                preferred
-            />
-            {!isLastSlide && (
-                <TvButton label="Skip" onPress={onSkip} fill="transparent" color={textColor} edge={borderColor} ring={textColor} />
-            )}
+            <Button label={isLastSlide ? 'Get Started' : 'Next'} onPress={onNext} variant="primary" size="lg" preferFocus style={ctaStyles.tvBtn} />
+            {!isLastSlide && <Button label="Skip" onPress={onSkip} size="lg" style={ctaStyles.tvBtn} />}
         </View>
-    );
-}
-
-function TvButton({ label, onPress, fill, color, edge, ring, preferred }: {
-    label: string; onPress: () => void; fill: string; color: string; edge: string; ring: string; preferred?: boolean;
-}) {
-    const [focused, setFocused] = useState(false);
-    return (
-        <Pressable
-            onPress={onPress}
-            hasTVPreferredFocus={preferred}
-            onFocus={() => setFocused(true)}
-            onBlur={() => setFocused(false)}
-            accessibilityRole="button"
-            style={[ctaStyles.btn, ctaStyles.tvBtn, { backgroundColor: fill, borderColor: edge }, focused && [ctaStyles.tvFocused, { outlineColor: ring }]]}
-        >
-            <Text style={[ctaStyles.label, { color }]}>{label}</Text>
-        </Pressable>
     );
 }
 
@@ -682,15 +649,7 @@ export default function OnboardingScreen() {
                     inactiveColor={theme.colors.border}
                 />
                 {IS_TV ? (
-                    <TvCTA
-                        isLastSlide={currentIndex === LAST}
-                        onNext={handleNext}
-                        onSkip={handleSkip}
-                        primaryColor={theme.colors.primary}
-                        onPrimaryColor={theme.colors.onPrimary}
-                        textColor={theme.colors.text}
-                        borderColor={theme.colors.border}
-                    />
+                    <TvCTA isLastSlide={currentIndex === LAST} onNext={handleNext} onSkip={handleSkip} />
                 ) : <MergingCTA
                     isLastSlide={currentIndex === LAST}
                     onNext={handleNext}
@@ -777,9 +736,8 @@ const ctaStyles = StyleSheet.create({
         alignItems: 'center',
     },
     tvRow: { flexDirection: 'row-reverse', justifyContent: 'center', gap: GAP * 2 },
-    tvBtn: { width: 220, borderWidth: 3 },
+    tvBtn: { width: 220 },
     // Outline outside the edge with a gap, so it shows on the filled Next too (a border in `ring` vanished there).
-    tvFocused: { transform: [{ scale: 1.06 }], outlineWidth: 3, outlineOffset: 3 },
 });
 
 const screenStyles = StyleSheet.create({

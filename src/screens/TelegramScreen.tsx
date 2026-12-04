@@ -14,7 +14,7 @@ import Feather from '@react-native-vector-icons/feather';
 import { FlashList } from '@shopify/flash-list';
 import { RootStackParamList, VideoFile, VideoHistoryEntry } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
-import { Button, Chip, IconButton, Touchable, showDialog } from '@/components/ui';
+import { Button, Chip, focusColors, IconButton, showDialog, Touchable } from '@/components/ui';
 import {
     ContinueCard, EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
     listContentStyle, progressOf, timeLabel,
@@ -614,20 +614,25 @@ const ChatRow = React.memo(({ chat, video, onPress, preferFocus }: {
             accessibilityHint={preview}
             style={styles.chat}
         >
-            {/* Keyed: the list recycles rows, and a reused row would keep the last chat's photo. */}
-            <Avatar key={chat.id} chat={chat} />
-            <View style={styles.chatText}>
-                <View style={styles.chatLine}>
-                    <Text style={[type.row, styles.grow, { color: colors.text }]} numberOfLines={1}>{chatTitle(chat)}</Text>
-                    {chat.date > 0 && <Text style={[type.caption, { color: colors.textTertiary }]}>{shortDate(chat.date)}</Text>}
-                </View>
-                {!!preview && (
-                    <View style={styles.chatLine}>
-                        {video && <Feather name="film" size={14} color={colors.primary} />}
-                        <Text style={[type.body, styles.grow, { color: colors.textSecondary }]} numberOfLines={1}>{preview}</Text>
+            {tvFocused => {
+                const c = focusColors(colors, tvFocused);
+                return (<>
+                    {/* Keyed: the list recycles rows, and a reused row would keep the last chat's photo. */}
+                    <Avatar key={chat.id} chat={chat} />
+                    <View style={styles.chatText}>
+                        <View style={styles.chatLine}>
+                            <Text style={[type.row, styles.grow, { color: c.text }]} numberOfLines={1}>{chatTitle(chat)}</Text>
+                            {chat.date > 0 && <Text style={[type.caption, { color: tvFocused ? colors.onPrimaryMuted : colors.textTertiary }]}>{shortDate(chat.date)}</Text>}
+                        </View>
+                        {!!preview && (
+                            <View style={styles.chatLine}>
+                                {video && <Feather name="film" size={14} color={tvFocused ? colors.onPrimary : colors.primary} />}
+                                <Text style={[type.body, styles.grow, { color: c.textSecondary }]} numberOfLines={1}>{preview}</Text>
+                            </View>
+                        )}
                     </View>
-                )}
-            </View>
+                </>);
+            }}
         </Touchable>
     );
 });

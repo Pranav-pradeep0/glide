@@ -8,7 +8,7 @@ import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, Chip, Gradient, IconButton, Touchable } from '@/components/ui';
+import { Button, Chip, focusColors, Gradient, IconButton, Touchable } from '@/components/ui';
 import { EmptyState, ProgressLine, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
@@ -226,7 +226,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                 {!!info && <Text style={[type.caption, { color: colors.textSecondary }]}>{info}</Text>}
                 {!!meta.description && (
                     <Touchable onPress={() => setMore(m => !m)} scaleTo={1} accessibilityLabel={more ? 'Show less' : 'Show more'} accessibilityHint={meta.description}>
-                        <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={more ? undefined : 3}>{meta.description}</Text>
+                        {tvFocused => <Text style={[type.body, { color: focusColors(colors, tvFocused).textSecondary }]} numberOfLines={more ? undefined : 3}>{meta.description}</Text>}
                     </Touchable>
                 )}
                 <View style={styles.actions}>
@@ -307,17 +307,19 @@ export default function TitleScreen({ navigation, route }: Props) {
         const name = v.episode !== undefined ? `${v.episode}. ${v.title}` : v.title;
         return (
             <Touchable onPress={() => openSheet(v.id)} scaleTo={1} stateLayer accessibilityLabel={name} accessibilityHint={sub} style={styles.episode}>
+                {tvFocused => (<>
                 <View style={[styles.thumb, { backgroundColor: colors.surfaceVariant }]}>
                     {v.thumbnail
                         ? <Image source={imageSource(v.thumbnail)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
                         : <Feather name="film" size={20} color={colors.textTertiary} />}
                     {progress > 0 && <ProgressLine progress={progress} style={styles.progress} />}
                 </View>
-                <View style={styles.flex}>
-                    <Text style={[type.row, { color: colors.text }]} numberOfLines={2}>{name}</Text>
-                    {!!sub && <Text style={[type.caption, { color: colors.textSecondary }]}>{sub}</Text>}
-                    {!!v.overview && <Text style={[type.caption, { color: colors.textTertiary }]} numberOfLines={2}>{v.overview}</Text>}
-                </View>
+                    <View style={styles.flex}>
+                        <Text style={[type.row, { color: focusColors(colors, tvFocused).text }]} numberOfLines={2}>{name}</Text>
+                        {!!sub && <Text style={[type.caption, { color: focusColors(colors, tvFocused).textSecondary }]}>{sub}</Text>}
+                        {!!v.overview && <Text style={[type.caption, { color: tvFocused ? colors.onPrimaryMuted : colors.textTertiary }]} numberOfLines={2}>{v.overview}</Text>}
+                    </View>
+                </>)}
             </Touchable>
         );
     };

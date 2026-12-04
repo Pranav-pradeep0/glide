@@ -24,19 +24,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { SharedValue, useSharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { LicencesSheet } from '@/components/LicencesSheet';
 import { TvStepper } from '@/components/ui/TvStepper';
-import {
-    Chip,
-    groupItemStyle,
-    IconButton,
-    ListGroup,
-    ListRow,
-    SectionLabel,
-    Segmented,
-    Sheet,
-    showDialog,
-    showSnackbar,
-    Touchable,
-} from '@/components/ui';
+import { Chip, focusColors, groupItemStyle, IconButton, ListGroup, ListRow, SectionLabel, Segmented, Sheet, showDialog, showSnackbar, Touchable } from '@/components/ui';
 import { metrics, playerTheme, type } from '@/theme/theme';
 import { AppSettings, ShakeAction, ThemeMode } from '../types';
 import pkg from '../../package.json';
@@ -581,6 +569,8 @@ export default function SettingsScreen() {
                                         key={color.value}
                                         onPress={() => updateSettings({ subtitleColor: color.value })}
                                         scaleTo={0.9}
+                                        // A colour, not a control: it grows, its ring says which is chosen.
+                                        tvFocus="picture"
                                         accessibilityRole="button"
                                         accessibilityLabel={color.name}
                                         accessibilityState={{ selected }}
@@ -699,14 +689,14 @@ export default function SettingsScreen() {
             </ScrollView>
 
             <Sheet visible={languageModalVisible} onClose={closeLanguages} title="Audio language" maxHeight={0.8}>
-                <View style={[styles.search, { backgroundColor: colors.fill }, searchFocused && [styles.ring, { outlineColor: colors.primary }]]}>
-                    <Feather name="search" size={16} color={colors.textSecondary} />
+                <View style={[styles.search, { backgroundColor: focusColors(colors, searchFocused).fill ?? colors.fill }]}>
+                    <Feather name="search" size={16} color={focusColors(colors, searchFocused).textSecondary} />
                     <TextInput
                         onFocus={IS_TV ? () => setSearchFocused(true) : undefined}
                         onBlur={IS_TV ? () => setSearchFocused(false) : undefined}
-                        style={[type.row, styles.searchInput, { color: colors.text }]}
+                        style={[type.row, styles.searchInput, { color: focusColors(colors, searchFocused).text }]}
                         placeholder="Search languages"
-                        placeholderTextColor={colors.textTertiary}
+                        placeholderTextColor={searchFocused ? colors.onPrimaryMuted : colors.textTertiary}
                         value={searchQuery}
                         onChangeText={setSearchQuery}
                         accessibilityLabel="Search languages"
@@ -895,7 +885,6 @@ const styles = StyleSheet.create({
     },
     searchInput: { flex: 1, paddingVertical: 0, fontWeight: '400' },
     // TV: the focus ring the shared buttons draw.
-    ring: { outlineWidth: metrics.focus.ring, outlineOffset: 2 },
     languageGap: { height: 2 },
     foldersEmpty: { textAlign: 'center', paddingVertical: metrics.space.xxl },
     sheetList: { paddingTop: metrics.space.xs, paddingBottom: metrics.space.sm },

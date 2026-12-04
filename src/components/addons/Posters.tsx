@@ -5,7 +5,7 @@ import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Button, Touchable } from '@/components/ui';
+import { Button, PictureRow, Touchable } from '@/components/ui';
 import { usePulseStyle } from '@/components/Skeleton';
 import { useTheme } from '@/hooks/useTheme';
 import { TILE_RATIO } from '@/services/addons/discover';
@@ -19,7 +19,7 @@ import { imageSource } from '@/services/addons/http';
 const BASE = IS_TV ? 136 : 112;
 export const tileWidth = (shape: PosterShape) => (shape === 'landscape' ? Math.round(BASE * 16 / 9) : BASE);
 const GAP = IS_TV ? metrics.space.xl : metrics.space.md;
-// TV: room above and below for the focused tile's ring and 1.05 grow, which the list would clip.
+// TV: room above and below for the focused tile's 8% grow, which the list would clip.
 const FOCUS_ROOM = IS_TV ? metrics.space.md : 0;
 const TEXT_H = (type.caption.lineHeight ?? 16) * 2 + metrics.space.xs;
 
@@ -50,8 +50,10 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
             onFocus={onFocusItem && (() => onFocusItem(item))}
             accessibilityLabel={item.name}
             accessibilityHint={item.releaseInfo}
+            tvFocus="picture"
             style={[styles.card, width !== undefined && { width }]}
         >
+            {tvFocused => (<>
             <View style={[styles.tile, { aspectRatio: 1 / TILE_RATIO[shape], backgroundColor: colors.surfaceVariant }]}>
                 {picture ? (
                     <Image
@@ -67,9 +69,10 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
                 )}
             </View>
             <View>
-                <Text style={[type.caption, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
+                <Text style={[type.caption, { color: colors.text }, tvFocused && styles.bold]} numberOfLines={1}>{item.name}</Text>
                 <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{item.releaseInfo ?? ' '}</Text>
             </View>
+            </>)}
         </Touchable>
     );
 });
@@ -96,6 +99,7 @@ export function PosterRow({ items, shape, onPress, onFocusItem }: Pick<PosterPro
     const width = tileWidth(shape);
     return (
         <View style={{ height: rowHeight(shape) }}>
+            <PictureRow>
             <FlashList
                 horizontal
                 data={items}
@@ -105,6 +109,7 @@ export function PosterRow({ items, shape, onPress, onFocusItem }: Pick<PosterPro
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.rowContent}
             />
+            </PictureRow>
         </View>
     );
 }
@@ -145,6 +150,7 @@ const styles = StyleSheet.create({
     card: { gap: metrics.space.sm, borderRadius: metrics.radius.md },
     tile: { borderRadius: metrics.radius.md, overflow: 'hidden', justifyContent: 'flex-end' },
     fallback: { padding: metrics.space.sm, fontWeight: '700' },
+    bold: { fontWeight: '700' },
     header: {
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm,
         paddingLeft: metrics.gutter, paddingRight: metrics.gutter - metrics.space.sm,

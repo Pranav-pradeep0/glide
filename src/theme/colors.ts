@@ -9,6 +9,8 @@ export const lightColors = {
     primary: '#111113',
     /** Text and icons on a `primary` fill. */
     onPrimary: '#FFFFFF',
+    /** Secondary text on a `primary` fill (a focused TV row's caption). */
+    onPrimaryMuted: 'rgba(255, 255, 255, 0.7)',
     /** Accent tint behind a selected nav item or an update card. */
     primaryContainer: 'rgba(0, 0, 0, 0.08)',
     background: '#F6F6F8',
@@ -37,6 +39,7 @@ export const lightColors = {
 export const darkColors: typeof lightColors = {
     primary: '#FFFFFF',
     onPrimary: '#000000',
+    onPrimaryMuted: 'rgba(0, 0, 0, 0.6)',
     primaryContainer: 'rgba(255, 255, 255, 0.14)',
     // True black: OLED-friendly and the same black as the player, so going in and out of a
     // video never flashes grey.

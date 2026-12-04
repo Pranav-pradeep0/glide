@@ -10,7 +10,7 @@
  *
  * `onPlayer` switches to the always-dark player palette for overlays on video.
  */
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { useLessMotion } from '@/hooks/useLessMotion';
 import {
     ActivityIndicator,
@@ -52,6 +52,9 @@ import { useTheme } from '@/hooks/useTheme';
 import { haptic } from '@/native/HapticModule';
 import { metrics, motion, playerTheme, type, Theme } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
+import { focusColors, pictureOpacity, tvGrow, type TvFocusStyle } from './focus';
+
+export { focusColors, type TvFocusStyle } from './focus';
 
 export type IconName = React.ComponentProps<typeof Feather>['name'];
 
@@ -67,7 +70,8 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface TouchableProps extends Omit<PressableProps, 'style' | 'children'> {
     style?: StyleProp<AnimatedStyle<ViewStyle>>;
-    children?: React.ReactNode;
+    /** A function gets whether it holds the TV focus (always false on phones and the player), to switch its text to `focusColors`. */
+    children?: React.ReactNode | ((tvFocused: boolean) => React.ReactNode);
     /** Scale while pressed; 1 turns it off (full-width rows use the ripple only). */
     scaleTo?: number;
     /** Android ripple over the content, clipped to the touchable's shape. For rows. */
@@ -76,23 +80,38 @@ interface TouchableProps extends Omit<PressableProps, 'style' | 'children'> {
     focusRingInside?: boolean;
     /** TV: take the D-pad focus when it mounts, e.g. a screen's first item. Only once, see below. */
     preferFocus?: boolean;
-    /** False for a touchable that draws its own focused look (the TV side rail); the TV focus tint stays. */
-    focusRing?: boolean;
+    /** TV, off the player: how focus shows (focus.ts). The player keeps its ring. */
+    tvFocus?: TvFocusStyle;
     onPlayer?: boolean;
+}
+
+/** Posters in one row: while one has the TV focus, the others dim (`tvFocus="picture"`). Holds the focused one's id, '' for none. */
+const PictureRowContext = React.createContext<SharedValue<string> | null>(null);
+
+/** Wrap a row of `tvFocus="picture"` touchables so the unfocused ones dim. */
+export function PictureRow({ children }: { children: React.ReactNode }) {
+    const focused = useSharedValue('');
+    return <PictureRowContext.Provider value={focused}>{children}</PictureRowContext.Provider>;
 }
 
 /**
  * The one pressable. Long-press gets the system long-press haptic. A button to TalkBack unless told otherwise.
  *
- * D-pad and keyboard: Android focuses it and OK / Enter clicks it (onPress). Focused, it has a
- * 3 dp ring in the accent; on a TV also the ripple's focus tint and, for cards and buttons, a
- * slight grow. Touch never focuses it, so phones look the same as before.
+ * D-pad and keyboard: Android focuses it and OK / Enter clicks it (onPress). On a TV, off the
+ * player, focus has no outline (§12.8): the control turns solid white with black text, grows a
+ * little and lifts; a picture grows and its row dims. The player and phones (keyboard) keep the
+ * 3 dp accent ring. Touch never focuses it, so phones look the same as before.
  */
 export function Touchable({
-    style, children, scaleTo = motion.pressScale, stateLayer = false, focusRingInside = stateLayer, preferFocus, focusRing = true, onPlayer,
+    style, children, scaleTo = motion.pressScale, stateLayer = false, focusRingInside = stateLayer, preferFocus, tvFocus = 'fill', onPlayer,
     onPressIn, onPressOut, onLongPress, onFocus, onBlur, disabled, accessibilityRole = 'button', ...rest
 }: TouchableProps) {
     const { colors } = useUiTheme(onPlayer);
+    // The ring as before: phones (keyboard focus) and everything on the player.
+    const ring = !IS_TV || !!onPlayer;
+    const mode = ring ? undefined : tvFocus;
+    const row = useContext(PictureRowContext);
+    const pictureId = useId();
     const pressed = useSharedValue(0);
     const focus = useSharedValue(0);
     // React state, not only the shared value: the ring is a style that only exists while focused,
@@ -110,7 +129,10 @@ export function Touchable({
         focusedRef.current = on;
         setFocused(on);
         focus.value = withTiming(on ? 1 : 0, { duration: motion.fadeIn });
-    }, [focus]);
+        if (row && mode === 'picture') {
+            if (on) { row.value = pictureId; } else if (row.value === pictureId) { row.value = ''; }
+        }
+    }, [focus, row, mode, pictureId]);
     useEffect(() => {
         if (!IS_TV) { return; }
         const sub = DeviceEventEmitter.addListener('onTvFocus', (id: number) => {
@@ -119,15 +141,22 @@ export function Touchable({
         });
         return () => sub.remove();
     }, [showFocus]);
-    // Less motion: the ring alone marks focus; growing every card costs frames on weak TVs.
+    // Less motion: no grow (it costs frames on weak TVs); the ring or the fill alone marks focus.
     const lessMotion = useLessMotion();
-    const grow = IS_TV && scaleTo !== 1 && !stateLayer && !lessMotion ? metrics.focus.tvScale : 1;
-    // On a TV every touchable gets the ripple: its focused state is the M3 focus state layer.
-    const ripple = stateLayer || IS_TV;
+    const grow = mode
+        ? tvGrow(mode, { stateLayer, scaleTo, lessMotion })
+        : IS_TV && scaleTo !== 1 && !stateLayer && !lessMotion ? metrics.focus.tvScale : 1;
+    // The player on a TV keeps the ripple's focus tint under its ring; elsewhere it is press feedback for rows.
+    const ripple = stateLayer || (IS_TV && ring);
+    const dims = !!row && mode === 'picture';
 
-    const animatedStyle = useAnimatedStyle(() => ({
-        transform: [{ scale: (1 - (1 - scaleTo) * pressed.value) * (1 + (grow - 1) * focus.value) }],
-    }));
+    const animatedStyle = useAnimatedStyle(() => {
+        const scale = { transform: [{ scale: (1 - (1 - scaleTo) * pressed.value) * (1 + (grow - 1) * focus.value) }] };
+        if (!dims) { return scale; }
+        const opacity = pictureOpacity(row.value, pictureId);
+        return { ...scale, opacity: lessMotion ? opacity : withTiming(opacity, { duration: motion.fadeIn }) };
+    });
+    const tvFocused = focused && !!mode;
 
     return (
         <AnimatedPressable
@@ -164,15 +193,17 @@ export function Touchable({
                 style,
                 ripple && styles.clip,
                 // The outline is drawn with the view's background, so its own overflow clip doesn't cut it.
-                focused && focusRing && [focusRingInside ? styles.ringInside : styles.ringOutside, { outlineColor: colors.primary }],
-                // TV: a row's ring follows its corners, nearly square between rows of a group; the
-                // focused row becomes a rounded tile so the ring matches the rest of the shapes.
-                focused && focusRing && IS_TV && stateLayer && styles.ringRowTv,
+                focused && ring && [focusRingInside ? styles.ringInside : styles.ringOutside, { outlineColor: colors.primary }],
+                // TV: the focused control turns solid accent (white on dark) and lifts.
+                tvFocused && mode === 'fill' && [styles.lift, { backgroundColor: colors.primary }],
+                // TV: a row's corners are nearly square between rows of a group; the focused row
+                // becomes a rounded tile so it matches the rest of the shapes.
+                focused && IS_TV && stateLayer && mode !== 'picture' && mode !== 'none' && styles.ringRowTv,
                 animatedStyle,
                 disabled && styles.disabled,
             ]}
         >
-            {children}
+            {typeof children === 'function' ? children(tvFocused) : children}
         </AnimatedPressable>
     );
 }
@@ -220,17 +251,21 @@ export function IconButton({
             accessibilityState={{ disabled: !!disabled, selected: active }}
             style={[styles.iconButtonTarget, style]}
         >
-            <View style={[
-                styles.iconButton,
-                { backgroundColor: fill ?? (variant === 'filled' ? colors.fill : undefined) },
-            ]}>
-                <Feather
-                    name={icon}
-                    size={iconSize}
-                    color={active ? on : color ?? (active === false ? colors.textSecondary : colors.text)}
-                />
-            </View>
-            {active && <View style={[styles.iconButtonDot, { backgroundColor: on }]} />}
+            {tvFocused => (
+                <>
+                    <View style={[
+                        styles.iconButton,
+                        { backgroundColor: fill ?? (variant === 'filled' ? colors.fill : undefined) },
+                    ]}>
+                        <Feather
+                            name={icon}
+                            size={iconSize}
+                            color={tvFocused ? colors.onPrimary : active ? on : color ?? (active === false ? colors.textSecondary : colors.text)}
+                        />
+                    </View>
+                    {active && <View style={[styles.iconButtonDot, { backgroundColor: tvFocused ? colors.onPrimary : on }]} />}
+                </>
+            )}
         </Touchable>
     );
 }
@@ -264,10 +299,12 @@ export function Button({
     preferFocus, onPlayer, accessibilityLabel, style,
 }: ButtonProps) {
     const { colors } = useUiTheme(onPlayer);
-    const bg = variant === 'primary' ? colors.primary : variant === 'ghost' ? 'transparent' : colors.fill;
-    const fg = variant === 'primary' ? colors.onPrimary
+    // TV (off the player): only the focused control is white, so the main action is grey until focused (§12.8).
+    const tvGrey = IS_TV && !onPlayer;
+    const bg = variant === 'primary' ? (tvGrey ? colors.fillStrong : colors.primary) : variant === 'ghost' ? 'transparent' : colors.fill;
+    const restFg = variant === 'primary' ? (tvGrey ? colors.text : colors.onPrimary)
         : variant === 'destructive' ? colors.error
-        : variant === 'ghost' ? colors.primary
+        : variant === 'ghost' ? (tvGrey ? colors.text : colors.primary)
         : colors.text;
     const height = size === 'lg' ? 48 : 40;
     const off = !!(disabled || loading);
@@ -292,11 +329,18 @@ export function Button({
                 IS_TV && disabled && styles.disabled,
             ]}
         >
-            {loading
-                ? <ActivityIndicator size="small" color={fg} />
-                : icon && <Feather name={icon} size={17} color={fg} />}
-            <Text maxFontSizeMultiplier={onPlayer ? metrics.playerFontScale : undefined} style={[type.label, { color: fg }]} numberOfLines={1}>{label}</Text>
-            {!!badge && <Badge label={badge} onPlayer={onPlayer} />}
+            {tvFocused => {
+                const fg = tvFocused && variant !== 'destructive' ? colors.onPrimary : restFg;
+                return (
+                    <>
+                        {loading
+                            ? <ActivityIndicator size="small" color={fg} />
+                            : icon && <Feather name={icon} size={17} color={fg} />}
+                        <Text maxFontSizeMultiplier={onPlayer ? metrics.playerFontScale : undefined} style={[type.label, { color: fg }]} numberOfLines={1}>{label}</Text>
+                        {!!badge && <Badge label={badge} onPlayer={onPlayer} />}
+                    </>
+                );
+            }}
         </Touchable>
     );
 }
@@ -342,6 +386,9 @@ export function Chip({ label, selected, onPress, icon, onPlayer, accessibilityLa
     const textStyle = useAnimatedStyle(() => ({
         color: interpolateColor(on.value, [0, 1], [colors.text, colors.onPrimary]),
     }));
+    // TV (off the player): plain colours, so the focus fill isn't overdrawn by the animated one;
+    // selected is grey with bold text, as only the focused control is white (§12.8).
+    const tv = IS_TV && !onPlayer;
     return (
         <Touchable
             onPress={onPress}
@@ -351,10 +398,25 @@ export function Chip({ label, selected, onPress, icon, onPlayer, accessibilityLa
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel ?? label}
             accessibilityState={{ selected: !!selected }}
-            style={[styles.chip, fillStyle, style]}
+            style={[styles.chip, tv ? { backgroundColor: selected ? colors.fillStrong : colors.fill } : fillStyle, style]}
         >
-            {icon && <Feather name={icon} size={14} color={selected ? colors.onPrimary : colors.text} />}
-            <Animated.Text style={[type.label, styles.chipText, textStyle]} numberOfLines={1}>{label}</Animated.Text>
+            {tvFocused => {
+                if (!tv) {
+                    return (
+                        <>
+                            {icon && <Feather name={icon} size={14} color={selected ? colors.onPrimary : colors.text} />}
+                            <Animated.Text style={[type.label, styles.chipText, textStyle]} numberOfLines={1}>{label}</Animated.Text>
+                        </>
+                    );
+                }
+                const fg = tvFocused ? colors.onPrimary : colors.text;
+                return (
+                    <>
+                        {icon && <Feather name={icon} size={14} color={fg} />}
+                        <Text style={[type.label, styles.chipText, { color: fg }, selected && styles.bold]} numberOfLines={1}>{label}</Text>
+                    </>
+                );
+            }}
         </Touchable>
     );
 }
@@ -383,6 +445,7 @@ export function Segmented<K extends string>({ options, value, onChange, position
         sprung.value = withSpring(index, motion.spatial);
     }, [index, sprung]);
     const at = position ?? sprung;
+    const tv = IS_TV && !onPlayer;
 
     const [width, setWidth] = useState(0);
     const segment = (width - SEGMENTED.inset * 2 - SEGMENTED.gap * (options.length - 1)) / options.length;
@@ -398,7 +461,8 @@ export function Segmented<K extends string>({ options, value, onChange, position
             accessibilityRole="tablist"
         >
             {/* Mounted once the width is known, with its colour: Fabric drops borderRadius when a background is added to an existing view. */}
-            {width > 0 && <Animated.View style={[styles.segmentIndicator, { backgroundColor: colors.primary }, indicatorStyle]} />}
+            {/* TV (off the player): the chosen segment is grey with bold text; only the focused one is white (§12.8). */}
+            {width > 0 && <Animated.View style={[styles.segmentIndicator, { backgroundColor: tv ? colors.fillStrong : colors.primary }, indicatorStyle]} />}
             {options.map((o, i) => (
                 <Touchable
                     key={o.key}
@@ -409,7 +473,9 @@ export function Segmented<K extends string>({ options, value, onChange, position
                     accessibilityState={{ selected: i === index }}
                     style={styles.segment}
                 >
-                    <SegmentLabel label={o.label} index={i} at={at} on={colors.onPrimary} off={colors.textSecondary} />
+                    {tvFocused => (tv
+                        ? <Text style={[type.label, { color: tvFocused ? colors.onPrimary : i === index ? colors.text : colors.textSecondary }, i === index && styles.bold]} numberOfLines={1}>{o.label}</Text>
+                        : <SegmentLabel label={o.label} index={i} at={at} on={colors.onPrimary} off={colors.textSecondary} />)}
                 </Touchable>
             ))}
         </View>
@@ -548,28 +614,29 @@ export function ListRow({
     title, caption, icon, value, chevron, toggle, selected, destructive, onPress, onPlayer, trailing, disabled, badge, preferFocus,
 }: ListRowProps) {
     const { colors } = useUiTheme(onPlayer);
-    const fg = destructive ? colors.error : colors.text;
     const press = toggle
         ? () => {
             haptic(toggle.value ? 'toggleOff' : 'toggleOn');
             toggle.onChange(!toggle.value);
         }
         : onPress;
-    const content = (
+    const content = (tvFocused: boolean) => {
+        const c = focusColors(colors, tvFocused);
+        return (
         <>
             {icon && (
                 <View>
-                    <Feather name={icon} size={20} color={destructive ? colors.error : colors.textSecondary} />
+                    <Feather name={icon} size={20} color={destructive ? colors.error : c.textSecondary} />
                 </View>
             )}
             <View style={styles.rowText}>
                 <View style={styles.rowTitleLine}>
-                    <Text style={[type.row, styles.rowTitle, { color: fg }]} numberOfLines={2}>{title}</Text>
+                    <Text style={[type.row, styles.rowTitle, { color: destructive ? colors.error : c.text }]} numberOfLines={2}>{title}</Text>
                     {!!badge && <Badge label={badge} onPlayer={onPlayer} />}
                 </View>
-                {!!caption && <Text style={[type.caption, { color: colors.textSecondary }]}>{caption}</Text>}
+                {!!caption && <Text style={[type.caption, { color: c.textSecondary }]}>{caption}</Text>}
             </View>
-            {!!value && <Text style={[type.body, styles.rowValue, { color: colors.textSecondary }]} numberOfLines={1}>{value}</Text>}
+            {!!value && <Text style={[type.body, styles.rowValue, { color: c.textSecondary }]} numberOfLines={1}>{value}</Text>}
             {trailing}
             {toggle && (
                 <Switch
@@ -582,12 +649,13 @@ export function ListRow({
                     focusable={!IS_TV}
                 />
             )}
-            {selected && <Feather name="check" size={20} color={colors.primary} />}
-            {chevron && <Feather name="chevron-right" size={18} color={colors.textTertiary} />}
+            {selected && <Feather name="check" size={20} color={tvFocused ? colors.onPrimary : colors.primary} />}
+            {chevron && <Feather name="chevron-right" size={18} color={tvFocused ? colors.onPrimaryMuted : colors.textTertiary} />}
         </>
-    );
+        );
+    };
     if (!press) {
-        return <View style={styles.row}>{content}</View>;
+        return <View style={styles.row}>{content(false)}</View>;
     }
     return (
         <Touchable
@@ -885,8 +953,12 @@ export function SortButton<K extends string>({ options, value, onChange, title =
                 accessibilityLabel={`${title}: ${current}`}
                 style={[styles.sortButton, style]}
             >
-                <Text style={[type.label, { color: colors.textSecondary }]}>{current}</Text>
-                <Feather name="chevron-down" size={16} color={colors.textSecondary} />
+                {tvFocused => (
+                    <>
+                        <Text style={[type.label, { color: focusColors(colors, tvFocused).textSecondary }]}>{current}</Text>
+                        <Feather name="chevron-down" size={16} color={focusColors(colors, tvFocused).textSecondary} />
+                    </>
+                )}
             </Touchable>
             <Sheet visible={open} onClose={() => setOpen(false)} title={title}>
                 <ListGroup inset style={styles.sheetBody}>
@@ -1146,6 +1218,8 @@ const styles = StyleSheet.create({
     clip: { overflow: 'hidden' },
     ringOutside: { outlineWidth: metrics.focus.ring, outlineOffset: 2 },
     ringInside: { outlineWidth: metrics.focus.ring, outlineOffset: -metrics.focus.ring },
+    // The soft shadow under a focused TV control.
+    lift: { elevation: 8, shadowColor: '#000' },
     ringRowTv: {
         borderTopLeftRadius: metrics.radius.card,
         borderTopRightRadius: metrics.radius.card,
@@ -1189,6 +1263,7 @@ const styles = StyleSheet.create({
         gap: 6,
     },
     chipText: { fontVariant: ['tabular-nums'] },
+    bold: { fontWeight: '700' },
     segmented: { flexDirection: 'row', padding: SEGMENTED.inset, borderRadius: metrics.radius.pill, gap: SEGMENTED.gap },
     segmentIndicator: {
         position: 'absolute',

@@ -6,7 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Feather from '@react-native-vector-icons/feather';
 import { FlashList } from '@shopify/flash-list';
 import { SkeletonList } from '@/components/Skeleton';
-import { IconButton, IconName, SortButton, Touchable } from '@/components/ui';
+import { focusColors, IconButton, IconName, SortButton, Touchable } from '@/components/ui';
 import { EmptyState, ListHeader, SectionTitle, getRelativeTime, joinMeta, listContentStyle } from '@/components/VideoRow';
 import { MainTabParamList, RootStackParamList, VideoFolder } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
@@ -73,16 +73,19 @@ const AlbumGridCard = React.memo(({ item, onPress, preferFocus }: AlbumItemProps
         <Touchable
             style={styles.gridCard}
             scaleTo={0.98}
+            tvFocus="picture"
             onPress={onPress}
             preferFocus={preferFocus}
             accessibilityRole="button"
             accessibilityLabel={`${item.title}, ${videoCount(item.count)}`}
         >
-            <Cover path={folder.path} style={styles.gridCover} />
-            <View style={styles.gridInfo}>
-                <Text style={[type.row, { color: colors.text }]} numberOfLines={1}>{item.title}</Text>
-                <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{folder.meta}</Text>
-            </View>
+            {tvFocused => (<>
+                <Cover path={folder.path} style={styles.gridCover} />
+                <View style={styles.gridInfo}>
+                    <Text style={[type.row, { color: colors.text }, tvFocused && styles.bold]} numberOfLines={1}>{item.title}</Text>
+                    <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{folder.meta}</Text>
+                </View>
+            </>)}
         </Touchable>
     );
 });
@@ -100,12 +103,17 @@ const AlbumListItem = React.memo(({ item, onPress, preferFocus }: AlbumItemProps
             accessibilityRole="button"
             accessibilityLabel={`${item.title}, ${videoCount(item.count)}`}
         >
-            <Cover path={folder.path} style={styles.rowCover} />
-            <View style={styles.rowInfo}>
-                <Text style={[type.row, { color: colors.text }]} numberOfLines={2}>{item.title}</Text>
-                <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{folder.meta}</Text>
-            </View>
-            <Feather name="chevron-right" size={18} color={colors.textTertiary} />
+            {tvFocused => {
+                const c = focusColors(colors, tvFocused);
+                return (<>
+                    <Cover path={folder.path} style={styles.rowCover} />
+                    <View style={styles.rowInfo}>
+                        <Text style={[type.row, { color: c.text }]} numberOfLines={2}>{item.title}</Text>
+                        <Text style={[type.caption, { color: c.textSecondary }]} numberOfLines={1}>{folder.meta}</Text>
+                    </View>
+                    <Feather name="chevron-right" size={18} color={tvFocused ? colors.onPrimaryMuted : colors.textTertiary} />
+                </>);
+            }}
         </Touchable>
     );
 });
@@ -176,12 +184,20 @@ function Sources({ albums, onDevice }: { albums: VideoFolder[]; onDevice: () => 
                         accessibilityLabel={`${s.title}, ${s.status}`}
                         style={[styles.tile, { backgroundColor: colors.surface }]}
                     >
-                        {/* Filled: set up. Tonal: still to connect. */}
-                        <View style={[styles.tileIcon, { backgroundColor: s.ready ? colors.primary : colors.fillStrong }]}>
-                            <Feather name={s.icon} size={18} color={s.ready ? colors.onPrimary : colors.text} />
-                        </View>
-                        <Text style={[type.label, { color: colors.text }]} numberOfLines={1}>{s.title}</Text>
-                        <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{s.status}</Text>
+                        {tvFocused => {
+                            const c = focusColors(colors, tvFocused);
+                            // Focused (white tile), the set-up circle turns dark so it still stands out.
+                            const filled = tvFocused ? colors.onPrimary : colors.primary;
+                            const onFilled = tvFocused ? colors.primary : colors.onPrimary;
+                            return (<>
+                                {/* Filled: set up. Tonal: still to connect. */}
+                                <View style={[styles.tileIcon, { backgroundColor: s.ready ? filled : colors.fillStrong }]}>
+                                    <Feather name={s.icon} size={18} color={s.ready ? onFilled : c.text} />
+                                </View>
+                                <Text style={[type.label, { color: c.text }]} numberOfLines={1}>{s.title}</Text>
+                                <Text style={[type.caption, { color: c.textSecondary }]} numberOfLines={1}>{s.status}</Text>
+                            </>);
+                        }}
                     </Touchable>
                 ))}
             </View>
@@ -295,8 +311,10 @@ export default function FoldersScreen() {
                     accessibilityLabel="Search all videos"
                     style={[styles.pill, { backgroundColor: theme.colors.cardElevated }]}
                 >
-                    <Feather name="search" size={18} color={theme.colors.textSecondary} />
-                    <Text style={[type.body, { color: theme.colors.textTertiary }]}>Search all videos</Text>
+                    {tvFocused => (<>
+                        <Feather name="search" size={18} color={focusColors(theme.colors, tvFocused).textSecondary} />
+                        <Text style={[type.body, { color: tvFocused ? theme.colors.onPrimaryMuted : theme.colors.textTertiary }]}>Search all videos</Text>
+                    </>)}
                 </Touchable>
                 <PartialAccessBanner />
                 <FlashList
@@ -327,6 +345,7 @@ export default function FoldersScreen() {
 }
 
 const styles = StyleSheet.create({
+    bold: { fontWeight: '700' },
     container: { flex: 1 },
     fill: { flexGrow: 1 },
     pill: {
