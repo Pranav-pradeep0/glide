@@ -14,6 +14,8 @@ import { useTheme } from '@/hooks/useTheme';
 import { haptic } from '@/native/HapticModule';
 import { AddonService } from '@/services/addons/AddonService';
 import { offersLine } from '@/services/addons/route';
+import { dataSaverStatus } from '@/services/addons/playRecord';
+import { useNetwork } from '@/hooks/useNetwork';
 import { shownAddons, useAddonStore, type InstalledAddon } from '@/store/addonStore';
 import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
@@ -31,6 +33,7 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
     const autoNextSource = useAddonStore(s => s.autoNextSource);
     const setAutoNextSource = useAddonStore(s => s.setAutoNextSource);
     const dataSaver = useAddonStore(s => s.dataSaver);
+    const net = useNetwork();
     const setDataSaver = useAddonStore(s => s.setDataSaver);
     const broken = useAddonStore(s => s.broken);
     const addons = useMemo(() => shownAddons({ addons: all, allowAdult }), [all, allowAdult]);
@@ -117,7 +120,7 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
                         />
                         <ListRow
                             title="Data saver"
-                            caption="On mobile data, choose the smallest file at each quality."
+                            caption={['On mobile data, choose the smallest file at each quality.', dataSaverStatus(dataSaver, net)].filter(Boolean).join('\n')}
                             toggle={{ value: dataSaver, onChange: setDataSaver }}
                         />
                     </ListGroup>

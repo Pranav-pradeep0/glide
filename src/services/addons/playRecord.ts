@@ -63,6 +63,10 @@ export function runtimeMinutes(runtime?: string): number | undefined {
 /** Mobile data, or anything Android says is paid for (a phone's hotspot over Wi-Fi). */
 export const onPaidData = (net: Network = network()) => net.kind === 'mobile' || net.metered;
 
+/** Under the Data saver setting: whether it is saving data now (board, Sources page). Pure. */
+export const dataSaverStatus = (on: boolean, net: Network): string | undefined =>
+    !on ? undefined : onPaidData(net) ? 'In use now: mobile data' : net.kind === 'wifi' ? 'Not in use on Wi-Fi' : undefined;
+
 /**
  * What the ranking needs for one title (§4): this device, this title's record, this connection
  * (`net`: pass [useNetwork]'s so a change re-ranks), the links tried so far.

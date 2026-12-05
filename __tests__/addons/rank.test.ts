@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
 import { aboveScreen, deviceProblem, rankSources } from '../../src/services/addons/rank';
-import { linksToCheck, nextSources } from '../../src/services/addons/play';
+import { linksToCheck, nextSources, sourcesView } from '../../src/services/addons/play';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -200,5 +200,19 @@ describe('fallback order and link checks', () => {
         const later = answer('b', ['1080p b1']);
         const ctx = { runtimeMin: 120, checked: new Map(buildSources([first]).play.map(s => [s.stream.url!, { ok: true }])) };
         expect(linksToCheck([first, later], ctx).map(l => l.url)).toEqual([buildSources([later]).play[0].stream.url]);
+    });
+});
+
+describe('Data saver shows where it applies', () => {
+    const answer = (...items: [string, string][]) => ({
+        addonId: 'a', addonName: 'A', state: 'done' as const,
+        streams: parseStreams({ streams: items.map(([name, title]) => ({ name, title, url: `https://ds/${n++}` })) }),
+    });
+    const answers = [answer(['1080p big', '💾 4 GB'], ['1080p small', '💾 1 GB'], ['720p', '💾 600 MB'], ['SD', '💾 300 MB'])];
+
+    it('the top pick says "smallest" only when Data saver put a smaller copy first', () => {
+        const on = sourcesView(answers, null, undefined, { saveData: true }).recommended[0];
+        expect([on.source.stream.name, on.why]).toEqual(['1080p small', 'smallest']);
+        expect(sourcesView(answers, null, undefined, {}).recommended[0].why).toBe('best');
     });
 });

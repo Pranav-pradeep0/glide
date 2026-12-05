@@ -12,6 +12,9 @@ import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { checkLinks } from '@/services/addons/linkCheck';
+import { dataSaverStatus } from '@/services/addons/playRecord';
+import { useNetwork } from '@/hooks/useNetwork';
+import { useAddonStore } from '@/store/addonStore';
 import {
     autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView, type Why,
 } from '@/services/addons/play';
@@ -90,7 +93,8 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
 
 export type Sources = ReturnType<typeof useSources>;
 
-const WHY: Record<Exclude<Why, 'size'>, { icon: IconName; label: string }> = {
+type RowIcon = IconName | 'data';
+const WHY: Record<Exclude<Why, 'size' | 'smallest'>, { icon: RowIcon; label: string }> = {
     best: { icon: 'star', label: 'Best quality' },
     fastest: { icon: 'zap', label: 'Fastest start' },
 };
@@ -132,6 +136,7 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
     const { colors } = useTheme();
     const [tab, setTab] = useState<string | null>(null);
     const view = sourcesView(answers ?? [], tab, last, ranking);
+    const [saverOpen, setSaverOpen] = useState(false);
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
@@ -149,7 +154,20 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                     <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">{title}</Text>
                     {!!subtitle && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{subtitle}</Text>}
                 </View>
-                {(waiting || view.total > 0) && (
+                {!waiting && view.total > 0 && !live && ranking?.saveData ? (
+                    <Touchable onPress={() => setSaverOpen(true)} scaleTo={1} stateLayer accessibilityLabel={`Data saver · ${view.total} sources`} style={styles.saver}>
+                        {tvFocused => {
+                            const c = focusColors(colors, tvFocused);
+                            return (
+                                <View style={styles.right}>
+                                    <DataIcon size={13 * TV_SCALE} color={c.textSecondary} />
+                                    <Text style={[type.caption, { color: c.textSecondary }]}>{`Data saver · ${view.total} source${view.total === 1 ? '' : 's'}`}</Text>
+                                    <Feather name="chevron-right" size={13 * TV_SCALE} color={c.textSecondary} />
+                                </View>
+                            );
+                        }}
+                    </Touchable>
+                ) : (waiting || view.total > 0) && (
                     <Text style={[type.caption, { color: colors.textSecondary }]}>
                         {waiting ? 'Searching' : `${view.total} source${view.total === 1 ? '' : 's'}`}
                     </Text>
@@ -189,7 +207,9 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                 <View>
                     <Section title="Recommended" />
                     {view.recommended.length > 0 ? view.recommended.map((p, i) => {
-                        const why = p.why === 'size' ? undefined : WHY[p.why];
+                        const why = p.why === 'size' ? undefined
+                            : p.why === 'smallest' ? { icon: 'data' as const, label: `Smallest ${qualityLabel(p.source.quality)}` }
+                            : WHY[p.why];
                         return (
                             <SourceRow
                                 key={p.source.stream.url}
@@ -271,7 +291,39 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
             {!view.loading && !isFilm(meta) && view.groups.length > 0 && (
                 <Text style={[type.caption, { color: colors.textTertiary }]}>Next episodes use the same source.</Text>
             )}
+            <DataSaverSheet visible={saverOpen} onClose={() => setSaverOpen(false)} />
         </View>
+    );
+}
+
+/** The data icon (board: two arrows, up and down): Data saver's mark in the list. */
+function DataIcon({ size, color }: { size: number; color: string }) {
+    return (
+        <View style={styles.dataIcon}>
+            <Feather name="arrow-up" size={size} color={color} />
+            <Feather name="arrow-down" size={size} color={color} style={{ marginLeft: -size * 0.45 }} />
+        </View>
+    );
+}
+
+/** Tapping "Data saver" in the list: the same switch as Addons settings; the list re-sorts at once. */
+function DataSaverSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+    const { colors } = useTheme();
+    const on = useAddonStore(s => s.dataSaver);
+    const setOn = useAddonStore(s => s.setDataSaver);
+    const status = dataSaverStatus(on, useNetwork());
+    return (
+        <Sheet visible={visible} onClose={onClose}>
+            <ListGroup>
+                <ListRow title="Data saver" caption="On mobile data, choose the smallest file at each quality." toggle={{ value: on, onChange: setOn }} preferFocus />
+            </ListGroup>
+            {!!status && (
+                <View style={[styles.right, styles.saverStatus]}>
+                    <DataIcon size={13 * TV_SCALE} color={colors.text} />
+                    <Text style={[type.caption, { color: colors.text }]}>{status}</Text>
+                </View>
+            )}
+        </Sheet>
     );
 }
 
@@ -292,7 +344,7 @@ interface RowProps {
     second: string;
     /** The reason or the size, at the right. */
     right?: string;
-    icon?: IconName;
+    icon?: RowIcon;
     /** Never picked by itself (§4.1): dimmed, still playable. */
     dim?: boolean;
     /** The thin line above it, between rows. */
@@ -328,7 +380,8 @@ export function SourceRow({ source, second, right, icon, dim, divider, preferFoc
                             </View>
                             {!!right && (
                                 <View style={styles.right}>
-                                    {icon && <Feather name={icon} size={13 * TV_SCALE} color={c.textSecondary} />}
+                                    {icon === 'data' ? <DataIcon size={13 * TV_SCALE} color={c.textSecondary} />
+                                        : icon && <Feather name={icon} size={13 * TV_SCALE} color={c.textSecondary} />}
                                     <Text style={[styles.second, { color: c.textSecondary }]}>{right}</Text>
                                 </View>
                             )}
@@ -480,6 +533,9 @@ const styles = StyleSheet.create({
     mid: { flex: 1, minWidth: 0, gap: 2 },
     second: { fontSize: 13 * TV_SCALE, lineHeight: 17 * TV_SCALE, fontVariant: ['tabular-nums'] },
     right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    saver: { borderRadius: 8, paddingVertical: 2, paddingHorizontal: 4 },
+    dataIcon: { flexDirection: 'row' },
+    saverStatus: { paddingHorizontal: metrics.space.md, paddingTop: metrics.space.sm },
     failed: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md, paddingVertical: metrics.space.sm },
     tabs: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth },
     tabsInner: { gap: IS_TV ? 8 : 18 },

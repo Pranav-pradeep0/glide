@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { addOutcome, averageSpeed, runtimeMinutes, split, type Outcome } from '../../src/services/addons/playRecord';
+import { addOutcome, averageSpeed, dataSaverStatus, runtimeMinutes, split, type Outcome } from '../../src/services/addons/playRecord';
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }));
 jest.mock('../../src/native/GlideNative', () => ({ VIDEO_CAPS: null }));
 
@@ -37,4 +37,13 @@ describe('play record (§5)', () => {
     it.each([['148 min', 148], ['2h 28min', 148], ['1h 30m', 90], ['2h', 120], ['45', 45], [undefined, undefined], ['N/A', undefined]])(
         'reads the running time %s', (text, want) => { expect(runtimeMinutes(text)).toBe(want); },
     );
+});
+
+describe('Data saver status', () => {
+    it('the setting says whether it is in use now', () => {
+        expect(dataSaverStatus(true, { kind: 'mobile', metered: true })).toBe('In use now: mobile data');
+        expect(dataSaverStatus(true, { kind: 'wifi', metered: true })).toBe('In use now: mobile data');
+        expect(dataSaverStatus(true, { kind: 'wifi', metered: false })).toBe('Not in use on Wi-Fi');
+        expect(dataSaverStatus(false, { kind: 'mobile', metered: true })).toBeUndefined();
+    });
 });

@@ -229,7 +229,7 @@ const done = (answers: Answer[]) =>
     answers.flatMap(a => (a.state === 'done' ? [{ addonId: a.addonId, addonName: a.addonName, streams: a.streams }] : []));
 
 /** Why a Recommended source is there (§3): its reason on the right of the row. */
-export type Why = 'best' | 'fastest' | 'size';
+export type Why = 'best' | 'fastest' | 'size' | 'smallest';
 
 export interface SourcesView {
     /** Sources listed (playable ones, dimmed included); "14 sources". */
@@ -281,6 +281,14 @@ export function recommendedPicks(ranked: Source[]): SourcesView['recommended'] {
     return picks;
 }
 
+/** Data saver put a smaller copy first (board: "Smallest 1080p"): the top pick says so. */
+function savedData(picks: SourcesView['recommended'], ranked: Source[], ctx: RankContext): SourcesView['recommended'] {
+    const top = picks[0];
+    if (!ctx.saveData || !top?.source.bytes) { return picks; }
+    const bigger = ranked.some(s => s.quality === top.source.quality && (s.bytes ?? 0) > top.source.bytes!);
+    return bigger ? [{ ...top, why: 'smallest' }, ...picks.slice(1)] : picks;
+}
+
 const PICTURE: [string, string][] = [['DV', 'Dolby Vision'], ['HDR10+', 'HDR10+'], ['HDR', 'HDR']];
 const SOUND: [string, string][] = [['Atmos', 'Dolby Atmos'], ['7.1', '7.1'], ['5.1', '5.1']];
 const KIND = ['Remux', 'Blu-ray', 'WEB-DL', 'WEBRip', 'HDTV', 'HEVC', 'AV1', 'H.264', 'IMAX', '3D', 'Upscaled'];
@@ -321,7 +329,7 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         asked: answers.length,
         loading,
         lastPlayed,
-        recommended: recommendedPicks(ranked.filter(s => s !== lastPlayed && !untrusted(s, ctx))),
+        recommended: savedData(recommendedPicks(ranked.filter(s => s !== lastPlayed && !untrusted(s, ctx))), ranked, ctx),
         tabs,
         tab: shownTab,
         groups,
