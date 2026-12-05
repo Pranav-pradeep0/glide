@@ -204,11 +204,10 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
 - **Part 2 (Sources) built (2026-12-04), reworked three times after the owner's checks** (see
   §12.8 part 2's notes; last commit `2cdad06`, bench APK on the owner's phone, TV not yet). **The
   board is the truth**: layouts and words come from it (page 5's list; frames win), never invented.
-  **Open, owner's phone check 2026-12-04:** (1) a failed 720p source falls back to a 1080p one: the
-  next try should stay at the chosen quality first; (2) Data saver must show where it applies, so
-  users know what they get (design it on the board first, no inline clutter); (3) the list seems to
-  keep the first addon's sources/Recommended when a second addon answers with better ones: find
-  the root cause. Then the TV check, part 1's phone check, frame numbers, speed check, part 3.
+  **Owner's phone check 2026-12-04, fixed 2026-12-05** (see part 2's fourth note): fallback stays at
+  the failed quality; Data saver shows where it applies (board-approved); later addons' sources
+  rank fairly. Next: owner's phone check of these, the TV check, part 1's phone check, frame
+  numbers, speed check; part 3 only after the owner signs off part 2.
 - **Alongside, every session:** (a) check each build on a **phone** too, not only the TV (same
   app); (b) Home/Discover frame numbers on the TV after each build (target janky ≤ 5%, 90th ≤ 16 ms;
   now 14–22%, Session 0.3's work isn't enough); (c) finish the speed check: serve the "Keeps
@@ -727,6 +726,16 @@ board's strings, then review the full list with the owner before 4.0.0.
    list, frames win where they differ), owner's change "Theatrical print" for CAM copies. **Error
    card on addon plays = board page 2** (pulled forward from part 4): icon, title, line, "Try
    instead" with the next source and its own Play, All sources / Close, Details shows the code.
+   **Fourth check (owner, 2026-12-04; fixed 2026-12-05):** (1) a failed source fell back to the top
+   of the ranking (a 720p to a 1080p): `nextSources()` now puts the trusted ones at the failed
+   quality first. (2) A later addon's sources were stuck below the first's: only the top 3 links
+   were checked, and sources without a size rank below known fits, so they never reached the top 3
+   to be checked; `linksToCheck()` now ranks unknown sizes as fitting. And a link check that timed
+   out (6 s; debrid links resolve slowly) counted as dead: now unknown. (3) **Data saver** (board
+   frames "Phone · … Data saver", approved): shown only while saving data (on, and mobile data or a
+   metered network): "Data saver · 14 sources" by the list heading opens a sheet with the switch;
+   the top pick it changed reads "Smallest 1080p" (data icon); Addons settings adds "In use now:
+   mobile data" / "Not in use on Wi-Fi".
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".
