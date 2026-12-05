@@ -1081,7 +1081,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             // A live channel has no debrid link to wait for: a dead feed should fail in seconds.
             val timeout = if (liveSource) LIVE_TIMEOUT_MS else AddonSource.TIMEOUT_MS
             http.setConnectTimeoutMs(timeout).setReadTimeoutMs(timeout)
-            DataSource.Factory { AddonSource.Checked(http.createDataSource()) }
+            val landed = java.util.concurrent.ConcurrentHashMap<android.net.Uri, android.net.Uri>()
+            DataSource.Factory { AddonSource.Checked(http.createDataSource(), landed) }
         } else {
             http
         }
