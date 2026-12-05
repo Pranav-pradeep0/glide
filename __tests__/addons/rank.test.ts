@@ -2,6 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
 import { aboveScreen, deviceProblem, rankSources } from '../../src/services/addons/rank';
+import { linksToCheck, nextSources } from '../../src/services/addons/play';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -178,5 +179,26 @@ describe('device check (§4.1)', () => {
 
     it('says nothing on an APK too old to report', () => {
         expect(deviceProblem(null, one({ name: 'A', title: 'Film.2160p.HEVC' }))).toBeUndefined();
+    });
+});
+
+describe('fallback order and link checks', () => {
+    const answer = (addonId: string, ...items: [string, string?][]) => ({
+        addonId, addonName: addonId, state: 'done' as const,
+        streams: parseStreams({ streams: items.map(([name, title = '']) => ({ name, title, url: `https://${addonId}/${n++}` })) }),
+    });
+
+    it('after a failed source, tries its own quality first, then the ranked rest', () => {
+        const answers = [answer('a', ['1080p one', '💾 2 GB'], ['720p one', '💾 1 GB'], ['720p two', '💾 1 GB'])];
+        const play = buildSources(answers).play;
+        const failed = play.find(s => s.stream.name === '720p one')!;
+        expect(nextSources(answers, failed, { runtimeMin: 120 })!.map(s => s.stream.name)).toEqual(['720p two', '1080p one']);
+    });
+
+    it("checks a later addon's sources without sizes, so they can rank above the first addon's", () => {
+        const first = answer('a', ['720p a1', '💾 1 GB'], ['720p a2', '💾 1 GB'], ['720p a3', '💾 1 GB']);
+        const later = answer('b', ['1080p b1']);
+        const ctx = { runtimeMin: 120, checked: new Map(buildSources([first]).play.map(s => [s.stream.url!, { ok: true }])) };
+        expect(linksToCheck([first, later], ctx).map(l => l.url)).toEqual([buildSources([later]).play[0].stream.url]);
     });
 });

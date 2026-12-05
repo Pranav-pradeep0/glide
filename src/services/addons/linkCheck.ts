@@ -27,7 +27,8 @@ export async function checkLink(url: string, headers?: Record<string, string>): 
         const ok = (r.status === 200 || r.status === 206) && !/text\/html|json/i.test(type) && !(bytes && bytes < PLACEHOLDER_BYTES);
         return { ok, bytes };
     } catch {
-        return { ok: false };
+        // No answer in time says nothing: debrid links often take longer to resolve than this.
+        return abort.signal.aborted ? {} : { ok: false };
     } finally {
         clearTimeout(timer);
         // Headers are all we need: a server that ignores Range would otherwise send the whole film.

@@ -31,6 +31,8 @@ export interface RankContext {
     screen?: number;
     /** Links already tried with a tiny request, by URL ([checkLink]): dead ones go last, real sizes win. */
     checked?: ReadonlyMap<string, LinkCheck>;
+    /** Size unknown counts as fitting: only for choosing which links to check ([linksToCheck]). */
+    unknownFits?: boolean;
     /** User rules (§4.4). */
     maxBytes?: number;
     maxQuality?: string;
@@ -50,8 +52,8 @@ export const ASSUMED_MOBILE_SPEED = 8e6 / 8;
  */
 export const HEADROOM = 0.5;
 
-/** A link tried with a one-byte request: it answered with video, and the file's real size. */
-export interface LinkCheck { ok: boolean; bytes?: number }
+/** A link tried with a one-byte request: it answered with video (unknown: no answer in time), and the file's real size. */
+export interface LinkCheck { ok?: boolean; bytes?: number }
 
 export interface Excluded { source: Source; reason: string }
 
@@ -109,7 +111,7 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number)
     const type = s.tags.includes('Upscaled') ? -1 : SOURCE_TYPES.findIndex(t => s.tags.includes(t));
     // Fits the connection with room to spare (0), size unknown (1), too heavy (2). No length: no check.
     const need = ctx.runtimeMin && bytes ? bytes / (ctx.runtimeMin * 60) : undefined;
-    const fit = !ctx.runtimeMin ? 0 : need === undefined ? 1 : need <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
+    const fit = !ctx.runtimeMin ? 0 : need === undefined ? (ctx.unknownFits ? 0 : 1) : need <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
     const hdr = s.tags.some(t => t === 'HDR' || t === 'DV' || t === 'HDR10+');
     return [
         // A source that failed here (or whose link is dead now), or one the connection can't carry,

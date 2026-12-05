@@ -360,7 +360,9 @@ export function externalLink(s: Stream, tv: boolean): string | undefined {
 
 /** §4: the top `n` ranked links not tried yet ([checkLinks]); not-ready ones never (a request could start their download). */
 export function linksToCheck(answers: Answer[], ctx: RankContext, n = 3): { url: string; headers?: Record<string, string> }[] {
-    const { ranked } = rankSources(buildSources(done(answers)).play, ctx);
+    // Unknown sizes count as fitting here: a check is what learns their size. Otherwise a later
+    // addon's sources without sizes rank below the first one's, are never checked, and stay there.
+    const { ranked } = rankSources(buildSources(done(answers)).play, { ...ctx, unknownFits: true });
     return ranked.slice(0, n)
         .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!))
         .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
@@ -384,11 +386,17 @@ export function nextFeed(answers: Answer[], source: Source): Source[] | undefine
     return rest.length ? rest : undefined;
 }
 
-/** A film or episode's sources to fall back to (§6): the ranked rest, best first; none if it's the only one. */
+/**
+ * A film or episode's sources to fall back to (§6): first the trusted ones at the failed source's
+ * quality (the user chose that quality, or the ranking did for the connection), then the ranked
+ * rest, best first; none if it's the only one.
+ */
 export function nextSources(answers: Answer[], source: Source, ctx: RankContext = {}): Source[] | undefined {
     const { play } = buildSources(done(answers));
     const rest = rankSources(play, ctx).ranked.filter(s => s.stream.url !== source.stream.url);
-    return rest.length ? rest : undefined;
+    const same = rest.filter(s => s.quality === source.quality && !untrusted(s, ctx));
+    const out = [...same, ...rest.filter(s => !same.includes(s))];
+    return out.length ? out : undefined;
 }
 
 type PlayParams = { videoPath: string; external?: { headers?: Record<string, string> }; addon?: AddonPlayContext };
