@@ -4,7 +4,8 @@
 // sheet is the "Choose a source" panel at the right, for films too.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, focusColors, ListGroup, ListRow, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
 import { usePulseStyle } from '@/components/Skeleton';
@@ -12,8 +13,6 @@ import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { checkLinks } from '@/services/addons/linkCheck';
-import { dataSaverStatus } from '@/services/addons/playRecord';
-import { useNetwork } from '@/hooks/useNetwork';
 import { useAddonStore } from '@/store/addonStore';
 import {
     autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView, type Why,
@@ -136,7 +135,6 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
     const { colors } = useTheme();
     const [tab, setTab] = useState<string | null>(null);
     const view = sourcesView(answers ?? [], tab, last, ranking);
-    const [saverOpen, setSaverOpen] = useState(false);
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
@@ -153,25 +151,13 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                 <View style={styles.flex}>
                     <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">{title}</Text>
                     {!!subtitle && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{subtitle}</Text>}
+                    {(waiting || view.total > 0) && (
+                        <Text style={[type.caption, { color: colors.textSecondary }]}>
+                            {waiting ? 'Searching' : `${view.total} source${view.total === 1 ? '' : 's'}`}
+                        </Text>
+                    )}
                 </View>
-                {!waiting && view.total > 0 && !live && ranking?.saveData ? (
-                    <Touchable onPress={() => setSaverOpen(true)} scaleTo={1} stateLayer accessibilityLabel={`Data saver · ${view.total} sources`} style={styles.saver}>
-                        {tvFocused => {
-                            const c = focusColors(colors, tvFocused);
-                            return (
-                                <View style={styles.right}>
-                                    <DataIcon size={13 * TV_SCALE} color={c.textSecondary} />
-                                    <Text style={[type.caption, { color: c.textSecondary }]}>{`Data saver · ${view.total} source${view.total === 1 ? '' : 's'}`}</Text>
-                                    <Feather name="chevron-right" size={13 * TV_SCALE} color={c.textSecondary} />
-                                </View>
-                            );
-                        }}
-                    </Touchable>
-                ) : (waiting || view.total > 0) && (
-                    <Text style={[type.caption, { color: colors.textSecondary }]}>
-                        {waiting ? 'Searching' : `${view.total} source${view.total === 1 ? '' : 's'}`}
-                    </Text>
-                )}
+                {!live && <DataSaverSwitch />}
             </View>
             {!!notice && (
                 <View style={[styles.notice, { backgroundColor: `${colors.error}1A` }]}>
@@ -291,39 +277,61 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
             {!view.loading && !isFilm(meta) && view.groups.length > 0 && (
                 <Text style={[type.caption, { color: colors.textTertiary }]}>Next episodes use the same source.</Text>
             )}
-            <DataSaverSheet visible={saverOpen} onClose={() => setSaverOpen(false)} />
         </View>
     );
 }
 
-/** The data icon (board: two arrows, up and down): Data saver's mark in the list. */
-function DataIcon({ size, color }: { size: number; color: string }) {
-    return (
-        <View style={styles.dataIcon}>
-            <Feather name="arrow-up" size={size} color={color} />
-            <Feather name="arrow-down" size={size} color={color} style={{ marginLeft: -size * 0.45 }} />
-        </View>
-    );
+// Android's own Data Saver icons (Material Symbols, Apache 2.0): off is the broken ring, on adds a plus.
+const SAVER_ON = 'M12 22q-2.075 0-3.9-.788t-3.175-2.15t-2.137-3.187T2 12q0-3.925 2.6-6.75t6.4-3.2v3q-2.575.35-4.288 2.313T5 12q0 2.9 2.05 4.95T12 19q1.65 0 3.088-.7t2.412-1.9l2.6 1.5q-1.35 1.875-3.475 2.988T12 22m-1-6v-3H8v-2h3V8h2v3h3v2h-3v3zm10.15.05l-2.6-1.5q.225-.6.337-1.237T19 12q0-2.675-1.713-4.637T13 5.05v-3q3.8.375 6.4 3.2T22 12q0 1.1-.2 2.125t-.65 1.925';
+const SAVER_OFF = 'M13 2.05v3.03c3.39.49 6 3.39 6 6.92c0 .9-.18 1.75-.48 2.54l2.6 1.53c.56-1.24.88-2.62.88-4.07c0-5.18-3.95-9.45-9-9.95M12 19c-3.87 0-7-3.13-7-7c0-3.53 2.61-6.43 6-6.92V2.05c-5.06.5-9 4.76-9 9.95c0 5.52 4.47 10 9.99 10c3.31 0 6.24-1.61 8.06-4.09l-2.6-1.53A6.95 6.95 0 0 1 12 19';
+
+function DataIcon({ size, color, off }: { size: number; color: string; off?: boolean }) {
+    return <Svg width={size} height={size} viewBox="0 0 24 24"><Path d={off ? SAVER_OFF : SAVER_ON} fill={color} /></Svg>;
 }
 
-/** Tapping "Data saver" in the list: the same switch as Addons settings; the list re-sorts at once. */
-function DataSaverSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+const TRACK_W = 38 * TV_SCALE;
+const KNOB = 18 * TV_SCALE;
+const KNOB_GAP = 2 * TV_SCALE;
+
+/**
+ * Data saver, always at the list's top right (board, Sources page): small words and a switch whose
+ * knob is the Data Saver icon. One tap or OK switches it; the list re-sorts at once.
+ */
+function DataSaverSwitch() {
     const { colors } = useTheme();
     const on = useAddonStore(s => s.dataSaver);
     const setOn = useAddonStore(s => s.setDataSaver);
-    const status = dataSaverStatus(on, useNetwork());
+    const x = useSharedValue(on ? TRACK_W - KNOB - KNOB_GAP : KNOB_GAP);
+    useEffect(() => { x.value = withTiming(on ? TRACK_W - KNOB - KNOB_GAP : KNOB_GAP, { duration: 200 }); }, [on, x]);
+    const knob = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
+    const flip = () => {
+        setOn(!on);
+        showSnackbar({ text: `${on ? 'Data saver off' : 'Data saver on'}
+On mobile data, choose the smallest file at each quality.` });
+    };
     return (
-        <Sheet visible={visible} onClose={onClose}>
-            <ListGroup>
-                <ListRow title="Data saver" caption="On mobile data, choose the smallest file at each quality." toggle={{ value: on, onChange: setOn }} preferFocus />
-            </ListGroup>
-            {!!status && (
-                <View style={[styles.right, styles.saverStatus]}>
-                    <DataIcon size={13 * TV_SCALE} color={colors.text} />
-                    <Text style={[type.caption, { color: colors.text }]}>{status}</Text>
-                </View>
-            )}
-        </Sheet>
+        <Touchable
+            onPress={flip}
+            scaleTo={1}
+            accessibilityRole="switch"
+            accessibilityState={{ checked: on }}
+            accessibilityLabel="Data saver"
+            style={styles.saver}
+        >
+            {tvFocused => {
+                const text = tvFocused ? colors.onPrimary : on ? colors.text : colors.textSecondary;
+                const track = tvFocused ? '#161618' : on ? colors.text : 'rgba(255,255,255,0.16)';
+                const icon = tvFocused ? '#FFFFFF' : on ? colors.background : colors.textTertiary;
+                return (
+                    <View style={styles.right}>
+                        <Text style={[type.caption, { color: text }]}>Data saver</Text>
+                        <View style={[styles.track, { backgroundColor: track }]}>
+                            <Animated.View style={[styles.knob, knob]}><DataIcon size={KNOB} color={icon} off={!on} /></Animated.View>
+                        </View>
+                    </View>
+                );
+            }}
+        </Touchable>
     );
 }
 
@@ -533,9 +541,9 @@ const styles = StyleSheet.create({
     mid: { flex: 1, minWidth: 0, gap: 2 },
     second: { fontSize: 13 * TV_SCALE, lineHeight: 17 * TV_SCALE, fontVariant: ['tabular-nums'] },
     right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    saver: { borderRadius: 8, paddingVertical: 2, paddingHorizontal: 4 },
-    dataIcon: { flexDirection: 'row' },
-    saverStatus: { paddingHorizontal: metrics.space.md, paddingTop: metrics.space.sm },
+    saver: { borderRadius: 999, paddingVertical: 4, paddingLeft: 10, paddingRight: 6, marginRight: -6, alignSelf: 'flex-end' },
+    track: { width: TRACK_W, height: KNOB + KNOB_GAP * 2, borderRadius: (KNOB + KNOB_GAP * 2) / 2, justifyContent: 'center' },
+    knob: { width: KNOB, height: KNOB },
     failed: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md, paddingVertical: metrics.space.sm },
     tabs: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth },
     tabsInner: { gap: IS_TV ? 8 : 18 },
