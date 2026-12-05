@@ -733,9 +733,11 @@ board's strings, then review the full list with the owner before 4.0.0.
    to be checked; `linksToCheck()` now ranks unknown sizes as fitting. And a link check that timed
    out (6 s; debrid links resolve slowly) counted as dead: now unknown. (3) **Data saver** (board
    frames "Phone · … Data saver", approved): shown only while saving data (on, and mobile data or a
-   metered network): "Data saver · 14 sources" by the list heading opens a sheet with the switch;
-   the top pick it changed reads "Smallest 1080p" (data icon); Addons settings adds "In use now:
-   mobile data" / "Not in use on Wi-Fi".
+   metered network) the top pick it changed reads "Smallest 1080p"; Addons settings adds "In use now:
+   mobile data" / "Not in use on Wi-Fi". Redone after the owner's review (board v4, approved):
+   a small "Data saver" switch is always at the list's top right (count under the heading), its
+   knob Android's Data Saver icon (Material Symbols, Apache 2.0: broken ring off, ring + plus on);
+   tap/OK switches it, a snackbar confirms; TV focus still starts on the first source.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".
