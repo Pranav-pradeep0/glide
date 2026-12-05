@@ -765,6 +765,17 @@ board's strings, then review the full list with the owner before 4.0.0.
    one copy per file; reason labels (Best quality, Fastest start, Smallest) removed. Measured on
    Dune's 85 sources against ffmpeg playing each with its headers: 54 of 55 "quick" play, 0 "dead"
    play, undecided ones are listed but never recommended.
+   **Seventh check (owner, 2026-12-05):** Recommended showed only SD/720p: speed outranked
+   quality. Now quality comes first (as AIOStreams/Torrentio/Comet sort); speed is a filter: a
+   source that starts after 10 s goes after the rest, and a 1 MB speed test of the top 3 quick ones
+   (`measureSpeed`) must carry the film's bitrate at 70%. MP4 files' real size/codec/audio are read
+   too (`readMp4`; MovieBox labels are often wrong). Research harness (not committed:
+   `__tests__/zz-corpus-tmp.test.ts`, results and `score.js` in `research_notes/corpus/`) runs 31
+   titles × 10 free addons (HDHub, PenguPlay, Flix-Streams free, BXStreams, FenixFlix, Hyper,
+   Stravo II, Raghav, StreamX, Stremy) against ffmpeg. First finding, fixed in the player
+   (`AddonSource.Checked`): PenguPlay `/play` links redirect twice (~6 s); the player re-followed
+   them on every seek, so an MKV needing its index at the end took ~45 s and failed. It now
+   remembers where a link lands (forgotten if that stops answering).
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".
