@@ -6,10 +6,13 @@ jest.mock('react-native-mmkv', () => ({
 
 import {
     autoPick, bestSource, continueWatching, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction,
-    features, nextVideo, parseHistoryKey, playLine, playName, playerParams, recommendedPicks, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
+    features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
 import { describe as describeSource } from '../../src/services/addons/streams';
+
+/** These links were tried and brought video in a second. */
+const quick = (...urls: string[]) => ({ checked: new Map(urls.map(u => [u, { ok: true, startMs: 1000 }])) });
 import type { AddonPlayContext, Meta, Stream, Video } from '../../src/services/addons/types';
 import { isReplayable, useVideoHistoryStore } from '../../src/store/videoHistoryStore';
 import type { VideoHistoryEntry } from '../../src/types';
@@ -191,11 +194,11 @@ describe('the sources list\'s states (S6, S6b; ux-overhaul §3, §12.8 part 2)',
     const q = (url: string, name: string, title = '') => stream(url, { name, description: title });
 
     it('while addons answer: "1 of 2 answered", answered ones listed, answered ones recommended, no "nothing" yet', () => {
-        const v = sourcesView([done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p'), q('https://a/3', 'SD')]), loading('b')], null);
+        const v = sourcesView([done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p'), q('https://a/3', 'SD')]), loading('b')], null, undefined, quick('https://a/1', 'https://a/2', 'https://a/3'));
         expect(v.loading).toBe(true);
         expect([v.answered, v.asked]).toEqual([1, 2]);
         expect(v.nothing).toBe(false);
-        expect(v.recommended.map(p => p.source.stream.url)).toEqual(['https://a/1', 'https://a/2', 'https://a/3']);
+        expect(v.recommended.map(s => s.stream.url)).toEqual(['https://a/1', 'https://a/2', 'https://a/3']);
         expect(v.failed).toEqual([]);
         expect(v.groups.map(g => g.addonId)).toEqual(['a']);
     });
@@ -232,9 +235,10 @@ describe('the sources list\'s states (S6, S6b; ux-overhaul §3, §12.8 part 2)',
             { kind: 'external', externalUrl: 'https://web/x', androidTvUrl: 'intent://x#Intent;end', subtitles: [] },
         ])], null, { addonId: 'a', quality: '1080p' });
         expect(v.lastPlayed?.stream.url).toBe('https://a/2');
-        const three = sourcesView([done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p'), q('https://a/3', 'SD'), q('https://a/4', '1080p two')])], null, { addonId: 'a', quality: '1080p' });
+        const three = sourcesView([done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p'), q('https://a/3', 'SD'), q('https://a/4', '1080p two')])], null,
+            { addonId: 'a', quality: '1080p' }, quick('https://a/1', 'https://a/2', 'https://a/3', 'https://a/4'));
         expect(three.lastPlayed?.stream.url).toBe('https://a/1');
-        expect(three.recommended.map(p => p.source.stream.url)).toEqual(['https://a/4', 'https://a/2', 'https://a/3']);
+        expect(three.recommended.map(s => s.stream.url)).toEqual(['https://a/4', 'https://a/2', 'https://a/3']);
         expect(v.external.map(s => s.stream.externalUrl)).toEqual(['https://web/x']);
         expect(externalLink(v.external[0].stream, false)).toBe('https://web/x');
         expect(externalLink(v.external[0].stream, true)).toBe('intent://x#Intent;end');
@@ -250,20 +254,26 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
     const sd = src('https://4', 'SD', 'Film.480p 💾 300 MB');
     const uhd = src('https://5', '4K', 'Film.2160p.WEB-DL 💾 14 GB');
 
-    it('the top-ranked first (what Play plays), then one per lower level', () => {
-        expect(recommendedPicks([best, big, small, sd]).map(p => [p.source.stream.url, p.why]))
-            .toEqual([['https://1', 'best'], ['https://3', 'size'], ['https://4', 'fastest']]);
-        expect(recommendedPicks([uhd, best, small]).map(p => [p.source.stream.url, p.why]))
-            .toEqual([['https://5', 'best'], ['https://1', 'size'], ['https://3', 'fastest']]);
+    const answers = [done('a', [best.stream, big.stream, small.stream, sd.stream].map(st => ({ ...st })))];
+    const tried = (startMs: Record<string, number | undefined>) =>
+        ({ checked: new Map(Object.entries(startMs).map(([u, ms]) => [u, ms === undefined ? {} : { ok: true, startMs: ms }])) });
+
+    it('only sources tried and quick to bring their video, best first, up to 3; no reason labels', () => {
+        const v = sourcesView(answers, null, undefined, tried({ 'https://1': 900, 'https://2': 1200, 'https://3': 700, 'https://4': 400 }));
+        expect(v.recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://1', 'https://3']);
     });
 
-    it('a sharper level ranked lower (too heavy, failed here) is passed over and not recommended', () => {
-        expect(recommendedPicks([best, small, uhd]).map(p => [p.source.stream.url, p.why]))
-            .toEqual([['https://1', 'best'], ['https://3', 'fastest']]);
+    it('slow to start, no video in time or not tried yet: listed, never recommended', () => {
+        const v = sourcesView(answers, null, undefined, tried({ 'https://1': 9000, 'https://2': undefined, 'https://4': 400 }));
+        expect(v.recommended.map(s => s.stream.url)).toEqual(['https://4']);
+        expect(sourcesView(answers, null).recommended).toEqual([]);
     });
 
-    it('none under 3 playable', () => {
-        expect(recommendedPicks([best, small])).toEqual([]);
+    it('one copy of a file: the same size and quality on another server is not recommended twice', () => {
+        const twin = src('https://7', '1080p', 'Film.1080p.WEB-DL 💾 1.41 GB', 'b');
+        const v = sourcesView([...answers, done('b', [twin.stream])], null, undefined, tried({ 'https://1': 900, 'https://7': 500, 'https://3': 700 }));
+        // The SDR copy ranks first here (no HDR screen); either way the file is offered once.
+        expect(v.recommended.map(s => s.stream.url)).toEqual(['https://7', 'https://3']);
     });
 
     it('features: picture, sound, then copy and format; under Play: quality, picture, sound, addon, size', () => {

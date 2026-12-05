@@ -38,48 +38,84 @@ describe('readMkv: what the file really is, whatever its label says', () => {
         '%i×%i is %s', (w, h, q) => expect(qualityOfSize(w, h)).toBe(q));
 });
 
-const answer = (status: number, headers: Record<string, string>, body = new Uint8Array(1)) =>
-    jest.fn(async () => ({ status, headers: { get: (k: string) => headers[k.toLowerCase()] ?? null }, arrayBuffer: async () => body.buffer }));
+type Reply = { status: number; headers?: Record<string, string>; body?: Uint8Array | string };
+const M3U = { 'content-type': 'application/vnd.apple.mpegurl' };
+const lines = (...l: string[]) => l.join('\n') + '\n';
 
-describe('checkLink (§4): the first 64 KB say whether a link is alive, how big the file is and what it holds', () => {
-    it('reads the real size from Content-Range and the real tracks from the file', async () => {
+/** A fake network: each link answers with its reply, or a list of replies in turn. Returns what was asked. */
+function serve(routes: Record<string, Reply | Reply[]>) {
+    const asked: string[] = [];
+    global.fetch = jest.fn(async (url: string) => {
+        asked.push(url);
+        const r = routes[url];
+        const reply = Array.isArray(r) ? r.shift() : r;
+        if (!reply) { throw new Error('offline'); }
+        const body = typeof reply.body === 'string' ? new TextEncoder().encode(reply.body) : reply.body ?? new Uint8Array(1);
+        return { status: reply.status, url, headers: { get: (k: string) => reply.headers?.[k.toLowerCase()] ?? null }, arrayBuffer: async () => body.buffer };
+    }) as never;
+    return asked;
+}
+
+describe('checkLink (§4): tried the way the player plays it', () => {
+    it('a file: its real size, its real tracks, and how soon its video came', async () => {
         const head = mkv({ w: 1920, h: 800, codec: 'V_MPEG4/ISO/AVC', audio: ['hin', 'eng'] });
-        global.fetch = answer(206, { 'content-type': 'video/x-matroska', 'content-range': 'bytes 0-65535/4200000000' }, head) as never;
-        expect(await checkLink('https://x/1')).toEqual({ ok: true, bytes: 4.2e9, quality: '1080p', codec: 'H.264', hdr: undefined, audio: ['hi', 'en'] });
+        serve({ 'https://x/1': { status: 206, headers: { 'content-type': 'video/x-matroska', 'content-range': 'bytes 0-65535/4200000000' }, body: head } });
+        expect(await checkLink('https://x/1'))
+            .toEqual({ ok: true, startMs: expect.any(Number), bytes: 4.2e9, quality: '1080p', codec: 'H.264', hdr: undefined, audio: ['hi', 'en'] });
     });
-    it('a stream index (HLS) plays: its tiny size is not a placeholder clip', async () => {
-        global.fetch = answer(200, { 'content-type': 'application/vnd.apple.mpegurl', 'content-length': '900' }, new TextEncoder().encode('#EXTM3U\n')) as never;
-        expect(await checkLink('https://x/1')).toEqual({ ok: true });
-        global.fetch = answer(200, { 'content-type': 'application/octet-stream', 'content-length': '900' }, new TextEncoder().encode('#EXTM3U\n')) as never;
-        expect(await checkLink('https://x/1')).toEqual({ ok: true });
+
+    it('a stream: playlists followed to the first piece of video; the sharpest stream gives quality and codec', async () => {
+        const asked = serve({
+            'https://s/master.m3u8': { status: 200, headers: M3U, body: lines('#EXTM3U',
+                '#EXT-X-STREAM-INF:BANDWIDTH=600000,CODECS="avc1.42c015",RESOLUTION=640x268', 'low/index.m3u8',
+                '#EXT-X-STREAM-INF:BANDWIDTH=4500000,AVERAGE-BANDWIDTH=9000000,CODECS="avc1.640028",RESOLUTION=1920x802', '/hls/high/index.m3u8') },
+            'https://s/hls/high/index.m3u8': { status: 200, headers: M3U, body: lines('#EXTM3U', '#EXTINF:5,', 'page-0.html?t=1') },
+            // Pieces dressed as web pages are common: the playlist is what says they are video.
+            'https://s/hls/high/page-0.html?t=1': { status: 200, headers: { 'content-type': 'text/html' }, body: new Uint8Array([0x47, 0x40]) },
+        });
+        expect(await checkLink('https://s/master.m3u8')).toEqual({ ok: true, startMs: expect.any(Number), quality: '1080p', codec: 'H.264' });
+        expect(asked).toEqual(['https://s/master.m3u8', 'https://s/hls/high/index.m3u8', 'https://s/hls/high/page-0.html?t=1']);
     });
-    it('a web page, a short placeholder clip or an error is dead', async () => {
-        global.fetch = answer(200, { 'content-type': 'text/html' }) as never;
+
+    it('a stream whose video pieces are refused (403, asked twice) does not play', async () => {
+        const playlist = { status: 200, headers: M3U, body: lines('#EXTM3U', '#EXTINF:5,', 'seg1.ts') };
+        serve({ 'https://s/m.m3u8': [playlist, { ...playlist }], 'https://s/seg1.ts': [{ status: 403 }, { status: 403 }] });
+        expect((await checkLink('https://s/m.m3u8')).ok).toBe(false);
+    }, 10_000);
+
+    it('a refusal is asked once more: a server turning away a crowd is not a dead link', async () => {
+        serve({ 'https://x/1': [{ status: 429 }, { status: 206, headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-65535/4200000000' } }] });
+        expect((await checkLink('https://x/1')).ok).toBe(true);
+        serve({ 'https://x/2': [{ status: 503 }, { status: 503 }] });
+        expect(await checkLink('https://x/2')).toEqual({});
+    }, 10_000);
+
+    it('a web page, a short placeholder clip or a missing file is dead', async () => {
+        serve({ 'https://x/1': { status: 200, headers: { 'content-type': 'text/html' } } });
         expect((await checkLink('https://x/1')).ok).toBe(false);
-        global.fetch = answer(206, { 'content-type': 'video/mp4', 'content-range': 'bytes 0-65535/900000' }) as never;
+        serve({ 'https://x/1': { status: 206, headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-65535/900000' } } });
         expect((await checkLink('https://x/1')).ok).toBe(false);
-        global.fetch = answer(404, {}) as never;
+        serve({ 'https://x/1': { status: 404 } });
         expect((await checkLink('https://x/1')).ok).toBe(false);
-        global.fetch = jest.fn(async () => { throw new Error('offline'); }) as never;
-        expect(await checkLink('https://x/1')).toEqual({ ok: false });
     });
-    it('a busy server says nothing: unknown, not dead', async () => {
-        global.fetch = answer(429, { 'content-type': 'text/html' }) as never;
-        expect(await checkLink('https://x/1')).toEqual({});
-    });
+
     it('a server that ignores Range is not read: the whole film would download', async () => {
         const read = jest.fn();
-        global.fetch = jest.fn(async () => ({ status: 200, headers: { get: (k: string) => ({ 'content-type': 'video/mp4', 'content-length': '4200000000' } as Record<string, string>)[k] ?? null }, arrayBuffer: read })) as never;
-        expect(await checkLink('https://x/1')).toEqual({ ok: true, bytes: 4.2e9 });
+        global.fetch = jest.fn(async () => ({
+            status: 200, url: 'https://x/1', arrayBuffer: read,
+            headers: { get: (k: string) => ({ 'content-type': 'video/mp4', 'content-length': '4200000000' } as Record<string, string>)[k] ?? null },
+        })) as never;
+        expect(await checkLink('https://x/1')).toEqual({ ok: true, startMs: expect.any(Number), bytes: 4.2e9 });
         expect(read).not.toHaveBeenCalled();
     });
-    it('no answer in time is unknown, not dead: debrid links can be slow to resolve', async () => {
+
+    it('no video within 15 s (when the player gives up) is unknown, not dead', async () => {
         jest.useFakeTimers();
         global.fetch = jest.fn((_u: string, o: { signal: AbortSignal }) => new Promise((_r, reject) => {
             o.signal.addEventListener('abort', () => reject(new Error('aborted')));
         })) as never;
         const c = checkLink('https://x/1');
-        jest.advanceTimersByTime(7000);
+        jest.advanceTimersByTime(16_000);
         expect(await c).toEqual({});
         jest.useRealTimers();
     });

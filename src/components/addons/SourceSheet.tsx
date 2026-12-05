@@ -15,7 +15,7 @@ import { AddonService } from '@/services/addons/AddonService';
 import { checkLinks } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import {
-    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView, type Why,
+    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
 } from '@/services/addons/play';
 import type { RankContext } from '@/services/addons/rank';
 import type { LastUsed, Source } from '@/services/addons/streams';
@@ -65,7 +65,7 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     // Every link gets tried, best first, so dead ones and wrong labels show before a tap; each once.
     // Data saver on mobile data: the top 3 only (64 KB each).
     useEffect(() => {
-        if (answers && ranking && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking, ranking.saveData ? 3 : Infinity)); }
+        if (answers && ranking && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking, ranking.saveData ? 3 : Infinity), ranking.network ?? ''); }
     }, [answers, ranking, meta]);
 
     // After Stop the controller is spent: a Retry gets a new one.
@@ -93,11 +93,6 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
 
 export type Sources = ReturnType<typeof useSources>;
 
-type RowIcon = IconName | 'data';
-const WHY: Record<Exclude<Why, 'size' | 'smallest'>, { icon: RowIcon; label: string }> = {
-    best: { icon: 'star', label: 'Best quality' },
-    fastest: { icon: 'zap', label: 'Fastest start' },
-};
 
 /** True once `on` has held for `ms`: placeholders only for waits long enough to notice. */
 function useAfter(on: boolean, ms: number) {
@@ -140,7 +135,7 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
     const bones = useAfter(waiting, 300);
-    const focusUrl = focusFirst ? (view.recommended[0]?.source.stream.url ?? view.lastPlayed?.stream.url ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
+    const focusUrl = focusFirst ? (view.recommended[0]?.stream.url ?? view.lastPlayed?.stream.url ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
     const openOutside = (s: Source) => {
         const link = externalLink(s.stream, IS_TV);
         if (link) { Linking.openURL(link).catch(() => showSnackbar({ text: "Couldn't open the app", tone: 'reject' })); }
@@ -192,24 +187,18 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
             )}
             {!live && (view.recommended.length > 0 || bones) && (
                 <View>
-                    <Section title="Recommended" />
-                    {view.recommended.length > 0 ? view.recommended.map((p, i) => {
-                        const why = p.why === 'size' ? undefined
-                            : p.why === 'smallest' ? { icon: 'data' as const, label: `Smallest ${qualityLabel(p.source.quality)}` }
-                            : WHY[p.why];
-                        return (
-                            <SourceRow
-                                key={p.source.stream.url}
-                                source={p.source}
-                                second={why ? joinMeta(p.source.addonName, p.source.size) : p.source.addonName}
-                                right={why?.label ?? p.source.size}
-                                icon={why?.icon}
-                                divider={i > 0}
-                                preferFocus={p.source.stream.url === focusUrl}
-                                onPress={() => onPlay(p.source)}
-                            />
-                        );
-                    }) : <Bones />}
+                    <Section title="Recommended for this device" />
+                    {view.recommended.length > 0 ? view.recommended.map((s, i) => (
+                        <SourceRow
+                            key={s.stream.url}
+                            source={s}
+                            second={s.addonName}
+                            right={s.size}
+                            divider={i > 0}
+                            preferFocus={s.stream.url === focusUrl}
+                            onPress={() => onPlay(s)}
+                        />
+                    )) : <Bones />}
                 </View>
             )}
             {!live && view.tabs.length > 0 && <Tabs tabs={view.tabs} tab={view.tab} onTab={setTab} />}
@@ -356,7 +345,7 @@ interface RowProps {
     second: string;
     /** The reason or the size, at the right. */
     right?: string;
-    icon?: RowIcon;
+    icon?: IconName;
     /** Never picked by itself (§4.1): dimmed, still playable. */
     dim?: boolean;
     /** The thin line above it, between rows. */
@@ -392,8 +381,7 @@ export function SourceRow({ source, second, right, icon, dim, divider, preferFoc
                             </View>
                             {!!right && (
                                 <View style={styles.right}>
-                                    {icon === 'data' ? <DataIcon size={13 * TV_SCALE} color={c.textSecondary} />
-                                        : icon && <Feather name={icon} size={13 * TV_SCALE} color={c.textSecondary} />}
+                                    {icon && <Feather name={icon} size={13 * TV_SCALE} color={c.textSecondary} />}
                                     <Text style={[styles.second, { color: c.textSecondary }]}>{right}</Text>
                                 </View>
                             )}

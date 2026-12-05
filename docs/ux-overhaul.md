@@ -750,6 +750,21 @@ board's strings, then review the full list with the owner before 4.0.0.
    player's setting, else the phone's) now ranks before quality; a link that didn't answer in
    6 s goes after those that did at its quality; a failed or slow source falls back to the same
    file (size within 2%) on another server first.
+   **Sixth check (owner, 2026-12-05):** Recommended's 1080p (PenguPlay, 5.32 GB) never started while
+   HDHub's 8.72 GB started at once; picks didn't follow Wi-Fi/mobile changes; some "Source
+   unavailable" played. Causes: the check only asked whether a link answered, not how soon video
+   came (that PenguPlay link is an HLS stream whose first piece arrives after 8-10 s; the player
+   gives up at 15 s); 85 checks at once made servers refuse (one refusal = dead); results were
+   shared across connections; a server that ignored Range on a 700 KB playlist read as dead. Now
+   the check is the player's own path: same headers, HLS master → sharpest variant → first piece
+   (quality and codec from the master), DASH manifest = playable; `startMs` = time to first video;
+   15 s limit (the player's); 403/429/5xx asked once more after 2 s (429/5xx twice = unknown); 4 at
+   a time, 2 per server; results kept per connection kind. Ranking: a source tried and slow (over
+   5 s, or no video in 15 s) goes after every other; within a quality, quick before untried.
+   **Recommended for this device** (owner's words) = up to 3 sources tried and quick, best first,
+   one copy per file; reason labels (Best quality, Fastest start, Smallest) removed. Measured on
+   Dune's 85 sources against ffmpeg playing each with its headers: 54 of 55 "quick" play, 0 "dead"
+   play, undecided ones are listed but never recommended.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

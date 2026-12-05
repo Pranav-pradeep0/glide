@@ -3,7 +3,7 @@
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { ASSUMED_SPEED, LEVELS, matches, rankSources, withFacts, type RankContext } from './rank';
+import { ASSUMED_SPEED, LEVELS, matches, rankSources, startsQuickly, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -228,9 +228,6 @@ export type Answer = { addonId: string; addonName: string } & (
 const done = (answers: Answer[]) =>
     answers.flatMap(a => (a.state === 'done' ? [{ addonId: a.addonId, addonName: a.addonName, streams: a.streams }] : []));
 
-/** Why a Recommended source is there (§3): its reason on the right of the row. */
-export type Why = 'best' | 'fastest' | 'size' | 'smallest';
-
 export interface SourcesView {
     /** Sources listed (playable ones, dimmed included); "14 sources". */
     total: number;
@@ -240,8 +237,8 @@ export interface SourcesView {
     loading: boolean;
     /** Last time's source, in its own section above Recommended; never in Recommended too. */
     lastPlayed?: Source;
-    /** Up to 3 from what has answered so far, the first is what Play plays; none with under 3 playable. */
-    recommended: { source: Source; why: Why }[];
+    /** Up to 3 that were tried and start in seconds, best first ([recommendedPicks]). */
+    recommended: Source[];
     /** Quality tabs: All, then each level with sources, with counts; empty unless two levels or more. */
     tabs: { level: string | null; label: string; n: number }[];
     /** The tab in force: null (All) when the chosen level has no sources. */
@@ -260,33 +257,22 @@ export interface SourcesView {
 /** Quality as the list shows it: the left column and the tabs. */
 export const qualityLabel = (q: string) => (q === 'Source' ? 'Other' : q);
 
-/**
- * §3 Recommended: the top-ranked source (what Play plays, "Best quality"), then the best of each
- * lower quality, one per level; the smallest of those, when smaller than the first, "Fastest start".
- * A sharper level ranked lower only would stall or waste data, so it isn't offered (the tabs list
- * it). `ranked`: only sources that can be trusted (no failure, no dead link). None under 3.
- */
-export function recommendedPicks(ranked: Source[]): SourcesView['recommended'] {
-    if (ranked.length < 3) { return []; }
-    const top = ranked[0];
-    const out: SourcesView['recommended'] = [{ source: top, why: 'best' }];
-    for (const l of LEVELS.slice(LEVELS.indexOf(top.quality) + 1)) {
-        const s = l !== 'Source' && ranked.find(x => x.quality === l);
-        if (s) { out.push({ source: s, why: 'size' }); }
-    }
-    const picks = out.slice(0, 3);
-    const rest = picks.slice(1).filter(p => p.source.bytes);
-    const small = rest.reduce<typeof rest[number] | undefined>((a, p) => (!a || p.source.bytes! < a.source.bytes! ? p : a), undefined);
-    if (small && (!top.bytes || small.source.bytes! < top.bytes)) { small.why = 'fastest'; }
-    return picks;
-}
+/** The same file, likely on another server: same quality and size within 2%. */
+const twins = (a: Source, b: Source) =>
+    a.quality === b.quality && !!a.bytes && !!b.bytes && Math.abs(a.bytes - b.bytes) < a.bytes * 0.02;
 
-/** Data saver put a smaller copy first (board: "Smallest 1080p"): the top pick says so. */
-function savedData(picks: SourcesView['recommended'], ranked: Source[], ctx: RankContext): SourcesView['recommended'] {
-    const top = picks[0];
-    if (!ctx.saveData || !top?.source.bytes) { return picks; }
-    const bigger = ranked.some(s => s.quality === top.source.quality && (s.bytes ?? 0) > top.source.bytes!);
-    return bigger ? [{ ...top, why: 'smallest' }, ...picks.slice(1)] : picks;
+/**
+ * §3 Recommended for this device: the best-ranked sources that were tried and brought their video
+ * within [QUICK_START_MS], one copy of each file, up to 3. A source not tried yet is never
+ * recommended: a label can't say it starts.
+ */
+function recommendedPicks(ranked: Source[], ctx: RankContext): Source[] {
+    const out: Source[] = [];
+    for (const s of ranked) {
+        if (out.length === 3) { break; }
+        if (startsQuickly(ctx.checked?.get(s.stream.url!)) && !out.some(o => twins(o, s))) { out.push(s); }
+    }
+    return out;
 }
 
 const PICTURE: [string, string][] = [['DV', 'Dolby Vision'], ['HDR10+', 'HDR10+'], ['HDR', 'HDR']];
@@ -335,7 +321,7 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         asked: answers.length,
         loading,
         lastPlayed,
-        recommended: savedData(recommendedPicks(ranked.filter(s => s !== lastPlayed && !untrusted(s, ctx))), ranked, ctx),
+        recommended: recommendedPicks(ranked.filter(s => s.stream.url !== lastPlayed?.stream.url && !untrusted(s, ctx)), ctx),
         tabs,
         tab: shownTab,
         groups,
@@ -411,7 +397,7 @@ export function nextSources(answers: Answer[], source: Source, ctx: RankContext 
     const me = play.find(s => s.stream.url === source.stream.url) ?? source;
     const rest = rankSources(play, ctx).ranked.filter(s => s.stream.url !== source.stream.url);
     const same = rest.filter(s => s.quality === me.quality && !untrusted(s, ctx));
-    const twin = (s: Source) => !!s.bytes && !!me.bytes && Math.abs(s.bytes - me.bytes) < me.bytes * 0.02;
+    const twin = (s: Source) => twins(me, s);
     const out = [...same.filter(twin), ...same.filter(s => !twin(s)), ...rest.filter(s => !same.includes(s))];
     return out.length ? out : undefined;
 }

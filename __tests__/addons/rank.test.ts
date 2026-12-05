@@ -210,10 +210,10 @@ describe('Data saver shows where it applies', () => {
     });
     const answers = [answer(['1080p big', '💾 4 GB'], ['1080p small', '💾 1 GB'], ['720p', '💾 600 MB'], ['SD', '💾 300 MB'])];
 
-    it('the top pick says "smallest" only when Data saver put a smaller copy first', () => {
-        const on = sourcesView(answers, null, undefined, { saveData: true }).recommended[0];
-        expect([on.source.stream.name, on.why]).toEqual(['1080p small', 'smallest']);
-        expect(sourcesView(answers, null, undefined, {}).recommended[0].why).toBe('best');
+    it('Data saver puts the smaller copy first at its quality', () => {
+        const checked = new Map(buildSources(answers).play.map(s => [s.stream.url!, { ok: true, startMs: 800 }]));
+        expect(sourcesView(answers, null, undefined, { saveData: true, checked }).recommended[0].stream.name).toBe('1080p small');
+        expect(sourcesView(answers, null, undefined, { checked }).recommended[0].stream.name).toBe('1080p big');
     });
 });
 
@@ -241,7 +241,7 @@ describe('what the file really is beats its label (Dune: Part Two, 2026-12-05)',
     it('a link that did not answer in time goes after one that did, at the same quality', () => {
         const a = answer(['1080p slow', 'Film 1080p 💾 9 GB'], ['1080p quick', 'Film 1080p 💾 9 GB']);
         const [slow, quick] = urls(a);
-        const checked = new Map([[slow, {}], [quick, { ok: true }]]);
+        const checked = new Map([[slow, {}], [quick, { ok: true, startMs: 900 }]]);
         expect(bestSource([a], { checked })!.stream.name).toBe('1080p quick');
     });
 

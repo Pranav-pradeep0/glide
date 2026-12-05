@@ -88,6 +88,7 @@ export function rankContext(meta: { type: string; id: string; runtime?: string }
         speedBps: PlayRecord.speed(net.kind) ?? (net.kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED),
         saveData: onPaidData(net) && useAddonStore.getState().dataSaver,
         screen: VIDEO_CAPS?.screen,
-        checked: checkedLinks(),
+        network: net.kind,
+        checked: checkedLinks(net.kind),
     };
 }

@@ -31,7 +31,9 @@ export interface RankContext {
     saveData?: boolean;
     /** The panel's height in pixels: sharper than it (1080p always allowed) goes after the rest. */
     screen?: number;
-    /** Links already tried with a tiny request, by URL ([checkLink]): dead ones go last, real sizes win. */
+    /** The connection's kind (`wifi`, `mobile` …): link checks are kept per kind. */
+    network?: string;
+    /** Links already tried, by URL ([checkLink]): dead ones go last, real sizes win, quick starts first. */
     checked?: ReadonlyMap<string, LinkCheck>;
     /** Size unknown counts as fitting: only for choosing which links to check ([linksToCheck]). */
     unknownFits?: boolean;
@@ -58,7 +60,17 @@ export const HEADROOM = 0.5;
  * A link tried ([checkLink]): it answered with video (unknown: no answer in time), the file's real
  * size, and what the file holds when it could be read.
  */
-export interface LinkCheck extends FileFacts { ok?: boolean; bytes?: number }
+export interface LinkCheck extends FileFacts {
+    ok?: boolean;
+    bytes?: number;
+    /** Milliseconds until the first video arrived: how soon the picture can start. */
+    startMs?: number;
+}
+
+/** A source that brings its video within this starts "in seconds"; slower is listed, not recommended. */
+export const QUICK_START_MS = 5000;
+/** Tried and video arrived quickly: what Recommended is made of. */
+export const startsQuickly = (c?: LinkCheck) => c?.ok === true && c.startMs !== undefined && c.startMs <= QUICK_START_MS;
 
 const CODEC_TAGS = ['HEVC', 'H.264', 'AV1'];
 const HDR_TAGS = ['HDR', 'DV', 'HDR10+'];
@@ -133,8 +145,8 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
 function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number): number[] {
     const check = ctx.checked?.get(s.stream.url!);
     const failed = check?.ok === false || ctx.failed?.some(p => matches(s, p));
-    // Tried and no answer in time: it may play, but it starts slower than one that answered.
-    const slow = !!check && check.ok === undefined;
+    // How soon it starts: video within 5 s (0), not tried yet (1), slower or no video in time (2).
+    const start = startsQuickly(check) ? 0 : !check ? 1 : 2;
     const bytes = check?.bytes ?? s.bytes;
     const worked = !failed && ctx.worked?.some(p => matches(s, p));
     const lang = !ctx.language || (!s.languages.length && !s.multi) || s.multi || s.languages.includes(ctx.language) ? 0 : 1;
@@ -152,8 +164,11 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number)
         aboveScreen(s, ctx.screen) ? 1 : 0,
         // A sharper copy in a language the user doesn't speak is no use: language before quality.
         lang,
+        // Tried and slow to bring its video: after every source that may start in seconds.
+        start === 2 ? 1 : 0,
         level(s),
-        slow ? 1 : 0,
+        // Within a quality, one that showed it starts in seconds before one not tried yet.
+        start,
         // Among those too heavy, the lighter stalls less. Data saver: the smallest at each quality.
         fit === 2 ? need! : ctx.saveData ? bytes ?? Infinity : 0,
         worked ? 0 : 1,
