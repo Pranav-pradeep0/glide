@@ -2,6 +2,8 @@
 import { createMMKV } from 'react-native-mmkv';
 import { network, VIDEO_CAPS, type Network } from '@/native/GlideNative';
 import { useAddonStore } from '@/store/addonStore';
+import { useAppStore } from '@/store/appStore';
+import { LANGUAGES } from '@/utils/languages';
 import { checkedLinks } from './linkCheck';
 import { ASSUMED_MOBILE_SPEED, ASSUMED_SPEED, deviceProblem, type PlayedSource, type RankContext } from './rank';
 import type { Source } from './streams';
@@ -67,6 +69,10 @@ export const onPaidData = (net: Network = network()) => net.kind === 'mobile' ||
 export const dataSaverStatus = (on: boolean, net: Network): string | undefined =>
     !on ? undefined : onPaidData(net) ? 'In use now: mobile data' : net.kind === 'wifi' ? 'Not in use on Wi-Fi' : undefined;
 
+/** The audio language sources are ranked by: the player's audio setting, else the phone's language. */
+export const audioLanguage = (setting: string | null | undefined) =>
+    LANGUAGES.find(l => l.name === setting)?.code ?? Intl.DateTimeFormat().resolvedOptions().locale.split('-')[0];
+
 /**
  * What the ranking needs for one title (§4): this device, this title's record, this connection
  * (`net`: pass [useNetwork]'s so a change re-ranks), the links tried so far.
@@ -74,6 +80,7 @@ export const dataSaverStatus = (on: boolean, net: Network): string | undefined =
 export function rankContext(meta: { type: string; id: string; runtime?: string }, net: Network = network()): RankContext {
     return {
         ...PlayRecord.forTitle(`${meta.type}/${meta.id}`),
+        language: audioLanguage(useAppStore.getState().settings.defaultAudioLanguage),
         deviceProblem: s => deviceProblem(VIDEO_CAPS, s),
         hdr: VIDEO_CAPS?.hdr,
         // Unknown length: a typical one, so size still says what the connection can carry.

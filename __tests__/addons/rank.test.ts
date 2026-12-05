@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
 import { aboveScreen, deviceProblem, rankSources } from '../../src/services/addons/rank';
-import { linksToCheck, nextSources, sourcesView } from '../../src/services/addons/play';
+import { bestSource, linksToCheck, nextSources, sourcesView } from '../../src/services/addons/play';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -214,5 +214,41 @@ describe('Data saver shows where it applies', () => {
         const on = sourcesView(answers, null, undefined, { saveData: true }).recommended[0];
         expect([on.source.stream.name, on.why]).toEqual(['1080p small', 'smallest']);
         expect(sourcesView(answers, null, undefined, {}).recommended[0].why).toBe('best');
+    });
+});
+
+describe('what the file really is beats its label (Dune: Part Two, 2026-12-05)', () => {
+    const answer = (...items: [string, string][]) => ({
+        addonId: 'a', addonName: 'A', state: 'done' as const,
+        streams: parseStreams({ streams: items.map(([name, title]) => ({ name, title, url: `https://f/${n++}` })) }),
+    });
+    const urls = (a: ReturnType<typeof answer>) => buildSources([a]).play.map(s => s.stream.url!);
+
+    it('a "4K Blu-ray HEVC" label on a 1080p H.264 file shows and ranks as what it is', () => {
+        const a = answer(['4K liar', 'Film 2160p BluRay HEVC 💾 2.7 GB'], ['1080p honest', 'Film 1080p WEB-DL x264 💾 3.6 GB']);
+        const [liar] = urls(a);
+        const checked = new Map([[liar, { ok: true, bytes: 3.94e9, quality: '1080p', codec: 'H.264', audio: ['hi', 'en'] }]]);
+        const s = sourcesView([a], null, undefined, { checked }).groups[0].sources[0];
+        expect([s.quality, s.tags.includes('Blu-ray'), s.tags.includes('HEVC'), s.tags.includes('H.264'), s.size, s.languages])
+            .toEqual(['1080p', false, false, true, '3.67 GB', ['hi', 'en']]);
+    });
+
+    it('a dub in another language goes after the user\'s language, even at a lower quality', () => {
+        const a = answer(['1080p dub', 'Film 1080p Hindi dub audio 💾 1.4 GB'], ['720p english', 'Film 720p English 💾 1 GB']);
+        expect(bestSource([a], { language: 'en' })!.stream.name).toBe('720p english');
+    });
+
+    it('a link that did not answer in time goes after one that did, at the same quality', () => {
+        const a = answer(['1080p slow', 'Film 1080p 💾 9 GB'], ['1080p quick', 'Film 1080p 💾 9 GB']);
+        const [slow, quick] = urls(a);
+        const checked = new Map([[slow, {}], [quick, { ok: true }]]);
+        expect(bestSource([a], { checked })!.stream.name).toBe('1080p quick');
+    });
+
+    it('a slow or failed copy falls back to the same file on another server first', () => {
+        const a = answer(['1080p r2', 'Film 1080p 💾 2 GB'], ['1080p other', 'Film 1080p 💾 4 GB'], ['1080p pixeldrain', 'Film 1080p 💾 2.01 GB']);
+        const [r2] = urls(a);
+        const failed = buildSources([a]).play.find(s => s.stream.url === r2)!;
+        expect(nextSources([a], failed)!.map(s => s.stream.name)).toEqual(['1080p pixeldrain', '1080p other']);
     });
 });

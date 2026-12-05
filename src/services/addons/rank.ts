@@ -1,6 +1,8 @@
 // Which source plays first (docs/ux-overhaul.md §4). A fixed order of checks, not a points score,
 // so the "why" line can always name the check that decided. Pure.
 import type { VideoCaps } from '@/native/GlideNative';
+import { formatFileSize } from '@/utils/formatUtils';
+import type { FileFacts } from './mkv';
 import { SOURCE_TYPES, type Source } from './streams';
 
 /** A source the play record knows (§5): same addon + bingeGroup, else addon + release group + quality. */
@@ -52,8 +54,35 @@ export const ASSUMED_MOBILE_SPEED = 8e6 / 8;
  */
 export const HEADROOM = 0.5;
 
-/** A link tried with a one-byte request: it answered with video (unknown: no answer in time), and the file's real size. */
-export interface LinkCheck { ok?: boolean; bytes?: number }
+/**
+ * A link tried ([checkLink]): it answered with video (unknown: no answer in time), the file's real
+ * size, and what the file holds when it could be read.
+ */
+export interface LinkCheck extends FileFacts { ok?: boolean; bytes?: number }
+
+const CODEC_TAGS = ['HEVC', 'H.264', 'AV1'];
+const HDR_TAGS = ['HDR', 'DV', 'HDR10+'];
+
+/**
+ * The source as its file says it is: real quality, codec, size and audio languages replace the
+ * label's. A label wrong about quality or codec is not trusted for its "Blu-ray" or "WEB-DL" either.
+ */
+export function withFacts(s: Source, c?: LinkCheck): Source {
+    if (!c?.bytes && !c?.quality && !c?.audio) { return s; }
+    const wrong = (!!c.quality && c.quality !== s.quality) || (!!c.codec && s.tags.some(t => CODEC_TAGS.includes(t) && t !== c.codec));
+    const tags = s.tags.filter(t => !(wrong && SOURCE_TYPES.includes(t)) && !(c.codec && CODEC_TAGS.includes(t)) && !(c.hdr === false && HDR_TAGS.includes(t)));
+    if (c.codec) { tags.push(c.codec); }
+    if (c.hdr && !tags.some(t => HDR_TAGS.includes(t))) { tags.push('HDR'); }
+    return {
+        ...s,
+        quality: c.quality ?? s.quality,
+        tags,
+        bytes: c.bytes ?? s.bytes,
+        size: c.bytes ? formatFileSize(c.bytes) : s.size,
+        languages: c.audio ?? s.languages,
+        multi: c.audio ? c.audio.length > 1 : s.multi,
+    };
+}
 
 export interface Excluded { source: Source; reason: string }
 
@@ -104,6 +133,8 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
 function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number): number[] {
     const check = ctx.checked?.get(s.stream.url!);
     const failed = check?.ok === false || ctx.failed?.some(p => matches(s, p));
+    // Tried and no answer in time: it may play, but it starts slower than one that answered.
+    const slow = !!check && check.ok === undefined;
     const bytes = check?.bytes ?? s.bytes;
     const worked = !failed && ctx.worked?.some(p => matches(s, p));
     const lang = !ctx.language || (!s.languages.length && !s.multi) || s.multi || s.languages.includes(ctx.language) ? 0 : 1;
@@ -119,13 +150,15 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number)
         failed ? 1 : 0,
         fit,
         aboveScreen(s, ctx.screen) ? 1 : 0,
+        // A sharper copy in a language the user doesn't speak is no use: language before quality.
+        lang,
         level(s),
+        slow ? 1 : 0,
         // Among those too heavy, the lighter stalls less. Data saver: the smallest at each quality.
         fit === 2 ? need! : ctx.saveData ? bytes ?? Infinity : 0,
         worked ? 0 : 1,
         // A debrid copy already on the server starts at once; an unmarked one may still be fetched.
         s.ready === true ? 0 : 1,
-        lang,
         type < 0 ? SOURCE_TYPES.length : type,
         hdr === !!ctx.hdr ? 0 : 1,
         // The addon's own order (its seeders, cache and quality rules), then the user's addon order.

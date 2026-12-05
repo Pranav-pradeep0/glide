@@ -738,6 +738,18 @@ board's strings, then review the full list with the owner before 4.0.0.
    a small "Data saver" switch is always at the list's top right (count under the heading), its
    knob Android's Data Saver icon (Material Symbols, Apache 2.0: broken ring off, ring + plus on);
    tap/OK switches it, a snackbar confirms; TV focus still starts on the first source.
+   **Fifth check (owner, 2026-12-05; Dune: Part Two, HDHub + PenguPlay, every link tested by
+   script):** the top pick on mobile data was a Hindi-only dub; working HLS links read as dead (a
+   playlist is under 20 MB); PenguPlay labels five 1080p H.264 web copies "Blu-ray HEVC" and one
+   1080p file "4K"; one file sits on several servers at 1 to 31 Mbps; HDHub's dead and download-page
+   links looked normal. Now: the link check reads the file's first 64 KB (`mkv.ts`): a Matroska
+   track list gives the real quality (width counts: 1920×800 is 1080p), codec, HDR/Dolby Vision
+   and audio languages, which replace the label's (`withFacts()`; a label wrong on quality or codec
+   loses its Blu-ray/WEB-DL too). HLS/DASH indexes play; 429/503 is unknown. Every link is checked,
+   4 at a time, best first (Data saver on mobile data: the top 3). The user's audio language (the
+   player's setting, else the phone's) now ranks before quality; a link that didn't answer in
+   6 s goes after those that did at its quality; a failed or slow source falls back to the same
+   file (size within 2%) on another server first.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

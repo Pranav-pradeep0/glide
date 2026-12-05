@@ -3,7 +3,7 @@
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { ASSUMED_SPEED, LEVELS, matches, rankSources, type RankContext } from './rank';
+import { ASSUMED_SPEED, LEVELS, matches, rankSources, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -308,8 +308,14 @@ export const playLine = (s: Source) =>
 const untrusted = (s: Source, ctx: RankContext) =>
     ctx.checked?.get(s.stream.url!)?.ok === false || !!ctx.failed?.some(p => matches(s, p));
 
-export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}): SourcesView {
+/** Playable sources, each as its file says it is once its link was tried ([withFacts]). */
+function playable(answers: Answer[], ctx: RankContext) {
     const { play, external } = buildSources(done(answers));
+    return { play: play.map(s => withFacts(s, ctx.checked?.get(s.stream.url!))), external };
+}
+
+export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}): SourcesView {
+    const { play, external } = playable(answers, ctx);
     const { ranked, excluded } = rankSources(play, ctx);
     const loading = answers.some(a => a.state === 'loading');
     const levels = LEVELS.filter(l => play.some(s => s.quality === l));
@@ -370,7 +376,7 @@ export function externalLink(s: Stream, tv: boolean): string | undefined {
 export function linksToCheck(answers: Answer[], ctx: RankContext, n = 3): { url: string; headers?: Record<string, string> }[] {
     // Unknown sizes count as fitting here: a check is what learns their size. Otherwise a later
     // addon's sources without sizes rank below the first one's, are never checked, and stay there.
-    const { ranked } = rankSources(buildSources(done(answers)).play, { ...ctx, unknownFits: true });
+    const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
     return ranked.slice(0, n)
         .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!))
         .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
@@ -382,7 +388,7 @@ export function linksToCheck(answers: Answer[], ctx: RankContext, n = 3): { url:
  * ready, all too heavy), the addons' first one: the user pressed Play.
  */
 export function bestSource(answers: Answer[], ctx: RankContext = {}): Source | null {
-    const { play } = buildSources(done(answers));
+    const { play } = playable(answers, ctx);
     return rankSources(play, ctx).ranked[0] ?? play[0] ?? null;
 }
 
@@ -396,14 +402,17 @@ export function nextFeed(answers: Answer[], source: Source): Source[] | undefine
 
 /**
  * A film or episode's sources to fall back to (§6): first the trusted ones at the failed source's
- * quality (the user chose that quality, or the ranking did for the connection), then the ranked
- * rest, best first; none if it's the only one.
+ * quality (the user chose that quality, or the ranking did for the connection), the same file on
+ * another server first (addons often list one file on several, at very different speeds), then
+ * the ranked rest, best first; none if it's the only one.
  */
 export function nextSources(answers: Answer[], source: Source, ctx: RankContext = {}): Source[] | undefined {
-    const { play } = buildSources(done(answers));
+    const { play } = playable(answers, ctx);
+    const me = play.find(s => s.stream.url === source.stream.url) ?? source;
     const rest = rankSources(play, ctx).ranked.filter(s => s.stream.url !== source.stream.url);
-    const same = rest.filter(s => s.quality === source.quality && !untrusted(s, ctx));
-    const out = [...same, ...rest.filter(s => !same.includes(s))];
+    const same = rest.filter(s => s.quality === me.quality && !untrusted(s, ctx));
+    const twin = (s: Source) => !!s.bytes && !!me.bytes && Math.abs(s.bytes - me.bytes) < me.bytes * 0.02;
+    const out = [...same.filter(twin), ...same.filter(s => !twin(s)), ...rest.filter(s => !same.includes(s))];
     return out.length ? out : undefined;
 }
 

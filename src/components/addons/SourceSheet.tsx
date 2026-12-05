@@ -62,9 +62,10 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         return () => abort.current?.abort();
     }, [ask, enabled, round]);
 
-    // A new top (more answers, a result, another connection) gets tried too; each link once.
+    // Every link gets tried, best first, so dead ones and wrong labels show before a tap; each once.
+    // Data saver on mobile data: the top 3 only (64 KB each).
     useEffect(() => {
-        if (answers && ranking && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking)); }
+        if (answers && ranking && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking, ranking.saveData ? 3 : Infinity)); }
     }, [answers, ranking, meta]);
 
     // After Stop the controller is spent: a Retry gets a new one.
