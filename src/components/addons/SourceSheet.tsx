@@ -306,8 +306,11 @@ function DataSaverSwitch() {
     const knob = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
     const flip = () => {
         setOn(!on);
-        showSnackbar({ text: `${on ? 'Data saver off' : 'Data saver on'}
-On mobile data, choose the smallest file at each quality.` });
+        showSnackbar({
+            text: on ? 'Data saver off' : 'Data saver on',
+            detail: 'On mobile data, choose the smallest file at each quality.',
+            icon: <DataIcon size={20} color="#FFFFFF" off={on} />,
+        });
     };
     return (
         <Touchable

@@ -984,6 +984,10 @@ export function SortButton<K extends string>({ options, value, onChange, title =
 
 interface SnackbarMessage {
     text: string;
+    /** A second line under `text`, which then reads as a bold title. */
+    detail?: string;
+    /** At the left, e.g. the icon of the setting just switched. */
+    icon?: React.ReactNode;
     action?: string;
     onAction?: () => void;
     /** Paired haptic: `confirm` for success, `reject` for failure. */
@@ -1079,7 +1083,7 @@ export function SnackbarHost({ bottomOffset = 0, aboveBottomBar }: { bottomOffse
             swipe.value = 0;
             shown.value = withSpring(1, motion.spatial);
             // Long enough to read: "Sleep timer set" 2 s, a two-line explanation ~3.5 s.
-            timer = setTimeout(hide, m.action ? 5000 : Math.min(5000, Math.max(2000, m.text.length * 50)));
+            timer = setTimeout(hide, m.action ? 5000 : Math.min(5000, Math.max(2000, (m.text.length + (m.detail?.length ?? 0)) * 50)));
         };
         snackbarListeners.push(listener);
         return () => {
@@ -1109,7 +1113,15 @@ export function SnackbarHost({ bottomOffset = 0, aboveBottomBar }: { bottomOffse
                     accessibilityLiveRegion="polite"
                     accessibilityHint="Dismisses the message"
                 >
-                    <Text style={[type.body, styles.snackText, { color: colors.text }]} numberOfLines={2}>{message.text}</Text>
+                    {message.icon}
+                    {message.detail ? (
+                        <View style={styles.snackText}>
+                            <Text style={[type.row, styles.snackTitle, { color: colors.text }]}>{message.text}</Text>
+                            <Text style={[type.caption, { color: colors.textSecondary }]}>{message.detail}</Text>
+                        </View>
+                    ) : (
+                        <Text style={[type.body, styles.snackText, { color: colors.text }]} numberOfLines={2}>{message.text}</Text>
+                    )}
                     {message.action && (
                         <Button
                             variant="ghost"
@@ -1345,4 +1357,5 @@ const styles = StyleSheet.create({
         gap: metrics.space.sm,
     },
     snackText: { flex: 1, paddingVertical: metrics.space.md },
+    snackTitle: { fontWeight: '600' },
 });
