@@ -1849,8 +1849,9 @@ export default function VideoPlayerScreen({ route }: Props) {
             {/* Controls - hide in PIP mode. Mounted while hidden so they can fade out. */}
             {!pipPresentationActive && (
                 <PlayerControls
-                    // The "trying another source" notice is the waiting screen: nothing to control under it.
-                    showControls={controlsShown && !switching}
+                    // Nothing to control before the first frame: the loading screen (board page 2, no
+                    // controls) has Cancel and All sources; switching has its own buttons.
+                    showControls={controlsShown && !switching && !loading}
                     title={displayTitle.title}
                     subtitle={joinMeta(displayTitle.detail, albumName) || undefined}
                     videoEnhancement={settingsHook.settings.videoEnhancement}
