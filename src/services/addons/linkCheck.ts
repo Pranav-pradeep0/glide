@@ -201,7 +201,8 @@ export function measureLinks(links: Link[], net: string) {
         const c = results.get(key);
         if (!c?.media || c.bps !== undefined || pending.has(key)) { continue; }
         pending.add(key);
-        queue.push({ ...link, key, speed: c.media });
+        // Ahead of the link checks still waiting: Recommended needs these, and a film has 100+ links.
+        queue.unshift({ ...link, key, speed: c.media });
     }
     next();
 }
@@ -243,4 +244,6 @@ function next() {
 export const LinkChecks = {
     subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; },
     version: () => version,
+    /** Tests still running or waiting. */
+    busy: () => running > 0 || queue.length > 0,
 };

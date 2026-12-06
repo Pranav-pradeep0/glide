@@ -2,7 +2,7 @@
 // asked at once, Recommended, quality tabs, every source by addon in one row layout, Stop and Retry,
 // "Open in another app". Inline under a film's Play on phones, a sheet for an episode; on TV the
 // sheet is the "Choose a source" panel at the right, for films too.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -12,7 +12,7 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { checkLinks, forgetLinks, measureLinks } from '@/services/addons/linkCheck';
+import { LinkChecks, checkLinks, forgetLinks, measureLinks } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import {
     autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, linksToMeasure, qualityLabel, sourcesView, type Answer, type SourcesView,
@@ -146,7 +146,9 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
-    const bones = useAfter(waiting, 300);
+    // Recommended waits for link and speed tests too, which run on after the addons answer.
+    const testing = useSyncExternalStore(LinkChecks.subscribe, LinkChecks.busy);
+    const bones = useAfter(waiting || (testing && view.recommended.length === 0), 300);
     const focusUrl = focusFirst ? (view.recommended[0]?.stream.url ?? view.lastPlayed?.stream.url ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
     const openOutside = (s: Source) => {
         const link = externalLink(s.stream, IS_TV);
