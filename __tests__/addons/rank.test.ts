@@ -202,15 +202,17 @@ describe('fallback order and link checks', () => {
         expect(linksToCheck([first, later], ctx).map(l => l.url)).toEqual([buildSources([later]).play[0].stream.url]);
     });
 
-    it('speed-tests one file once, however many addons list it (Everything Everywhere: 4 of 8 tests on one file)', () => {
-        const answers = [answer('a', ['1080p same', '💾 9 GB']), answer('b', ['1080p same again', '💾 9 GB'], ['1080p other', '💾 3 GB'])];
-        const [a, b, other] = buildSources(answers).play.map(s => s.stream.url!);
-        const checked = new Map([
-            [a, { ok: true, startMs: 900, media: 'https://pd/file/X?download' }],
+    it("speed-tests each quality's pick, one file once (Everything Everywhere: 4 of 8 tests on one file)", () => {
+        const answers = [answer('a', ['1080p same', '💾 9 GB']), answer('b', ['1080p same again', '💾 9 GB'], ['720p other', '💾 1 GB'], ['720p more', '💾 1 GB'])];
+        const [a, b, other, more] = buildSources(answers).play.map(s => s.stream.url!);
+        const checked = new Map<string, object>([
+            [a, { ok: true, startMs: 900, media: 'https://pd/file/X?download', bps: 0 }],
             [b, { ok: true, startMs: 900, media: 'https://pd/file/X' }],
             [other, { ok: true, startMs: 900, media: 'https://pd/file/Y' }],
+            [more, { ok: true, startMs: 900, media: 'https://pd/file/Z' }],
         ]);
-        expect(linksToMeasure(answers, { runtimeMin: 120, checked }).map(l => l.url)).toEqual([a, other]);
+        // 1080p: its file was measured (as another link), so it is not tested again; 720p: its best copy only.
+        expect(linksToMeasure(answers, { runtimeMin: 120, checked: checked as never })).toEqual([{ url: other, headers: undefined }]);
     });
 });
 

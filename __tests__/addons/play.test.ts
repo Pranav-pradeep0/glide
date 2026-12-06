@@ -258,9 +258,30 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
     const tried = (startMs: Record<string, number | undefined>) =>
         ({ checked: new Map(Object.entries(startMs).map(([u, ms]) => [u, ms === undefined ? {} : { ok: true, startMs: ms, bps: 1e8 }])) });
 
-    it('only sources tried and quick to bring their video, best first, up to 3; no reason labels', () => {
+    it('one pick per quality, best quality first, up to 3: tried and quick to bring their video; no reason labels', () => {
         const v = sourcesView(answers, null, undefined, tried({ 'https://1': 900, 'https://2': 1200, 'https://3': 700, 'https://4': 400 }));
-        expect(v.recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://1', 'https://3']);
+        expect(v.recommended.map(s => s.quality)).toEqual(['1080p', '720p', 'SD']);
+        expect(v.recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://3', 'https://4']);
+    });
+
+    it('a quality whose only quick copy measured too slow still has its row; a copy that carries it wins', () => {
+        const slow = { ok: true, startMs: 800, bps: 0.2e6 }; // 6.2 GB over 2 h needs 0.86 MB/s
+        const fast = { ok: true, startMs: 900, bps: 3e6 };
+        const only = new Map<string, object>([['https://2', slow], ['https://3', fast]]);
+        expect(sourcesView(answers, null, undefined, { runtimeMin: 120, checked: only }).recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://3']);
+        const both = new Map<string, object>([['https://2', slow], ['https://1', fast], ['https://3', fast]]);
+        expect(sourcesView(answers, null, undefined, { runtimeMin: 120, checked: both }).recommended.map(s => s.stream.url)).toEqual(['https://1', 'https://3']);
+    });
+
+    it('sharper than the screen comes after the rest; a Recommended language leaves out copies known to be in another', () => {
+        const all = [done('a', [uhd.stream, best.stream, small.stream, sd.stream].map(st => ({ ...st })))];
+        const v = sourcesView(all, null, undefined, { screen: 1080, ...tried({ 'https://5': 900, 'https://1': 900, 'https://3': 900, 'https://4': 900 }) });
+        expect(v.recommended.map(s => s.quality)).toEqual(['1080p', '720p', 'SD']);
+        const hindi = src('https://8', '1080p', 'Film.1080p.WEB-DL.Hindi 💾 2 GB');
+        const english = src('https://9', '720p', 'Film.720p.WEB.English 💾 1 GB');
+        const lang = sourcesView([done('a', [hindi.stream, english.stream].map(st => ({ ...st })))], null, undefined,
+            { language: 'en', ...tried({ 'https://8': 900, 'https://9': 900 }) });
+        expect(lang.recommended.map(s => s.stream.url)).toEqual(['https://9']);
     });
 
     it('quality first: a 1080p that starts in 4 s is recommended before an SD that starts in half a second', () => {
@@ -274,7 +295,7 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(sourcesView(answers, null).recommended).toEqual([]);
     });
 
-    it('measured too slow to carry it: listed, not recommended, and the next copy that can carry it is', () => {
+    it('measured too slow to carry it: the next copy at its quality that can carry it is recommended instead', () => {
         const checked = new Map<string, object>([
             ['https://2', { ok: true, startMs: 800, bps: 0.2e6 }], // 6.2 GB over 2 h needs 0.86 MB/s
             ['https://1', { ok: true, startMs: 900, bps: 3e6 }],

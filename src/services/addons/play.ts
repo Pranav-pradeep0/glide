@@ -3,7 +3,7 @@
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { ASSUMED_SPEED, carries, fileOf, LEVELS, matches, rankSources, startsInTime, withFacts, type RankContext } from './rank';
+import { aboveScreen, ASSUMED_SPEED, carries, fileOf, LEVELS, matches, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -262,19 +262,23 @@ const twins = (a: Source, b: Source) =>
     a.quality === b.quality && !!a.bytes && !!b.bytes && Math.abs(a.bytes - b.bytes) < a.bytes * 0.02;
 
 /**
- * §3 Recommended for this device: the best-ranked sources (best quality first) that were tried,
- * brought their video in time to start ([START_LIMIT_MS]) and measured fast enough to play through
- * ([carries]); one copy of each file, up to 3. Untried or unmeasured: never recommended, since a
- * label can't say it plays.
+ * §3 Recommended for this device (owner, 2026-12-06): one pick per quality, best quality first, up
+ * to 3 (1080p, 720p, SD), so the rows are a real choice and stay put while speeds change. Each is the
+ * best-ranked copy at its quality that was tried and brought its video in time ([START_LIMIT_MS]):
+ * one that fits the connection first (its speed test, else its size), one measured too slow only
+ * when no other copy at that quality starts; the player's messages move on if it fails. Sharper than the screen comes last; with a Recommended language,
+ * copies known to be in another one are left out. Untried: never recommended.
  */
 function recommendedPicks(ranked: Source[], ctx: RankContext): Source[] {
-    const out: Source[] = [];
+    const spoken = !!ctx.language && ranked.some(s => s.languages.includes(ctx.language!));
+    const other = (s: Source) => spoken && !s.multi && s.languages.length > 0 && !s.languages.includes(ctx.language!);
+    const pick = new Map<string, Source>();
     for (const s of ranked) {
-        if (out.length === 3) { break; }
-        const c = ctx.checked?.get(s.stream.url!);
-        if (startsInTime(c) && carries(s, c, ctx.runtimeMin) && !out.some(o => twins(o, s))) { out.push(s); }
+        if (!pick.has(s.quality) && startsInTime(ctx.checked?.get(s.stream.url!)) && !other(s)) { pick.set(s.quality, s); }
     }
-    return out;
+    const levels = LEVELS.filter(l => pick.has(l));
+    return [...levels.filter(l => !aboveScreen(pick.get(l)!, ctx.screen)), ...levels.filter(l => aboveScreen(pick.get(l)!, ctx.screen))]
+        .slice(0, 3).map(l => pick.get(l)!);
 }
 
 const PICTURE: [string, string][] = [['DV', 'Dolby Vision'], ['HDR10+', 'HDR10+'], ['HDR', 'HDR']];
@@ -360,31 +364,41 @@ export function externalLink(s: Stream, tv: boolean): string | undefined {
     return link && /^(https?|intent):/i.test(link) ? link : undefined;
 }
 
-/** §4: the top `n` ranked links not tried yet ([checkLinks]); not-ready ones never (a request could start their download). */
+/**
+ * The best-ranked source at each quality first (in Recommended's order), then the rest as ranked:
+ * what to try first, so each quality's pick is known soon ([recommendedPicks]).
+ */
+function headsFirst(ranked: Source[], screen?: number): Source[] {
+    const all = LEVELS.flatMap(l => ranked.find(s => s.quality === l) ?? []);
+    const heads = [...all.filter(s => !aboveScreen(s, screen)), ...all.filter(s => aboveScreen(s, screen))];
+    return [...heads, ...ranked.filter(s => !heads.includes(s))];
+}
+
+/** §4: the top `n` links to try, each quality's best first, not tried yet ([checkLinks]); not-ready ones never (a request could start their download). */
 export function linksToCheck(answers: Answer[], ctx: RankContext, n = 3): { url: string; headers?: Record<string, string> }[] {
     // Unknown sizes count as fitting here: a check is what learns their size. Otherwise a later
     // addon's sources without sizes rank below the first one's, are never checked, and stay there.
     const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
-    return ranked.slice(0, n)
+    return headsFirst(ranked, ctx.screen).slice(0, n)
         .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!))
         .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 
 /**
- * §4: links to speed-test ([measureLinks]): the top `n`, best quality first, among those that started
- * in time and aren't measured yet; untested ones count as fast enough, so the best are tested first
- * and a slow one drops away for the next. At most `cap` per title: each costs 1 MB. One file, one
- * test ([fileOf]; its copies share the result, [checkedLinks]): addons often list the same file,
- * which took 4 of Dune's 8.
+ * §4: links to speed-test ([measureLinks]): Recommended's picks as they would be if every untested
+ * link were fast enough, not measured yet; one measured too slow drops away for the next copy at
+ * its quality. At most `cap` per title: each costs 1 MB. One file, one test ([fileOf]; its copies
+ * share the result, [checkedLinks]): addons often list the same file, which took 4 of Dune's 8.
  */
 export function linksToMeasure(answers: Answer[], ctx: RankContext, n = 3, cap = 8): { url: string; headers?: Record<string, string> }[] {
-    const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
+    const fast = { ...ctx, unknownFits: true };
+    const { ranked } = rankSources(playable(answers, ctx).play, fast);
     const check = (s: Source) => ctx.checked?.get(s.stream.url!);
     const file = (s: Source) => fileOf(check(s)?.media ?? s.stream.url!);
-    if (new Set(ranked.filter(s => check(s)?.bps !== undefined).map(file)).size >= cap) { return []; }
-    const seen = new Set<string>();
-    return ranked.filter(s => startsInTime(check(s)) && !seen.has(file(s)) && !!seen.add(file(s))).slice(0, n)
-        .filter(s => check(s)?.bps === undefined)
+    const measured = new Set(ranked.filter(s => check(s)?.bps !== undefined).map(file));
+    if (measured.size >= cap) { return []; }
+    return recommendedPicks(ranked.filter(s => !untrusted(s, ctx)), fast).slice(0, n)
+        .filter(s => !measured.has(file(s)))
         .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 
