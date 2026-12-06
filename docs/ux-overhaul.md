@@ -827,6 +827,23 @@ board's strings, then review the full list with the owner before 4.0.0.
    yet); Parasite has no quick English copy, so its own Korean copies win; Tulsa King and Game of
    Thrones: HDHub's server slowed mid-episode. Phone changes undone (Termux all-files access,
    battery exemption, background-process limit back to standard).
+   **Recommended, one per quality (owner, 2026-12-06):** three 1080p copies (or 1080p, 1080p, 720p)
+   changed with every speed test. Now one pick per quality, best first, up to 3 (1080p, 720p, SD):
+   the best-ranked copy at that quality that started in time; one that fits the connection first,
+   one measured too slow only when no other copy at that quality starts (the player's messages
+   move on if it fails); sharper than the screen last; a Recommended language leaves out copies
+   known to be in another. Link checks and speed tests go to each quality's pick first. Corpus:
+   top pick good on 23 of 40 titles (was 21); Everything Everywhere now gets picks; Parasite's and
+   Pushpa 2's 1080p picks start near the 10 s limit and failed in the harness. Board frame updated.
+   **Player messages built to the board (page 2), 2026-12-06:** loading screen (picture, title,
+   "Loading · 1080p · HdHub"; after 8 s "Taking longer than expected" + All sources), Resuming
+   screen (position bar, Cancel), failed start (dimmed picture, countdown ring, Play next / All
+   sources), Frequent buffering card (smoother source named, "Switch to 720p" / "Keep watching",
+   line draining over 20 s), error card (blurred picture, no Retry, code in a box under Details),
+   "{App} closed" card, and the Resume / Start over question retired: a resumed video plays at
+   once with a "Resumed at 4:53" card (Start over, Recap when one can be made) for 8 s of play;
+   after a 5+ min pause it comes back. Phone uses the TV frames' layout (no phone frame for the
+   loading screen). Not yet checked on the TV.
    Still open: the "child already has a parent" crash (owner to describe what they were doing)
    and other problems the owner has found.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode

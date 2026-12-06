@@ -528,7 +528,7 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         expect(host(second.videoPath)).toBe('/fallback/resolve/gf%3Athree');
         expect(second.addon.tries).toEqual({ n: 2, of: 4, why: 'error' });
         expect(second.addon.bytes).toBe(1.6e9);
-        expect(play.switchText(second.addon, 5)).toEqual({ title: 'Source unavailable', detail: `Playing ${play.sourceLine(second.addon)} in 5 s · 2 of 3` });
+        expect(play.switchText(second.addon, 5)).toEqual({ title: 'Source unavailable', detail: 'Playing the next source in 5 s · 2 of 3' });
         expect(play.sourceLine(second.addon)).toBe('1080p · Mock fallback');
         const third = play.fallbackParams(second, 'notReady');
         expect(host(third.videoPath)).toBe('/fallback/hang/gf%3Athree');

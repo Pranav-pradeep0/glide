@@ -123,6 +123,8 @@ export interface AddonPlayContext {
     videoId: string;
     title: string;
     poster?: string;
+    /** A wide picture (the episode's still, else the title's backdrop): behind the player's messages. */
+    background?: string;
     season?: number;
     episode?: number;
     bingeGroup?: string;

@@ -17,8 +17,9 @@ describe('describePlayerError', () => {
     });
 
     it('names the app that sent a local stream when it stops', () => {
-        expect(describePlayerError('SOURCE_APP_STOPPED', undefined, 'Stremio')).toEqual({ title: 'Stremio stopped', body: 'Open it again to keep watching.' });
-        expect(describePlayerError('SOURCE_APP_STOPPED').title).toBe('The app that sent this video stopped');
+        expect(describePlayerError('SOURCE_APP_STOPPED', undefined, 'Stremio', undefined, '4:53'))
+            .toEqual({ title: 'Stremio closed', body: 'Open Stremio again to continue watching from 4:53.' });
+        expect(describePlayerError('SOURCE_APP_STOPPED').title).toBe('The app that sent this video closed');
     });
 
     it('names the share when it drops', () => {

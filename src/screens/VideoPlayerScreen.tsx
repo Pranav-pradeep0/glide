@@ -35,7 +35,7 @@ import { confirmUnsave } from '@/components/VideoOptionsBottomSheet';
 import { PlayerErrorCard } from '@/components/VideoPlayer/PlayerErrorCard';
 import { UpNextCard, UP_NEXT_COUNTDOWN_MS } from '@/components/VideoPlayer/UpNextCard';
 import { SkipChapterButton } from '@/components/VideoPlayer/SkipChapterButton';
-import { PlayerNotice } from '@/components/VideoPlayer/PlayerNotice';
+import { BufferingCard, ResumedCard, SLOW_MS, SwitchingScreen, useAfter, WaitingScreen } from '@/components/VideoPlayer/PlayerMessages';
 import { findSkips, skipIndexAt } from '@/utils/skipChapters';
 import { isEnhancementError } from '@/utils/playerErrors';
 import { cutoutInset, type CutoutRect } from '@/utils/cutoutInset';
@@ -48,7 +48,7 @@ import { TrackSelector } from '@/components/TrackSelector';
 import { FloatingSyncPanel } from '@/components/FloatingSyncPanel';
 import { useSubtitleAutoSync } from '@/hooks/video-player/useSubtitleAutoSync';
 import { RecapModal } from '@/components/VideoPlayer/RecapModal';
-import { ResumeModal } from '@/components/VideoPlayer/ResumeModal';
+import { RESUMED_CARD_MS } from '@/hooks/video-player/useResumePlayback';
 import { getResumablePosition } from '@/utils/playbackResume';
 
 // Hooks
@@ -94,7 +94,7 @@ import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
-import { fallbackParams, fasterParams, historyKey, insteadParams, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
+import { fallbackParams, fasterParams, historyKey, insteadParams, sourceLine, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
 import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
 import { PlayRecord, rankContext } from '@/services/addons/playRecord';
@@ -613,13 +613,12 @@ export default function VideoPlayerScreen({ route }: Props) {
     const resume = useResumePlayback({
         noResume,
         resumePosition: promptPosition,
-        savedDuration: player.state.duration > 0 ? player.state.duration : savedDuration,
         imdbId,
         albumName,
         isRecapEligible: recap.isRecapEligible,
-        recapChecked: recap.recapChecked,
         recapVisible: recap.recapVisible,
         isPaused: player.state.paused,
+        started: player.state.isVideoLoaded,
         // The prompt holds the player paused and muted, and nobody can answer it in PiP: a
         // PiP skip to a part-watched video played silently. Such a skip resumes instead.
         // A source tried after another failed opens where that one was, without asking again.
@@ -685,7 +684,6 @@ export default function VideoPlayerScreen({ route }: Props) {
 
     const {
         resumeModalVisible,
-        closeResumeModal,
         resumeModalData,
         handleResumeModalAction,
     } = resume;
@@ -1151,7 +1149,6 @@ export default function VideoPlayerScreen({ route }: Props) {
         setCustomEqualizerBands([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     }, [setEqualizerPreset, setCustomEqualizerBands]);
     const handleToggleShake = useCallback(() => updateSettings({ shakeEnabled: !shakeEnabled }), [updateSettings, shakeEnabled]);
-    const handleResumeResume = useCallback(() => handleResumeModalAction('resume'), [handleResumeModalAction]);
     const handleResumeRestart = useCallback(() => handleResumeModalAction('restart'), [handleResumeModalAction]);
     const handleResumeRecap = useCallback(() => handleResumeModalAction('recap'), [handleResumeModalAction]);
 
@@ -1266,6 +1263,15 @@ export default function VideoPlayerScreen({ route }: Props) {
     useEffect(() => {
         if (giveUp && addon) { chooseSource(addon.videoId, tried ? 'failed' : 'notReady'); }
     }, [giveUp, addon, tried, chooseSource]);
+    // Never black while it loads (board page 2): the picture, the title and what is loading, after a
+    // moment (a local file opens before it would show). After 8 s an addon play offers All sources.
+    const loading = !started && !errorText && !giveUp;
+    // Where the video was when an error came: "continue watching from 4:53" (the sending app closed).
+    const [stoppedAt, setStoppedAt] = React.useState<string>();
+    const { currentTimeRef } = player;
+    useEffect(() => { if (errorText) { setStoppedAt(formatTime(currentTimeRef.current)); } }, [errorText, currentTimeRef]);
+    const waitShown = useAfter(loading, 400);
+    const waitSlow = useAfter(loading, SLOW_MS);
     // Choose another source, Cancel: within 2 minutes that says this one didn't do (§5).
     const openedAt = useRef(0);
     useEffect(() => { openedAt.current = Date.now(); }, []);
@@ -1290,18 +1296,20 @@ export default function VideoPlayerScreen({ route }: Props) {
         const id = setTimeout(() => setBufferAsk('ask'), LONG_STALL_MS);
         return () => clearTimeout(id);
     }, [stalled, seekSettledUntilRef]);
+    // The card names the smoother source it would switch to (board page 2), chosen as it shows.
+    const [smoother, setSmoother] = React.useState<typeof route.params | null>(null);
     useEffect(() => {
         if (bufferAsk !== 'ask') { return; }
+        setSmoother(fasterParams(route.params, downloadBpsRef.current, durationShared.value, PlayRecord.speed(network().kind)));
         const id = setTimeout(() => setBufferAsk('done'), BUFFER_PROMPT_MS);
         return () => clearTimeout(id);
-    }, [bufferAsk]);
+    }, [bufferAsk, route.params, downloadBpsRef, durationShared]);
     const switchFaster = useCallback(() => {
         setBufferAsk('done');
-        const next = fasterParams(route.params, downloadBpsRef.current, durationShared.value, PlayRecord.speed(network().kind));
-        if (!next) { switchSource(); return; }
+        if (!smoother) { switchSource(); return; }
         if (Date.now() - openedAt.current < SWITCHED_MS) { noteOutcome(false); }
-        hopTo(next);
-    }, [route.params, downloadBpsRef, durationShared, switchSource, noteOutcome, hopTo]);
+        hopTo(smoother);
+    }, [smoother, switchSource, noteOutcome, hopTo]);
 
     // Up next starts looking for the next episode's source, so Play rarely waits.
     const advancing = useRef(false);
@@ -1553,11 +1561,10 @@ export default function VideoPlayerScreen({ route }: Props) {
             if (isExternalOpen && front !== undefined && front !== 'VideoPlayerActivity') {
                 return false;
             }
-            // Panels, the sync panel, Recap and Continue watching are all views in this window,
+            // Panels, the sync panel and Recap are all views in this window,
             // not Modals, so Back closes them here, topmost first. An open panel with a back
             // arrow (a sub-page, or opened from Playback) steps back like the arrow does.
             if (recapVisible) { closeRecap(); return true; }
-            if (resumeModalVisible) { closeResumeModal(); return true; }
             if (syncPanelType) { setSyncPanelType(null); return true; }
             if (anyPanelOpen(ui.state) && panelBack.current) { panelBack.current(); return true; }
             if (anyPanelOpen(ui.state)) { closeAllPanels(); return true; }
@@ -1573,7 +1580,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         return () => backHandler.remove();
     }, [
         handleGoBack, isInPipMode, isExternalOpen, syncPanelType, closeAllPanels, ui.state, recapVisible,
-        closeRecap, resumeModalVisible, closeResumeModal, upNextShown, hideControls, ui.showLockIconTemporarily, bufferAsk,
+        closeRecap, upNextShown, hideControls, ui.showLockIconTemporarily, bufferAsk,
     ]);
 
     // Navigation beforeRemove
@@ -1583,7 +1590,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     }, [navigation, exitPlayer]);
 
     // Controls only auto-hide while playing and not scrubbing.
-    const displayPaused = player.state.paused || resumeModalVisible || recapVisible;
+    const displayPaused = player.state.paused || recapVisible;
     const controlsShown = ui.state.controlsVisible && !ui.state.locked;
     const { setAutoHideBlocked } = ui;
     useEffect(() => {
@@ -1715,9 +1722,9 @@ export default function VideoPlayerScreen({ route }: Props) {
                     <AnimatedVideoView
                         ref={player.videoRef}
                         source={source}
-                        paused={player.state.paused || resumeModalVisible || recapVisible}
+                        paused={player.state.paused || recapVisible}
                         rate={effectivePlaybackRate}
-                        muted={settingsHook.settings.muted || resumeModalVisible}
+                        muted={settingsHook.settings.muted}
                         // "End of video" sleep needs the end, which native looping never reaches.
                         repeat={settingsHook.settings.repeat && settingsHook.settings.sleepTimer !== -1}
                         // TVs draw video on a hardware plane that ignores display modes, and the GPU
@@ -1799,6 +1806,22 @@ export default function VideoPlayerScreen({ route }: Props) {
                 <View
                     style={styles.nightMode}
                     pointerEvents="none"
+                />
+            )}
+
+            {/* Loading: the picture and what is loading, under the controls (board page 2) */}
+            {!pipPresentationActive && waitShown && !switching && (
+                <WaitingScreen
+                    picture={addon?.background ?? addon?.poster}
+                    title={addon?.title ?? displayTitle.title}
+                    source={addon ? sourceLine(addon) : undefined}
+                    resuming={!noResume && (resumePosition ?? 0) > 15 ? {
+                        line: [addon?.episode !== undefined ? `S${addon.season ?? 1} E${addon.episode}` : displayTitle.detail, formatTime(resumePosition ?? 0)].filter(Boolean).join(' · '),
+                        progress: savedDuration ? (resumePosition ?? 0) / savedDuration : undefined,
+                    } : undefined}
+                    slow={waitSlow && !!addon}
+                    onAllSources={addon ? switchSource : undefined}
+                    onCancel={handleGoBack}
                 />
             )}
 
@@ -2080,39 +2103,39 @@ export default function VideoPlayerScreen({ route }: Props) {
                 </View>
             )}
 
-            {/* Continue watching: mounted throughout, so it fades out */}
-            {!pipPresentationActive && !noResume && (
-                <View style={styles.overlayWrapper} pointerEvents="box-none">
-                    <ResumeModal
-                        visible={resumeModalVisible}
-                        formattedResumeTime={resumeModalData?.formattedTime || ''}
-                        remainingTime={resumeModalData?.remainingTime}
-                        finishByTime={resumeModalData?.finishByTime}
-                        showRecapOption={!!resumeModalData?.showRecap}
-                        isGeneratingRecap={isGeneratingRecap}
-                        recapChecking={!!resumeModalData?.recapChecking}
-                        onResume={handleResumeResume}
-                        onRestart={handleResumeRestart}
-                        onRecap={handleResumeRecap}
-                        onClose={closeResumeModal}
-                    />
-                </View>
+            {/* Resumed: it plays at once; Start over and Recap for a few seconds (board page 2). */}
+            {!pipPresentationActive && !noResume && resumeModalVisible && started && !upNextShown && !recapVisible && resumeModalData && (
+                <ResumedCard
+                    at={resumeModalData.formattedTime}
+                    line={[displayTitle.detail, displayTitle.title].filter(Boolean).join(' · ')}
+                    onStartOver={handleResumeRestart}
+                    onRecap={resumeModalData.showRecap ? handleResumeRecap : undefined}
+                    ms={RESUMED_CARD_MS}
+                    held={displayPaused}
+                    bottom={effectiveInsets.bottom + (controlsShown ? 96 : 0)}
+                    left={effectiveInsets.left}
+                />
             )}
 
             {!pipPresentationActive && !!switching && hop && (
-                <PlayerNotice
-                    {...switching}
-                    place="center"
-                    actions={[{ label: 'Play next', onPress: () => hopTo(hop) }, { label: 'All sources', onPress: switchSource }]}
+                <SwitchingScreen
+                    picture={addon?.background ?? addon?.poster}
+                    title={addon?.title ?? displayTitle.title}
+                    heading={switching.title}
+                    detail={switching.detail}
+                    secondsLeft={autoNext ? left ?? SWITCH_DELAY_S : undefined}
+                    total={SWITCH_DELAY_S}
+                    onPlayNext={() => hopTo(hop)}
+                    onAllSources={switchSource}
                 />
             )}
-            {/* Not over the "trying another source" notice: that one is already switching. */}
+            {/* Not over the "trying another source" screen: that one is already switching. */}
             {!pipPresentationActive && bufferAsk === 'ask' && !hop && (
-                <PlayerNotice
-                    title="Frequent buffering"
-                    detail="Another source may play more smoothly."
-                    place="corner"
-                    actions={[{ label: 'Switch source', onPress: switchFaster }, { label: 'Dismiss', onPress: () => setBufferAsk('done') }]}
+                <BufferingCard
+                    smoother={smoother?.addon ? { ...tryInsteadText(smoother.addon), onSwitch: switchFaster } : undefined}
+                    onAllSources={switchFaster}
+                    onKeepWatching={() => setBufferAsk('done')}
+                    ms={BUFFER_PROMPT_MS}
                     bottom={effectiveInsets.bottom + (controlsShown ? 96 : 0)}
                     right={effectiveInsets.right}
                 />
@@ -2128,6 +2151,9 @@ export default function VideoPlayerScreen({ route }: Props) {
                     onChooseSource={addon ? switchSource : undefined}
                     format={addon?.format}
                     tryInstead={instead ? { ...tryInsteadText(instead), onPlay: () => { const next = insteadParams(route.params); if (next) { hopTo(next); } } } : undefined}
+                    picture={addon?.background ?? addon?.poster}
+                    started={started}
+                    position={stoppedAt}
                     onClose={handleGoBack}
                 />
             )}

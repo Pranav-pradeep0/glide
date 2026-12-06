@@ -3,9 +3,10 @@ import { Linking, StyleSheet, Text, View, type HostInstance } from 'react-native
 import Feather from '@react-native-vector-icons/feather';
 import { Button } from '@/components/ui';
 import { metrics, playerTheme, type } from '@/theme/theme';
-import { describePlayerError, retryHelps } from '@/utils/playerErrors';
+import { describePlayerError } from '@/utils/playerErrors';
 import { useTvFocusScope } from '@/hooks/video-player/useTvRemote';
 import { IS_TV } from '@/utils/tv';
+import { Backdrop, cardStyle } from './PlayerMessages';
 
 const { colors } = playerTheme;
 
@@ -23,16 +24,21 @@ interface Props {
     format?: string;
     /** An addon play: the next source, offered in the card with its own Play (board page 2). */
     tryInstead?: { quality: string; badges: string[]; line: string; onPlay: () => void };
+    /** An addon play's picture, blurred behind the card before the video has started. */
+    picture?: string;
+    started?: boolean;
+    /** Where the video stopped ("4:53"): the sending app closed, continue from here. */
+    position?: string;
     onClose: () => void;
 }
 
 /** Sits over the video, outside the auto-hiding controls, so it stays until acted on. */
-export function PlayerErrorCard({ code, server, sourceApp, onRetry, onNext, onChooseSource, format, tryInstead, onClose }: Props) {
+export function PlayerErrorCard({ code, server, sourceApp, onRetry, onNext, onChooseSource, format, tryInstead, picture, started, position, onClose }: Props) {
     const addon = !!onChooseSource;
-    const { title, body } = describePlayerError(code, server, sourceApp, addon ? { format } : undefined);
+    const { title, body } = describePlayerError(code, server, sourceApp, addon ? { format } : undefined, position);
     // Addon plays: the code is for reports, behind Details.
     const [details, setDetails] = useState(!addon);
-    // The sender is gone: closing hands the stop point back to it, so Close leads.
+    // The sender is gone: closing hands the stop point back to it, so Close is all it offers.
     const closeFirst = code === 'SOURCE_APP_STOPPED';
     // TV: the remote stays on the card's buttons until it goes.
     const cardRef = useRef<HostInstance>(null);
@@ -40,7 +46,8 @@ export function PlayerErrorCard({ code, server, sourceApp, onRetry, onNext, onCh
     if (addon) {
         return (
             <View style={styles.wrap} pointerEvents="box-none">
-                <View ref={cardRef} collapsable={false} style={[styles.card, styles.addonCard]} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+                <Backdrop uri={started ? undefined : picture} kind="blur" />
+                <View ref={cardRef} collapsable={false} style={[styles.card, styles.addonCard, cardStyle]} accessibilityRole="alert" accessibilityLiveRegion="assertive">
                     <View style={styles.head}>
                         <View style={styles.iconDot}>
                             <Feather name="alert-circle" size={22} color={colors.error} />
@@ -66,13 +73,27 @@ export function PlayerErrorCard({ code, server, sourceApp, onRetry, onNext, onCh
                             <Button label="Play" variant="primary" onPress={tryInstead.onPlay} onPlayer />
                         </View>
                     )}
-                    {details && <Text style={[type.caption, styles.code]} selectable={!IS_TV}>{code}</Text>}
                     <View style={styles.row}>
                         <Button label="All sources" variant={tryInstead ? undefined : 'primary'} onPress={onChooseSource} onPlayer />
-                        {retryHelps(code) && <Button label="Retry" icon="rotate-cw" onPress={onRetry} onPlayer />}
                         <Button label="Close" onPress={onClose} onPlayer />
                         <View style={styles.flex} />
                         {!details && <Button label="Details" icon="chevron-down" variant="ghost" onPress={() => setDetails(true)} onPlayer />}
+                    </View>
+                    {details && <Text style={[type.caption, styles.codeBox]} selectable={!IS_TV}>{code}</Text>}
+                </View>
+            </View>
+        );
+    }
+    // The sending app closed (board): what to do, and Close.
+    if (closeFirst) {
+        return (
+            <View style={styles.wrap} pointerEvents="box-none">
+                <View style={[StyleSheet.absoluteFill, styles.dim]} pointerEvents="none" />
+                <View ref={cardRef} collapsable={false} style={[styles.card, styles.closedCard]} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+                    <Text style={[type.heading, styles.text]}>{title}</Text>
+                    <Text style={[type.body, styles.sub]}>{body}</Text>
+                    <View style={[styles.row, styles.closedActions]}>
+                        <Button label="Close" variant="primary" onPress={onClose} onPlayer style={styles.flex} />
                     </View>
                 </View>
             </View>
@@ -86,10 +107,10 @@ export function PlayerErrorCard({ code, server, sourceApp, onRetry, onNext, onCh
                 <Text style={[type.body, styles.body]}>{body}</Text>
                 {details && <Text style={[type.caption, styles.code]} selectable={!IS_TV}>{code}</Text>}
                 <View style={styles.actions}>
-                    <Button label="Close" variant={closeFirst ? 'primary' : undefined} onPress={onClose} onPlayer />
+                    <Button label="Close" onPress={onClose} onPlayer />
                     {onNext && <Button label="Next video" onPress={onNext} onPlayer />}
                     {/LOCAL_NETWORK_DENIED/.test(code) && <Button label="Open settings" onPress={() => Linking.openSettings()} onPlayer />}
-                    <Button label="Retry" variant={closeFirst ? undefined : 'primary'} icon="rotate-cw" onPress={onRetry} onPlayer />
+                    <Button label="Retry" variant="primary" icon="rotate-cw" onPress={onRetry} onPlayer />
                 </View>
             </View>
         </View>
@@ -124,4 +145,8 @@ const styles = StyleSheet.create({
     quality: { fontSize: 18, lineHeight: 24, fontWeight: '700' },
     badge: { fontSize: 11, lineHeight: 15, fontWeight: '600', paddingHorizontal: 5, borderWidth: 1, borderRadius: 4 },
     row: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm },
+    codeBox: { color: colors.textSecondary, fontFamily: 'monospace', padding: metrics.space.md, borderRadius: metrics.radius.md, backgroundColor: 'rgba(0,0,0,0.35)' },
+    dim: { backgroundColor: 'rgba(0,0,0,0.78)' },
+    closedCard: { maxWidth: 480, alignItems: 'stretch', gap: metrics.space.xs, padding: metrics.space.xl, backgroundColor: 'rgba(28,28,31,0.98)' },
+    closedActions: { marginTop: metrics.space.lg },
 });

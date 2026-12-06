@@ -3,7 +3,7 @@
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { aboveScreen, ASSUMED_SPEED, carries, fileOf, LEVELS, matches, rankSources, startsInTime, withFacts, type RankContext } from './rank';
+import { aboveScreen, ASSUMED_SPEED, fileOf, LEVELS, matches, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -134,6 +134,7 @@ export function playerParams(meta: AnyMeta, video: Video | undefined, source: So
         videoId: videoIdOf(meta, video),
         title: meta.name,
         poster: meta.poster ?? meta.background,
+        background: video?.thumbnail ?? meta.background,
         season: video?.season,
         episode: video?.episode,
         ...sourceFields(source),
@@ -499,7 +500,7 @@ const FAILED: Record<FailReason, string> = {
  * The error card's "Try instead" (board page 2): the next source, as "1080p" with badges [HDR] [5.1]
  * and "Torrentio · WEB-DL · 1.4 GB".
  */
-export function tryInsteadText(f: FallbackSource): { quality: string; badges: string[]; line: string } {
+export function tryInsteadText(f: Pick<SourceFields, 'quality' | 'tags' | 'addonName' | 'bytes'>): { quality: string; badges: string[]; line: string } {
     const tags = f.tags ?? [];
     const pick = (list: [string, string][]) => list.find(([t]) => tags.includes(t))?.[1];
     return {
@@ -530,7 +531,8 @@ export function switchText(next: AddonPlayContext, secondsLeft?: number): { titl
     const what = sourceLine(next);
     return {
         title: t.why ? FAILED[t.why] : 'Trying another source',
-        detail: secondsLeft !== undefined ? `Playing ${what} in ${secondsLeft} s · ${count}` : `Play ${what} next? · ${count}`,
+        // The board's words while counting down: "Playing the next source in 5 s · 2 of 3".
+        detail: secondsLeft !== undefined ? `Playing the next source in ${secondsLeft} s · ${count}` : `Play ${what} next? · ${count}`,
     };
 }
 

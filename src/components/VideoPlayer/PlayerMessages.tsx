@@ -1,0 +1,325 @@
+// The player's messages as the design board draws them (docs/ux-overhaul.md §12.8 page 2): the
+// loading and resuming screen, the failed-start countdown, the frequent-buffering card and the
+// resumed card. The error card is PlayerErrorCard.
+import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, ActivityIndicator, Image, StyleSheet, Text, View, type HostInstance } from 'react-native';
+import Animated, { Easing, FadeIn, FadeOut, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Svg, { Circle } from 'react-native-svg';
+import Feather from '@react-native-vector-icons/feather';
+import { Button, Gradient } from '@/components/ui';
+import { useTvFocusScope } from '@/hooks/video-player/useTvRemote';
+import { metrics, motion, playerTheme, type } from '@/theme/theme';
+import { IS_TV } from '@/utils/tv';
+
+const { colors } = playerTheme;
+const fs = metrics.playerFontScale;
+
+/** The board's card: dark glass with a hairline edge. */
+export const cardStyle = {
+    backgroundColor: 'rgba(22, 22, 25, 0.94)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+} as const;
+
+/** "Taking longer than expected" shows after this long without a picture. */
+export const SLOW_MS = 8000;
+
+/** True once `ms` have passed while `on` holds; false again when it stops. */
+export function useAfter(on: boolean, ms: number): boolean {
+    const [after, setAfter] = useState(false);
+    useEffect(() => {
+        if (!on) { return; }
+        const id = setTimeout(() => setAfter(true), ms);
+        return () => { clearTimeout(id); setAfter(false); };
+    }, [on, ms]);
+    return on && after;
+}
+
+/** The film's picture, never plain black: to the right with the left darkened (waiting), or dimmed all over. */
+export function Backdrop({ uri, kind }: { uri?: string; kind: 'side' | 'dim' | 'blur' }) {
+    return (
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            {!!uri && (
+                <Image
+                    source={{ uri }}
+                    style={kind === 'side' ? styles.sidePicture : StyleSheet.absoluteFill}
+                    resizeMode="cover"
+                    blurRadius={kind === 'blur' ? 6 : undefined}
+                />
+            )}
+            {kind === 'side' ? (
+                <>
+                    <Gradient horizontal colors={['#000000', '#000000', 'rgba(0,0,0,0.85)', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.15)']} locations={[0, 0.19, 0.32, 0.62, 1]} style={StyleSheet.absoluteFill} />
+                    <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.6)', '#000000']} locations={[0.52, 0.78, 1]} style={StyleSheet.absoluteFill} />
+                </>
+            ) : (
+                <View style={[StyleSheet.absoluteFill, kind === 'blur' ? styles.dimBlur : styles.dim]} />
+            )}
+        </View>
+    );
+}
+
+interface WaitingProps {
+    picture?: string;
+    title: string;
+    /** Loading: "1080p · Torrentio". */
+    source?: string;
+    /** Resuming: "S1 E2 · Elephants Dream · 4:53" and how far in (0..1). */
+    resuming?: { line: string; progress?: number };
+    /** After [SLOW_MS]: "Taking longer than expected" with All sources (addon plays). */
+    slow: boolean;
+    onAllSources?: () => void;
+    onCancel?: () => void;
+}
+
+/**
+ * While a video loads: the film's picture with its title and what is loading (or, resuming, where
+ * it resumes), never black. Touches pass through to the video, so the controls still come up.
+ */
+export function WaitingScreen({ picture, title, source, resuming, slow, onAllSources, onCancel }: WaitingProps) {
+    const ref = useRef<HostInstance>(null);
+    // TV: the remote goes to its buttons while it shows (Back is the screen's).
+    useTvFocusScope(ref, IS_TV && (!!resuming || (slow && !!onAllSources)));
+    return (
+        <Animated.View entering={FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={styles.under} pointerEvents="box-none">
+            <Backdrop uri={picture} kind="side" />
+            <View ref={ref} collapsable={false} style={styles.waitBlock} pointerEvents="box-none">
+                {resuming && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]}>Resuming</Text>}
+                <Text maxFontSizeMultiplier={fs} style={[styles.bigTitle, styles.text]} numberOfLines={2}>{title}</Text>
+                {resuming && <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary]} numberOfLines={1}>{resuming.line}</Text>}
+                {resuming?.progress !== undefined && (
+                    <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.round(Math.min(1, resuming.progress) * 100)}%` }]} /></View>
+                )}
+                <View style={[styles.row, resuming && styles.rowGap]} pointerEvents="box-none">
+                    <ActivityIndicator size="small" color={colors.text} />
+                    {resuming
+                        ? onCancel && <Button label="Cancel" onPress={onCancel} onPlayer />
+                        : <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary]} numberOfLines={1}>{source ? `Loading · ${source}` : 'Loading'}</Text>}
+                </View>
+                {slow && onAllSources && (
+                    <View style={[styles.row, styles.rowGap]} pointerEvents="box-none">
+                        <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary]}>Taking longer than expected</Text>
+                        <Button label="All sources" onPress={onAllSources} onPlayer />
+                    </View>
+                )}
+            </View>
+        </Animated.View>
+    );
+}
+
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+/** A ring that drains over `seconds` with the count inside (a source that failed to start). */
+function CountdownRing({ seconds, total }: { seconds: number; total: number }) {
+    const size = IS_TV ? 56 : 48;
+    const r = size / 2 - 2;
+    const c = 2 * Math.PI * r;
+    const left = useSharedValue(1);
+    useEffect(() => {
+        left.value = 1;
+        left.value = withTiming(0, { duration: total * 1000, easing: Easing.linear });
+    }, [total, left]);
+    const ringProps = useAnimatedProps(() => ({ strokeDashoffset: c * (1 - left.value) }));
+    return (
+        <View style={[styles.ring, { width: size, height: size }]}>
+            <Svg width={size} height={size} style={StyleSheet.absoluteFill}>
+                <Circle cx={size / 2} cy={size / 2} r={r} stroke="rgba(255,255,255,0.2)" strokeWidth={3} fill="none" />
+                <AnimatedCircle
+                    cx={size / 2} cy={size / 2} r={r} stroke={colors.text} strokeWidth={3} strokeLinecap="round" fill="none"
+                    strokeDasharray={c} animatedProps={ringProps} transform={`rotate(-90 ${size / 2} ${size / 2})`}
+                />
+            </Svg>
+            <Text maxFontSizeMultiplier={fs} style={[type.heading, styles.text, styles.bold]}>{seconds}</Text>
+        </View>
+    );
+}
+
+interface SwitchingProps {
+    picture?: string;
+    title: string;
+    heading: string;
+    detail: string;
+    /** Counting down to the next source; none: it waits for Play next. */
+    secondsLeft?: number;
+    total: number;
+    onPlayNext: () => void;
+    onAllSources: () => void;
+}
+
+/** A source failed to start: what happened, the countdown, Play next (the remote starts there) and All sources. */
+export function SwitchingScreen({ picture, title, heading, detail, secondsLeft, total, onPlayNext, onAllSources }: SwitchingProps) {
+    const ref = useRef<HostInstance>(null);
+    useTvFocusScope(ref, true);
+    useEffect(() => { AccessibilityInfo.announceForAccessibility(`${heading}. ${detail}`); }, [heading, detail]);
+    return (
+        <Animated.View entering={FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={[styles.full, styles.solid]}>
+            <Backdrop uri={picture} kind="dim" />
+            <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.cornerTitle]} numberOfLines={1}>{title}</Text>
+            <View ref={ref} collapsable={false} style={styles.center}>
+                {secondsLeft !== undefined && <CountdownRing seconds={secondsLeft} total={total} />}
+                <Text maxFontSizeMultiplier={fs} style={[type.heading, styles.text, styles.centered]}>{heading}</Text>
+                <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary, styles.centered]}>{detail}</Text>
+                <View style={styles.centerActions}>
+                    <Button label="Play next" variant="primary" onPress={onPlayNext} onPlayer />
+                    <Button label="All sources" onPress={onAllSources} onPlayer />
+                </View>
+            </View>
+        </Animated.View>
+    );
+}
+
+/** A line along a card's edge that drains over `ms` (how long the card stays); full while `held`. */
+function DrainLine({ ms, held, edge }: { ms: number; held?: boolean; edge: 'top' | 'bottom' }) {
+    const left = useSharedValue(1);
+    useEffect(() => {
+        if (held) { left.value = 1; return; }
+        left.value = 1;
+        left.value = withTiming(0, { duration: ms, easing: Easing.linear });
+    }, [ms, held, left]);
+    const fill = useAnimatedStyle(() => ({ width: `${left.value * 100}%` }));
+    return (
+        <View style={[styles.drain, edge === 'top' ? styles.top : styles.bottom]}>
+            <Animated.View style={[styles.drainFill, fill]} />
+        </View>
+    );
+}
+
+interface BufferingProps {
+    /** A smoother source to switch to: "720p", "Torrentio · 650 MB". None: All sources instead. */
+    smoother?: { quality: string; line: string; onSwitch: () => void };
+    onAllSources: () => void;
+    onKeepWatching: () => void;
+    /** How long it stays, for the line along its top. */
+    ms: number;
+    bottom: number;
+    right: number;
+}
+
+/** Frequent buffering, bottom right: a smoother source named, switched to in one press. */
+export function BufferingCard({ smoother, onAllSources, onKeepWatching, ms, bottom, right }: BufferingProps) {
+    const ref = useRef<HostInstance>(null);
+    useTvFocusScope(ref, true);
+    useEffect(() => { AccessibilityInfo.announceForAccessibility('Frequent buffering. This source is slower than the video needs.'); }, []);
+    return (
+        <Animated.View
+            ref={ref}
+            collapsable={false}
+            entering={FadeIn.duration(motion.fadeIn)}
+            exiting={FadeOut.duration(motion.fadeOut)}
+            style={[styles.card, cardStyle, styles.bufferCard, { bottom: bottom + metrics.space.lg, right: right + metrics.gutter }]}
+        >
+            <DrainLine ms={ms} edge="top" />
+            <View style={styles.headRow}>
+                <View style={styles.iconDot}><Feather name="activity" size={20} color={colors.text} /></View>
+                <View style={styles.flex}>
+                    <Text maxFontSizeMultiplier={fs} style={[type.row, styles.text, styles.semibold]}>Frequent buffering</Text>
+                    <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]}>This source is slower than the video needs.</Text>
+                </View>
+            </View>
+            {smoother && (
+                <View style={styles.option}>
+                    <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.tertiary]}>Smoother option</Text>
+                    <View style={styles.optionLine}>
+                        <Text maxFontSizeMultiplier={fs} style={[type.row, styles.text, styles.bold]}>{smoother.quality}</Text>
+                        {!!smoother.line && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary, styles.flex]} numberOfLines={1}>{smoother.line}</Text>}
+                    </View>
+                </View>
+            )}
+            <View style={styles.actions}>
+                {smoother
+                    ? <Button label={`Switch to ${smoother.quality}`} variant="primary" onPress={smoother.onSwitch} onPlayer style={styles.flex} />
+                    : <Button label="All sources" variant="primary" onPress={onAllSources} onPlayer style={styles.flex} />}
+                <Button label="Keep watching" onPress={onKeepWatching} onPlayer />
+            </View>
+        </Animated.View>
+    );
+}
+
+interface ResumedProps {
+    /** "4:53". */
+    at: string;
+    /** "S1 E2 · Elephants Dream". */
+    line?: string;
+    onStartOver: () => void;
+    /** Only when a recap can be made. */
+    onRecap?: () => void;
+    ms: number;
+    /** Paused: the card waits, its line full. */
+    held: boolean;
+    bottom: number;
+    left: number;
+}
+
+/**
+ * A resumed video plays at once; this card, bottom left, offers Start over and Recap for a few
+ * seconds. Not a trap on TV: the controls keep the remote, Up reaches the card.
+ */
+export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, left }: ResumedProps) {
+    useEffect(() => { AccessibilityInfo.announceForAccessibility(`Resumed at ${at}`); }, [at]);
+    const lift = useSharedValue(bottom);
+    useEffect(() => { lift.value = withTiming(bottom, { duration: motion.fadeIn }); }, [bottom, lift]);
+    const liftStyle = useAnimatedStyle(() => ({ bottom: lift.value + metrics.space.lg }));
+    return (
+        <Animated.View
+            entering={FadeIn.duration(motion.fadeIn)}
+            exiting={FadeOut.duration(motion.fadeOut)}
+            style={[styles.card, cardStyle, styles.resumedCard, { left: left + metrics.gutter }, liftStyle]}
+        >
+            <View>
+                <Text maxFontSizeMultiplier={fs} style={[type.row, styles.text, styles.semibold]}>Resumed at {at}</Text>
+                {!!line && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]} numberOfLines={1}>{line}</Text>}
+            </View>
+            <View style={styles.actions}>
+                <Button label="Start over" icon="rotate-ccw" onPress={onStartOver} onPlayer style={styles.flex} />
+                {onRecap && <Button label="Recap" icon="file-text" onPress={onRecap} onPlayer style={styles.flex} />}
+            </View>
+            <DrainLine ms={ms} held={held} edge="bottom" />
+        </Animated.View>
+    );
+}
+
+const styles = StyleSheet.create({
+    // Above PlayerControls (10), like the error card.
+    full: { ...StyleSheet.absoluteFill, zIndex: 50, elevation: 10 },
+    // Under PlayerControls (10): the controls (Back) still come up over it.
+    under: { ...StyleSheet.absoluteFill, zIndex: 5, elevation: 5 },
+    solid: { backgroundColor: '#000000' },
+    sidePicture: { position: 'absolute', top: 0, bottom: 0, right: 0, left: '19%' },
+    text: { color: colors.text },
+    secondary: { color: colors.textSecondary },
+    tertiary: { color: colors.textTertiary },
+    bold: { fontWeight: '700' },
+    semibold: { fontWeight: '600' },
+    centered: { textAlign: 'center' },
+    flex: { flex: 1, minWidth: 0 },
+    waitBlock: {
+        position: 'absolute',
+        left: IS_TV ? 48 : metrics.space.xl,
+        bottom: IS_TV ? 60 : metrics.space.xl,
+        width: IS_TV ? 560 : '70%',
+        gap: metrics.space.sm,
+    },
+    bigTitle: { fontSize: IS_TV ? 44 : 28, lineHeight: IS_TV ? 50 : 34, fontWeight: '700', letterSpacing: IS_TV ? -1 : -0.5 },
+    bar: { width: IS_TV ? 320 : 200, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)', marginTop: metrics.space.xs },
+    barFill: { height: 4, borderRadius: 2, backgroundColor: colors.text },
+    row: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
+    rowGap: { marginTop: metrics.space.md },
+    cornerTitle: { position: 'absolute', left: IS_TV ? 48 : metrics.space.xl, top: IS_TV ? 27 : metrics.space.lg, right: metrics.space.xl, color: 'rgba(255,255,255,0.7)' },
+    center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: metrics.space.xs, padding: metrics.gutter },
+    centerActions: { flexDirection: 'row', gap: metrics.space.sm, marginTop: metrics.space.lg },
+    ring: { alignItems: 'center', justifyContent: 'center', marginBottom: metrics.space.md },
+    card: { position: 'absolute', overflow: 'hidden', zIndex: 50, elevation: 10 },
+    bufferCard: { width: IS_TV ? 400 : 340, maxWidth: '90%', borderRadius: 22, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 20, gap: 14 },
+    resumedCard: { width: IS_TV ? 380 : 320, maxWidth: '90%', borderRadius: 20, paddingHorizontal: metrics.space.lg, paddingTop: 14, paddingBottom: 17, gap: metrics.space.md },
+    headRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+    iconDot: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
+    option: { gap: 2, paddingVertical: metrics.space.md, paddingHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)' },
+    optionLine: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm },
+    actions: { flexDirection: 'row', gap: 10 },
+    dim: { backgroundColor: 'rgba(0,0,0,0.78)' },
+    dimBlur: { backgroundColor: 'rgba(0,0,0,0.72)' },
+    top: { top: 0 },
+    bottom: { bottom: 0 },
+    drain: { position: 'absolute', left: 0, right: 0, height: 3, backgroundColor: 'rgba(255,255,255,0.1)' },
+    drainFill: { height: 3, backgroundColor: 'rgba(255,255,255,0.55)' },
+});

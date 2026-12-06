@@ -3,16 +3,21 @@ import { IS_TV } from '@/utils/tv';
 /**
  * Media3 error code names, grouped into what a person can act on. `server`: the share's host,
  * for a video on a network share. `sourceApp`: the app that sent the video. `addon`: an addon
- * play, where the answer is nearly always another source (docs/ux-overhaul.md §6).
+ * play, where the answer is nearly always another source (docs/ux-overhaul.md §6). `at`: where the
+ * video stopped ("4:53"), for continuing in the sending app.
  */
-export function describePlayerError(code: string, server?: string, sourceApp?: string, addon?: { format?: string }): { title: string; body: string } {
+export function describePlayerError(code: string, server?: string, sourceApp?: string, addon?: { format?: string }, at?: string): { title: string; body: string } {
     if (addon) {
         const said = addonError(code, addon.format);
         if (said) { return said; }
     }
     // A link served by another app on this device (Stremio) whose app has stopped.
     if (code === 'SOURCE_APP_STOPPED') {
-        return { title: `${sourceApp || 'The app that sent this video'} stopped`, body: 'Open it again to keep watching.' };
+        // The board's words: "Stremio closed", "Open Stremio again to continue watching from 4:53."
+        const from = at ? ` from ${at}` : '';
+        return sourceApp
+            ? { title: `${sourceApp} closed`, body: `Open ${sourceApp} again to continue watching${from}.` }
+            : { title: 'The app that sent this video closed', body: `Open it again to continue watching${from}.` };
     }
     if (code === 'addon_not_ready') {
         return { title: "This source isn't ready yet", body: 'Its service is still preparing the video. Choose another source or try again later.' };

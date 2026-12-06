@@ -3,18 +3,20 @@ import { formatTime } from './types';
 import { RECAP_AVAILABLE } from '@/utils/constants';
 
 const RECAP_INACTIVITY_THRESHOLD = 5 * 60 * 1000; // 5 minutes
+/** How long the Resumed card stays while the video plays. */
+export const RESUMED_CARD_MS = 8000;
 
 interface UseResumePlaybackOptions {
     /** No saved position to offer: a stream with no history, or another app's, which sends its own. */
     noResume: boolean;
     resumePosition: number;
-    savedDuration?: number;
     imdbId?: string;
     albumName?: string | null;
     isRecapEligible: boolean;
-    recapChecked: boolean;
     recapVisible: boolean;
     isPaused: boolean;
+    /** The video is showing: the card's time runs from here. */
+    started: boolean;
     /** No prompt now: in PiP, or opened from it, where nothing can answer it. */
     promptBlocked: boolean;
     currentTimeRef: RefObject<number>;
@@ -29,13 +31,12 @@ interface UseResumePlaybackOptions {
 export function useResumePlayback({
     noResume,
     resumePosition,
-    savedDuration,
     imdbId,
     albumName,
     isRecapEligible,
-    recapChecked,
     recapVisible,
     isPaused,
+    started,
     promptBlocked,
     currentTimeRef,
     onPromptPosition,
@@ -48,31 +49,20 @@ export function useResumePlayback({
         return !noResume && !!(resumePosition && resumePosition > 15);
     }, [resumePosition, noResume]);
 
-    // Blocked means resume: the media already opens at the saved position.
+    // A resumed video plays at once (board page 2); the card offers Start over and Recap. Blocked
+    // (PiP, a fallback source): no card, it simply plays on.
     const [resumeModalVisible, setResumeModalVisible] = useState(shouldResume && !promptBlocked);
 
     const resumeModalData = useMemo(() => {
         if (!resumePosition) { return null; }
-
-        const remaining = savedDuration ? Math.max(0, savedDuration - resumePosition) : 0;
-        const finishBy = savedDuration
-            ? new Date(Date.now() + remaining * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-            : undefined;
-
         return {
             formattedTime: formatTime(resumePosition),
-            remainingTime: savedDuration ? remaining : undefined,
-            finishByTime: finishBy,
-            showRecap: RECAP_AVAILABLE && !noResume && resumePosition > 120 && (!!imdbId || !!albumName)
-                && (isRecapEligible || !recapChecked),
-            recapChecking: !recapChecked,
+            showRecap: RECAP_AVAILABLE && !noResume && resumePosition > 120 && (!!imdbId || !!albumName) && isRecapEligible,
         };
-    }, [resumePosition, savedDuration, imdbId, albumName, noResume, isRecapEligible, recapChecked]);
+    }, [resumePosition, imdbId, albumName, noResume, isRecapEligible]);
 
-    // A long break, paused 5+ minutes: offer Continue watching (and Recap) the moment it becomes
-    // one, so Play or a return to Glide never shows the video moving before the prompt. In the
-    // background the timer waits and fires on return, before anything plays. Time spent in the
-    // prompt or in Recap is not a break, or Resume after a slow read would ask again.
+    // A long break, paused 5+ minutes: the same card comes back, at where the pause began. Time in
+    // Recap is not a break.
     useEffect(() => {
         if (!isPaused || resumeModalVisible || recapVisible || noResume || promptBlocked) { return; }
         const id = setTimeout(() => {
@@ -82,26 +72,24 @@ export function useResumePlayback({
         return () => clearTimeout(id);
     }, [isPaused, resumeModalVisible, recapVisible, noResume, promptBlocked, onPromptPosition, currentTimeRef]);
 
-    // Closing the prompt any way (X, outside, Back) carries on playing, like Resume.
-    const closeResumeModal = useCallback(() => {
-        setResumeModalVisible(false);
-        onPlay();
-    }, [onPlay]);
+    // It goes after [RESUMED_CARD_MS] of playing; paused, it waits.
+    useEffect(() => {
+        if (!resumeModalVisible || isPaused || !started) { return; }
+        const id = setTimeout(() => setResumeModalVisible(false), RESUMED_CARD_MS);
+        return () => clearTimeout(id);
+    }, [resumeModalVisible, isPaused, started]);
 
-    // The screen passes fresh closures each render; a ref keeps this handler (and the modal's memo) stable.
+    // The screen passes fresh closures each render; a ref keeps this handler stable.
     const actionsRef = useRef({ onPlay, onRestartPersist, onSeekToStart, onRecap });
     actionsRef.current = { onPlay, onRestartPersist, onSeekToStart, onRecap };
-    const handleResumeModalAction = useCallback((action: 'resume' | 'restart' | 'recap') => {
+    const handleResumeModalAction = useCallback((action: 'restart' | 'recap') => {
         const actions = actionsRef.current;
-        if (action === 'resume') {
-            setResumeModalVisible(false);
-            actions.onPlay();
-        } else if (action === 'restart') {
+        if (action === 'restart') {
             actions.onRestartPersist();
             setResumeModalVisible(false);
             actions.onSeekToStart();
             actions.onPlay();
-        } else if (action === 'recap') {
+        } else {
             actions.onRecap();
         }
     }, []);
@@ -109,7 +97,6 @@ export function useResumePlayback({
     return {
         resumeModalVisible,
         setResumeModalVisible,
-        closeResumeModal,
         resumeModalData,
         handleResumeModalAction,
     };
