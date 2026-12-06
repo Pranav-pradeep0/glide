@@ -812,16 +812,23 @@ board's strings, then review the full list with the owner before 4.0.0.
    sources). Not the ranking (the same sources on a PC give 3 picks): speed tests were queued
    behind every link check (121, 4 at a time), so Recommended waited minutes, and its placeholders
    hid once the addons answered. Fixed: speed tests go ahead of waiting checks; placeholders stay
-   while tests run (`LinkChecks.busy`). Installed on the owner's phone (bench); not yet confirmed.
+   while tests run (`LinkChecks.busy`). Seen on the owner's phone 2026-12-06 (Dune, mobile data):
+   placeholders, then 1 and 2 picks; the refresh icon clears, searches and fills again.
+   Research run finished 2026-12-06 (all 40 titles in `research_notes/corpus/`). One app fault,
+   fixed: addons list one file under several links (HDHub's `?download` and PenguPlay's plain
+   PixelDrain link), and each was speed-tested: 20 of 190 tests repeated a file (4 of 8 on
+   Everything Everywhere). Now one test per file (`fileOf`, `linksToMeasure`); its copies share
+   the result (`checkedLinks`). Not app faults: Everything Everywhere's other tests read 0 because
+   the harness ran 8 at once against PixelDrain (the app runs 2 per server; the same links read
+   1 MB in 1-3 s later); Top Gun Maverick, Primer, Attack on Titan, Squid Game, The Office and
+   Panchayat ran after the phone's connection failed (from ~14:00 every check and play failed) and
+   need a re-run; Avatar's BXStreams pick failed to play (BX links fail about 1 in 6 either way)
+   and Raghav answered Avatar and Parasite with anime streams (wrong-film answers, not detected
+   yet); Parasite has no quick English copy, so its own Korean copies win; Tulsa King and Game of
+   Thrones: HDHub's server slowed mid-episode. Phone changes undone (Termux all-files access,
+   battery exemption, background-process limit back to standard).
    Still open: the "child already has a parent" crash (owner to describe what they were doing)
-   and other problems the owner has found. Research run restarted 2026-12-06 11:55 for the 13
-   missing titles (phone scripts patched to wait out a lost connection; sources of the patched
-   scripts are only on the phone, `corpus.js`/`corpus2.js`). Overnight research run: on the owner's phone
-   in Termux (Downloads/glide-research: `corpus.js` = the remaining 14 titles, `corpus2.js` = 9
-   extra titles queued after it — Parasite, Everything Everywhere, Avatar 2, Top Gun Maverick,
-   Primer, Attack on Titan, Squid Game, The Office, Panchayat; results in `out/`, logs `run.log`,
-   `run2.log`). Phone changes to undo after: Termux all-files access, battery exemption, Android's
-   background-process limit off.
+   and other problems the owner has found.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

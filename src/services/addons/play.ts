@@ -3,7 +3,7 @@
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { ASSUMED_SPEED, carries, LEVELS, matches, rankSources, startsInTime, withFacts, type RankContext } from './rank';
+import { ASSUMED_SPEED, carries, fileOf, LEVELS, matches, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -373,13 +373,18 @@ export function linksToCheck(answers: Answer[], ctx: RankContext, n = 3): { url:
 /**
  * §4: links to speed-test ([measureLinks]): the top `n`, best quality first, among those that started
  * in time and aren't measured yet; untested ones count as fast enough, so the best are tested first
- * and a slow one drops away for the next. At most `cap` per title: each costs 1 MB.
+ * and a slow one drops away for the next. At most `cap` per title: each costs 1 MB. One file, one
+ * test ([fileOf]; its copies share the result, [checkedLinks]): addons often list the same file,
+ * which took 4 of Dune's 8.
  */
 export function linksToMeasure(answers: Answer[], ctx: RankContext, n = 3, cap = 8): { url: string; headers?: Record<string, string> }[] {
     const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
-    if (ranked.filter(s => ctx.checked?.get(s.stream.url!)?.bps !== undefined).length >= cap) { return []; }
-    return ranked.filter(s => startsInTime(ctx.checked?.get(s.stream.url!))).slice(0, n)
-        .filter(s => ctx.checked?.get(s.stream.url!)?.bps === undefined)
+    const check = (s: Source) => ctx.checked?.get(s.stream.url!);
+    const file = (s: Source) => fileOf(check(s)?.media ?? s.stream.url!);
+    if (new Set(ranked.filter(s => check(s)?.bps !== undefined).map(file)).size >= cap) { return []; }
+    const seen = new Set<string>();
+    return ranked.filter(s => startsInTime(check(s)) && !seen.has(file(s)) && !!seen.add(file(s))).slice(0, n)
+        .filter(s => check(s)?.bps === undefined)
         .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 

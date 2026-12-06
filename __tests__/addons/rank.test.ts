@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
 import { aboveScreen, deviceProblem, rankSources } from '../../src/services/addons/rank';
-import { bestSource, linksToCheck, nextSources, sourcesView } from '../../src/services/addons/play';
+import { bestSource, linksToCheck, linksToMeasure, nextSources, sourcesView } from '../../src/services/addons/play';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -200,6 +200,17 @@ describe('fallback order and link checks', () => {
         const later = answer('b', ['1080p b1']);
         const ctx = { runtimeMin: 120, checked: new Map(buildSources([first]).play.map(s => [s.stream.url!, { ok: true }])) };
         expect(linksToCheck([first, later], ctx).map(l => l.url)).toEqual([buildSources([later]).play[0].stream.url]);
+    });
+
+    it('speed-tests one file once, however many addons list it (Everything Everywhere: 4 of 8 tests on one file)', () => {
+        const answers = [answer('a', ['1080p same', '💾 9 GB']), answer('b', ['1080p same again', '💾 9 GB'], ['1080p other', '💾 3 GB'])];
+        const [a, b, other] = buildSources(answers).play.map(s => s.stream.url!);
+        const checked = new Map([
+            [a, { ok: true, startMs: 900, media: 'https://pd/file/X?download' }],
+            [b, { ok: true, startMs: 900, media: 'https://pd/file/X' }],
+            [other, { ok: true, startMs: 900, media: 'https://pd/file/Y' }],
+        ]);
+        expect(linksToMeasure(answers, { runtimeMin: 120, checked }).map(l => l.url)).toEqual([a, other]);
     });
 });
 

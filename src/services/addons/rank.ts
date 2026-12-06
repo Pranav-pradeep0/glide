@@ -73,6 +73,9 @@ export interface LinkCheck extends FileFacts {
     bps?: number;
 }
 
+/** The file a video link reads: the same file whatever its query (`?download`, a signature). */
+export const fileOf = (media: string) => media.split(/[?#]/)[0];
+
 /** Media3 plays a stream whose bitrate is at most this share of the measured speed. */
 export const MEASURED_HEADROOM = 0.7;
 /** A typical bitrate, bits per second, when neither size nor playlist says (a stream, a sizeless file). */

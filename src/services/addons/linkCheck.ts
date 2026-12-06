@@ -6,7 +6,7 @@
 // screen, so a link is tried once on each kind of connection.
 import { USER_AGENT } from './http';
 import { qualityOfSize, readFacts, readMp4At, type Mp4Facts } from './mkv';
-import type { LinkCheck } from './rank';
+import { fileOf, type LinkCheck } from './rank';
 
 /** The player gives up on a source with no picture after 15 s: one slower than that won't play. */
 const TIMEOUT_MS = 15_000;
@@ -177,11 +177,22 @@ export async function measureSpeed(media: string, headers?: Record<string, strin
 
 const keyOf = (net: string, url: string) => `${net} ${url}`;
 
-/** The results so far on this kind of connection (`wifi`, `mobile` …), by URL. Old ones dropped: links expire. */
+/**
+ * The results so far on this kind of connection (`wifi`, `mobile` …), by URL. Old ones dropped: links
+ * expire. Links to one file share its speed test: it is tested once ([linksToMeasure]).
+ */
 export function checkedLinks(net: string, now = Date.now()): ReadonlyMap<string, LinkCheck> {
     const out = new Map<string, LinkCheck>();
+    const speed = new Map<string, number>();
     for (const [key, c] of results) {
-        if (now - c.at > KEEP_MS) { results.delete(key); } else if (key.startsWith(net + ' ')) { out.set(key.slice(net.length + 1), c); }
+        if (now - c.at > KEEP_MS) { results.delete(key); } else if (key.startsWith(net + ' ')) {
+            out.set(key.slice(net.length + 1), c);
+            if (c.media && c.bps !== undefined) { speed.set(fileOf(c.media), c.bps); }
+        }
+    }
+    for (const [url, c] of out) {
+        const bps = c.media && c.bps === undefined ? speed.get(fileOf(c.media)) : undefined;
+        if (bps !== undefined) { out.set(url, { ...c, bps }); }
     }
     return out;
 }

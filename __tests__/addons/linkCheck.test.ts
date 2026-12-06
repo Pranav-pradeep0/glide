@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { LinkChecks, checkLink, checkLinks, checkedLinks, forgetLinks, measureSpeed } from '../../src/services/addons/linkCheck';
+import { LinkChecks, checkLink, checkLinks, checkedLinks, forgetLinks, measureLinks, measureSpeed } from '../../src/services/addons/linkCheck';
 import { qualityOfSize, readFacts, readMkv } from '../../src/services/addons/mkv';
 
 // A tiny Matroska file: header, then a Segment holding Tracks (and a Cluster after, like real files).
@@ -180,5 +180,22 @@ describe('Refresh', () => {
         checkLinks([{ url: 'https://r/1' }], 'wifi');
         await once;
         expect(asked.length).toBe(2);
+    });
+});
+
+describe('one file, one speed test', () => {
+    it('links to the same file share its measured speed', async () => {
+        const file = { status: 206, headers: { 'content-type': 'video/x-matroska', 'content-range': 'bytes 0-65535/3000000000' } };
+        serve({ 'https://pd/f/X?download': file, 'https://pd/f/X': [file, { status: 206, headers: {}, body: new Uint8Array(1 << 20) }] });
+        let left = 2;
+        await new Promise<void>(done => {
+            const off = LinkChecks.subscribe(() => { if (--left === 0) { off(); done(); } });
+            checkLinks([{ url: 'https://pd/f/X?download' }, { url: 'https://pd/f/X' }], 'lan');
+        });
+        await new Promise<void>(done => {
+            const off = LinkChecks.subscribe(() => { off(); done(); });
+            measureLinks([{ url: 'https://pd/f/X' }], 'lan');
+        });
+        expect(checkedLinks('lan').get('https://pd/f/X?download')?.bps).toBeGreaterThan(0);
     });
 });
