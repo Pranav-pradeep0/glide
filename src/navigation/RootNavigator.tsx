@@ -589,12 +589,12 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                         <Stack.Screen
                             name="VideoPlayer"
                             layout={playerLayout}
-                            getComponent={() => require('@/screens/VideoPlayerScreen').default}
+                            getComponent={() => require('@/screens/addons/ResumeFinder').default}
                             options={({ route }) => ({
                                 headerShown: false,
                                 // An addon play opens from the film page's Resuming / loading picture,
                                 // which the player draws the same: a fade, so it reads as one screen.
-                                animation: route.params?.addon ? 'fade' : SLIDE,
+                                animation: route.params?.addon || route.params?.find ? 'fade' : SLIDE,
                                 // Previous replaces the screen too; 'pop' plays the slide backwards.
                                 animationTypeForReplace: route.params?.previous ? 'pop' : 'push',
                                 animationDuration: 200,

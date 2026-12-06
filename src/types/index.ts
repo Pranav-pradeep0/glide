@@ -177,6 +177,8 @@ export type RootStackParamList = {
         previous?: boolean;
         // Played from an addon source: long timeouts, placeholder clips refused (docs/addons.md 8.1)
         addon?: AddonPlayContext;
+        // Resuming an addon title: the route finds last time's source first (ResumeFinder), then plays it.
+        find?: { type: string; id: string; videoId: string; preview: MetaPreview };
     };
     AlbumVideos: {
         albumTitle: string;

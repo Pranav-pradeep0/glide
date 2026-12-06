@@ -11,8 +11,6 @@ import Feather from '@react-native-vector-icons/feather';
 import { Button, Chip, focusColors, Gradient, IconButton, Touchable } from '@/components/ui';
 import { EmptyState, ProgressLine, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
-import { WaitingScreen } from '@/components/VideoPlayer/PlayerMessages';
-import { formatTime } from '@/hooks/video-player/types';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
@@ -182,28 +180,9 @@ export default function TitleScreen({ navigation, route }: Props) {
         }, !saved);
     };
 
-    if (resuming) {
-        if (kind === 'tv') { return <Resuming title={meta?.name ?? preview?.name} channel onCancel={stopResuming} />; }
-        // The player's Resuming screen (board page 2), so one screen runs from the tap to the first frame.
-        const video = meta && sheet && 'videos' in meta ? meta.videos.find(v => v.id === sheet.videoId) : undefined;
-        const e = meta && sheet ? history.get(historyKey(meta.type, sheet.videoId)) : undefined;
-        const at = e?.lastPausedPosition ?? 0;
-        return (
-            <View style={[styles.flex, styles.black]}>
-                <WaitingScreen
-                    picture={video?.thumbnail ?? meta?.background ?? preview?.background}
-                    title={meta?.name ?? preview?.name ?? ''}
-                    resuming={{
-                        line: [video?.episode !== undefined ? `S${video.season ?? 1} E${video.episode}` : undefined, video?.title, at > 0 ? formatTime(at) : undefined]
-                            .filter(Boolean).join(' · '),
-                        progress: at > 0 && e?.duration ? progressOf(e.duration, at) : undefined,
-                    }}
-                    slow={false}
-                    onCancel={stopResuming}
-                />
-            </View>
-        );
-    }
+    // A live channel opens on Resuming while its feed is found. Other resumes go straight to the
+    // player, which finds the source itself (ResumeFinder).
+    if (resuming) { return <Resuming title={meta?.name ?? preview?.name} channel onCancel={stopResuming} />; }
 
     if (!meta) {
         return (
@@ -479,7 +458,6 @@ function MoreChannels({ row, current, onOpen }: { row: Row; current: string; onO
 
 const styles = StyleSheet.create({
     resuming: { gap: metrics.space.md, padding: metrics.gutter },
-    black: { backgroundColor: '#000' },
     centerText: { textAlign: 'center' },
     flex: { flex: 1 },
     center: { alignItems: 'center', justifyContent: 'center' },

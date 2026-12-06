@@ -70,13 +70,15 @@ interface WaitingProps {
     slow: boolean;
     onAllSources?: () => void;
     onCancel?: () => void;
+    /** Already showing a moment ago (an addon play): no fade in. */
+    instant?: boolean;
 }
 
 /**
  * While a video loads: the film's picture with its title and what is loading (or, resuming, where
  * it resumes), never black. Touches pass through to the video, so the controls still come up.
  */
-export function WaitingScreen({ picture, title, source, resuming, slow, onAllSources, onCancel }: WaitingProps) {
+export function WaitingScreen({ picture, title, source, resuming, slow, onAllSources, onCancel, instant }: WaitingProps) {
     const ref = useRef<HostInstance>(null);
     // TV: the remote goes to its buttons while it shows (Back is the screen's).
     useTvFocusScope(ref, IS_TV && (!!onCancel || (slow && !!onAllSources)));
@@ -104,7 +106,7 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
     );
     const titleText = <Text maxFontSizeMultiplier={fs} style={[styles.bigTitle, styles.text, styles.waitText]} numberOfLines={2}>{title}</Text>;
     return (
-        <Animated.View entering={FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={styles.under} pointerEvents="box-none">
+        <Animated.View entering={instant ? undefined : FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={styles.under} pointerEvents="box-none">
             <Backdrop uri={picture} kind={IS_TV ? 'side' : 'dim'} />
             <View ref={ref} collapsable={false} style={styles.waitBlock} pointerEvents="box-none">
                 {IS_TV ? <>{top}{titleText}{rest}</> : (

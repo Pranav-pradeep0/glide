@@ -1272,7 +1272,8 @@ export default function VideoPlayerScreen({ route }: Props) {
     const [stoppedAt, setStoppedAt] = React.useState<string>();
     const { currentTimeRef } = player;
     useEffect(() => { if (errorText) { setStoppedAt(formatTime(currentTimeRef.current)); } }, [errorText, currentTimeRef]);
-    const waitShown = useAfter(loading, 400);
+    // An addon play comes from a screen that drew this already (the film page, Resuming): at once.
+    const waitShown = useAfter(loading, 400) || (loading && !!addon);
     const waitSlow = useAfter(loading, SLOW_MS);
     // Choose another source, Cancel: within 2 minutes that says this one didn't do (§5).
     const openedAt = useRef(0);
@@ -1814,11 +1815,12 @@ export default function VideoPlayerScreen({ route }: Props) {
             {/* Loading: the picture and what is loading, under the controls (board page 2) */}
             {!pipPresentationActive && waitShown && !switching && (
                 <WaitingScreen
+                    instant={!!addon}
                     picture={addon?.background ?? addon?.poster}
                     title={addon?.title ?? displayTitle.title}
                     source={addon ? sourceLine(addon) : undefined}
                     resuming={!noResume && (resumePosition ?? 0) > 15 ? {
-                        line: [addon?.episode !== undefined ? `S${addon.season ?? 1} E${addon.episode}` : displayTitle.detail, addon?.episodeTitle, formatTime(resumePosition ?? 0)].filter(Boolean).join(' · '),
+                        line: [addon ? (addon.episode !== undefined ? `S${addon.season ?? 1} E${addon.episode}` : undefined) : displayTitle.detail, addon?.episodeTitle, formatTime(resumePosition ?? 0)].filter(Boolean).join(' · '),
                         progress: savedDuration ? (resumePosition ?? 0) / savedDuration : undefined,
                     } : undefined}
                     slow={waitSlow && !!addon}

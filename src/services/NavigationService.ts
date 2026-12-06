@@ -2,7 +2,7 @@ import { ContentDetector } from './ContentDetector';
 import { CommonActions } from '@react-navigation/native';
 import { DeepLinkService } from './DeepLinkService';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
-import { isAddonKey, titleRoute } from './addons/play';
+import { isAddonKey, isChannel, titleRoute } from './addons/play';
 import { ADDONS_ENABLED } from '@/utils/constants';
 
 export class NavigationService {
@@ -38,7 +38,15 @@ export class NavigationService {
         // An addon title (docs/addons.md 8.4): its page fetches sources again and resumes.
         if (isAddonKey(videoPath)) {
             const entry = useVideoHistoryStore.getState().history.get(videoPath);
-            if (ADDONS_ENABLED && entry?.addon) { navigation.navigate('Title', titleRoute({ ...entry, addon: entry.addon })); }
+            if (ADDONS_ENABLED && entry?.addon) {
+                const r = titleRoute({ ...entry, addon: entry.addon });
+                // Resuming (not a live channel): straight to the player, which finds last time's source.
+                if (r.sheet && !isChannel(entry.addon)) {
+                    navigation.navigate('VideoPlayer', { videoPath: '', videoName: entry.addon.title, find: { type: r.type, id: r.id, videoId: r.sheet.videoId, preview: r.preview } });
+                } else {
+                    navigation.navigate('Title', r);
+                }
+            }
             return;
         }
 
