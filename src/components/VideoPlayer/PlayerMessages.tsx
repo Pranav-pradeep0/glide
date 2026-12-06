@@ -295,7 +295,8 @@ const styles = StyleSheet.create({
     waitBlock: {
         position: 'absolute',
         left: IS_TV ? 48 : metrics.space.xl,
-        bottom: IS_TV ? 60 : metrics.space.xl,
+        // Phone: lifted off the bottom edge and the gesture bar (owner, 2026-12-06), about the same in both turns.
+        bottom: IS_TV ? 60 : '12%',
         width: IS_TV ? 560 : '70%',
         gap: metrics.space.sm,
     },
