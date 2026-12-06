@@ -345,6 +345,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                             onPlay={s => play(s, filmSources.video)}
                             onRetry={filmSources.retry}
                             onTryAgain={filmSources.tryAgain}
+                            onRefresh={filmSources.refresh}
                             onStop={filmSources.stop}
                             onManage={manage}
                         />

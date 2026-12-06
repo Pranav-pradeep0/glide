@@ -12,7 +12,7 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { checkLinks, measureLinks } from '@/services/addons/linkCheck';
+import { checkLinks, forgetLinks, measureLinks } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import {
     autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, linksToMeasure, qualityLabel, sourcesView, type Answer, type SourcesView,
@@ -86,13 +86,19 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         setAnswers(list => list?.map(x => ({ addonId: x.addonId, addonName: x.addonName, state: 'loading' })) ?? null);
         ask();
     }, [ask]);
+    // Refresh: link and speed tests are kept 10 minutes; the user wants them now, so this title's
+    // are forgotten and its addons asked again (fresh links) and tested again.
+    const refresh = useCallback(() => {
+        forgetLinks((answers ?? []).flatMap(a => (a.state === 'done' ? a.streams.flatMap(s => (s.url ? [s.url] : [])) : [])));
+        tryAgain();
+    }, [answers, tryAgain]);
     // Stop keeps what arrived; the addons still asked show "Not answering · Retry".
     const stop = useCallback(() => {
         abort.current?.abort();
         setAnswers(list => list?.map(x => (x.state === 'loading' ? { addonId: x.addonId, addonName: x.addonName, state: 'error' } : x)) ?? null);
     }, []);
 
-    return { answers, video, retry, tryAgain, stop };
+    return { answers, video, retry, tryAgain, refresh, stop };
 }
 
 export type Sources = ReturnType<typeof useSources>;
@@ -124,6 +130,8 @@ interface ListProps {
     onPlay: (source: Source) => void;
     onRetry: (addonId: string) => void;
     onTryAgain: () => void;
+    /** The refresh icon: test every link again now. */
+    onRefresh?: () => void;
     onStop: () => void;
     onManage: () => void;
     /** TV: the D-pad starts on the first Recommended source (the sheet and panel); inline, Play keeps it. */
@@ -131,7 +139,7 @@ interface ListProps {
 }
 
 /** The sources themselves, with every state; the caller scrolls. */
-export function SourceList({ meta, answers, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onStop, onManage, focusFirst }: ListProps) {
+export function SourceList({ meta, answers, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onRefresh, onStop, onManage, focusFirst }: ListProps) {
     const { colors } = useTheme();
     const [tab, setTab] = useState<string | null>(null);
     const view = sourcesView(answers ?? [], tab, last, ranking);
@@ -157,7 +165,12 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                         </Text>
                     )}
                 </View>
-                {!live && <DataSaverSwitch />}
+                {!live && (
+                    <View style={[styles.right, styles.headRight]}>
+                        {!!onRefresh && !waiting && <RefreshButton onPress={onRefresh} />}
+                        <DataSaverSwitch />
+                    </View>
+                )}
             </View>
             {!!notice && (
                 <View style={[styles.notice, { backgroundColor: `${colors.error}1A` }]}>
@@ -291,6 +304,16 @@ const KNOB_GAP = 2 * TV_SCALE;
  * Data saver, always at the list's top right (board, Sources page): small words and a switch whose
  * knob is the Data Saver icon. One tap or OK switches it; the list re-sorts at once.
  */
+/** A small grey icon beside Data saver (board, 2026-12-06): no label; white when the TV focus is on it. */
+function RefreshButton({ onPress }: { onPress: () => void }) {
+    const { colors } = useTheme();
+    return (
+        <Touchable onPress={onPress} scaleTo={1} accessibilityRole="button" accessibilityLabel="Refresh" style={styles.refresh}>
+            {tvFocused => <Feather name="rotate-cw" size={16 * TV_SCALE} color={tvFocused ? colors.onPrimary : colors.textSecondary} />}
+        </Touchable>
+    );
+}
+
 function DataSaverSwitch() {
     const { colors } = useTheme();
     const on = useAddonStore(s => s.dataSaver);
@@ -479,7 +502,7 @@ export function SourceSheet({ request, ...rest }: SheetProps) {
 
 function SheetBody({ request, meta, metaAddonId, last, ranking, sources, onPlay, onManage }: Omit<SheetProps, 'request' | 'onClose'> & { request: SheetRequest }) {
     const own = useSources(meta, request.videoId, metaAddonId, !sources, undefined, ranking);
-    const { answers, video, retry, tryAgain, stop } = sources ?? own;
+    const { answers, video, retry, tryAgain, refresh, stop } = sources ?? own;
     const played = useRef(false);
 
     // Plays without asking: the only source, or last time's on resume / next episode.
@@ -506,6 +529,7 @@ function SheetBody({ request, meta, metaAddonId, last, ranking, sources, onPlay,
                 onPlay={s => onPlay(s, video, answers)}
                 onRetry={retry}
                 onTryAgain={tryAgain}
+                onRefresh={refresh}
                 onStop={stop}
                 onManage={onManage}
                 focusFirst
@@ -537,6 +561,8 @@ const styles = StyleSheet.create({
     mid: { flex: 1, minWidth: 0, gap: 2 },
     second: { fontSize: 13 * TV_SCALE, lineHeight: 17 * TV_SCALE, fontVariant: ['tabular-nums'] },
     right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    refresh: { width: 32 * TV_SCALE, height: 32 * TV_SCALE, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+    headRight: { alignSelf: 'flex-end', gap: 2 },
     saver: { borderRadius: 999, paddingVertical: 4, paddingLeft: 10, paddingRight: 6, marginRight: -6, alignSelf: 'flex-end' },
     track: { width: TRACK_W, height: KNOB + KNOB_GAP * 2, borderRadius: (KNOB + KNOB_GAP * 2) / 2, justifyContent: 'center' },
     knob: { width: KNOB, height: KNOB },

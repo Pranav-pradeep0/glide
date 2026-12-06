@@ -186,6 +186,14 @@ export function checkedLinks(net: string, now = Date.now()): ReadonlyMap<string,
     return out;
 }
 
+/** Forgets these links' results on every connection: the user asked for them to be tested again. */
+export function forgetLinks(urls: string[]) {
+    const drop = new Set(urls);
+    for (const key of [...results.keys()]) { if (drop.has(key.slice(key.indexOf(' ') + 1))) { results.delete(key); } }
+    version += 1;
+    listeners.forEach(l => l());
+}
+
 /** Times these links' video on this connection (each once, after its check), in the background ([measureSpeed]). */
 export function measureLinks(links: Link[], net: string) {
     for (const link of links) {

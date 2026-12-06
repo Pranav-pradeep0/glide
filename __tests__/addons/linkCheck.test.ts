@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { checkLink, measureSpeed } from '../../src/services/addons/linkCheck';
+import { LinkChecks, checkLink, checkLinks, checkedLinks, forgetLinks, measureSpeed } from '../../src/services/addons/linkCheck';
 import { qualityOfSize, readFacts, readMkv } from '../../src/services/addons/mkv';
 
 // A tiny Matroska file: header, then a Segment holding Tracks (and a Cluster after, like real files).
@@ -163,5 +163,22 @@ describe('readFacts on MP4 (index first): the video track as it is', () => {
     });
     it('index at the end (mdat first): nothing to read', () => {
         expect(readFacts(new Uint8Array([0, 0, 0, 16, ...str('mdat'), ...zeros(8)]))).toEqual({});
+    });
+});
+
+describe('Refresh', () => {
+    it("forgets a title's results so its links are tried again", async () => {
+        const asked = serve({ 'https://r/1': [{ status: 404 }, { status: 404 }] });
+        const settled = () => new Promise<void>(done => { const off = LinkChecks.subscribe(() => { off(); done(); }); });
+        let once = settled();
+        checkLinks([{ url: 'https://r/1' }], 'wifi');
+        await once;
+        expect(checkedLinks('wifi').get('https://r/1')?.ok).toBe(false);
+        forgetLinks(['https://r/1']);
+        expect(checkedLinks('wifi').has('https://r/1')).toBe(false);
+        once = settled();
+        checkLinks([{ url: 'https://r/1' }], 'wifi');
+        await once;
+        expect(asked.length).toBe(2);
     });
 });

@@ -806,7 +806,8 @@ board's strings, then review the full list with the owner before 4.0.0.
    **Next (owner, 2026-12-05):** link tests and speed tests are reused for 10 minutes, so the
    Sources list needs a way to test again now. Board (2026-12-06, owner: "a subtle button only"):
    a small grey refresh icon beside Data saver, no label, phone and TV alike; it forgets this
-   title's tests, asks the addons again and shows the usual searching state. Waiting for approval. Overnight research run: on the owner's phone
+   title's tests, asks the addons again and shows the usual searching state. Approved and built
+   2026-12-06 (`forgetLinks`, `useSources().refresh`); not yet seen on a phone or the TV. Overnight research run: on the owner's phone
    in Termux (Downloads/glide-research: `corpus.js` = the remaining 14 titles, `corpus2.js` = 9
    extra titles queued after it — Parasite, Everything Everywhere, Avatar 2, Top Gun Maverick,
    Primer, Attack on Titan, Squid Game, The Office, Panchayat; results in `out/`, logs `run.log`,
