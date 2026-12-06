@@ -12,10 +12,10 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { checkLinks } from '@/services/addons/linkCheck';
+import { checkLinks, measureLinks } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import {
-    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
+    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, linksToMeasure, qualityLabel, sourcesView, type Answer, type SourcesView,
 } from '@/services/addons/play';
 import type { RankContext } from '@/services/addons/rank';
 import type { LastUsed, Source } from '@/services/addons/streams';
@@ -65,7 +65,11 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     // Every link gets tried, best first, so dead ones and wrong labels show before a tap; each once.
     // Data saver on mobile data: the top 3 only (64 KB each).
     useEffect(() => {
-        if (answers && ranking && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking, ranking.saveData ? 3 : Infinity), ranking.network ?? ''); }
+        if (answers && ranking && !isChannel(meta)) {
+            checkLinks(linksToCheck(answers, ranking, ranking.saveData ? 3 : Infinity), ranking.network ?? '');
+            // The best that started in time get a 1 MB speed test (Data saver on mobile data: fewer).
+            measureLinks(linksToMeasure(answers, ranking, 3, ranking.saveData ? 3 : 8), ranking.network ?? '');
+        }
     }, [answers, ranking, meta]);
 
     // After Stop the controller is spent: a Retry gets a new one.

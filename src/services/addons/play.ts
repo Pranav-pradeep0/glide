@@ -3,7 +3,7 @@
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { ASSUMED_SPEED, LEVELS, matches, rankSources, startsQuickly, withFacts, type RankContext } from './rank';
+import { ASSUMED_SPEED, carries, LEVELS, matches, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -262,15 +262,17 @@ const twins = (a: Source, b: Source) =>
     a.quality === b.quality && !!a.bytes && !!b.bytes && Math.abs(a.bytes - b.bytes) < a.bytes * 0.02;
 
 /**
- * §3 Recommended for this device: the best-ranked sources that were tried and brought their video
- * within [QUICK_START_MS], one copy of each file, up to 3. A source not tried yet is never
- * recommended: a label can't say it starts.
+ * §3 Recommended for this device: the best-ranked sources (best quality first) that were tried,
+ * brought their video in time to start ([START_LIMIT_MS]) and measured fast enough to play through
+ * ([carries]); one copy of each file, up to 3. Untried or unmeasured: never recommended, since a
+ * label can't say it plays.
  */
 function recommendedPicks(ranked: Source[], ctx: RankContext): Source[] {
     const out: Source[] = [];
     for (const s of ranked) {
         if (out.length === 3) { break; }
-        if (startsQuickly(ctx.checked?.get(s.stream.url!)) && !out.some(o => twins(o, s))) { out.push(s); }
+        const c = ctx.checked?.get(s.stream.url!);
+        if (startsInTime(c) && carries(s, c, ctx.runtimeMin) && !out.some(o => twins(o, s))) { out.push(s); }
     }
     return out;
 }
@@ -365,6 +367,19 @@ export function linksToCheck(answers: Answer[], ctx: RankContext, n = 3): { url:
     const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
     return ranked.slice(0, n)
         .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!))
+        .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
+}
+
+/**
+ * §4: links to speed-test ([measureLinks]): the top `n`, best quality first, among those that started
+ * in time and aren't measured yet; untested ones count as fast enough, so the best are tested first
+ * and a slow one drops away for the next. At most `cap` per title: each costs 1 MB.
+ */
+export function linksToMeasure(answers: Answer[], ctx: RankContext, n = 3, cap = 8): { url: string; headers?: Record<string, string> }[] {
+    const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
+    if (ranked.filter(s => ctx.checked?.get(s.stream.url!)?.bps !== undefined).length >= cap) { return []; }
+    return ranked.filter(s => startsInTime(ctx.checked?.get(s.stream.url!))).slice(0, n)
+        .filter(s => ctx.checked?.get(s.stream.url!)?.bps === undefined)
         .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 

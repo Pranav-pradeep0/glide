@@ -35,7 +35,7 @@ export interface RankContext {
     network?: string;
     /** Links already tried, by URL ([checkLink]): dead ones go last, real sizes win, quick starts first. */
     checked?: ReadonlyMap<string, LinkCheck>;
-    /** Size unknown counts as fitting: only for choosing which links to check ([linksToCheck]). */
+    /** Untested counts as fitting (size unknown, or above the assumed speed): only for choosing which links to try ([linksToCheck]). */
     unknownFits?: boolean;
     /** User rules (§4.4). */
     maxBytes?: number;
@@ -65,12 +65,40 @@ export interface LinkCheck extends FileFacts {
     bytes?: number;
     /** Milliseconds until the first video arrived: how soon the picture can start. */
     startMs?: number;
+    /** The video's own link (after redirects; a stream's first piece): what a speed test reads. */
+    media?: string;
+    /** A stream's bitrate from its playlist, bits per second. */
+    bitrate?: number;
+    /** The link's measured speed, bytes per second ([measureSpeed]); 0: too slow to measure. */
+    bps?: number;
 }
 
-/** A source that brings its video within this starts "in seconds"; slower is listed, not recommended. */
-export const QUICK_START_MS = 5000;
-/** Tried and video arrived quickly: what Recommended is made of. */
-export const startsQuickly = (c?: LinkCheck) => c?.ok === true && c.startMs !== undefined && c.startMs <= QUICK_START_MS;
+/** Media3 plays a stream whose bitrate is at most this share of the measured speed. */
+export const MEASURED_HEADROOM = 0.7;
+/** A typical bitrate, bits per second, when neither size nor playlist says (a stream, a sizeless file). */
+const TYPICAL_BITRATE: Record<string, number> = { '4K': 25e6, '1440p': 14e6, '1080p': 8e6, '720p': 4e6, SD: 1.5e6 };
+
+/** Bytes per second the source needs: its size over the length, else its playlist's bitrate, else typical. */
+export function rateOf(s: Source, check: LinkCheck | undefined, runtimeMin?: number): number | undefined {
+    const bytes = check?.bytes ?? s.bytes;
+    if (bytes && runtimeMin) { return bytes / (runtimeMin * 60); }
+    if (check?.bitrate) { return check.bitrate / 8; }
+    return TYPICAL_BITRATE[s.quality] ? TYPICAL_BITRATE[s.quality] / 8 : undefined;
+}
+
+/** Measured fast enough to play it through: a speed test against what the video needs. */
+export const carries = (s: Source, check: LinkCheck | undefined, runtimeMin?: number) => {
+    const rate = rateOf(s, check, runtimeMin);
+    return !!check?.bps && rate !== undefined && rate <= check.bps * MEASURED_HEADROOM;
+};
+
+/**
+ * The player gives up on a source with no picture after 15 s and needs about 1 s of video to start
+ * (Media3's default): one whose first video took longer than this won't start in time.
+ */
+export const START_LIMIT_MS = 10_000;
+/** Tried, and its video came soon enough for the player to start: what Recommended is made of. */
+export const startsInTime = (c?: LinkCheck) => c?.ok === true && c.startMs !== undefined && c.startMs <= START_LIMIT_MS;
 
 const CODEC_TAGS = ['HEVC', 'H.264', 'AV1'];
 const HDR_TAGS = ['HDR', 'DV', 'HDR10+'];
@@ -92,7 +120,8 @@ export function withFacts(s: Source, c?: LinkCheck): Source {
         bytes: c.bytes ?? s.bytes,
         size: c.bytes ? formatFileSize(c.bytes) : s.size,
         languages: c.audio ?? s.languages,
-        multi: c.audio ? c.audio.length > 1 : s.multi,
+        // The file's own tracks are the whole list: "Multi" no longer means "may include yours".
+        multi: c.audio ? false : s.multi,
     };
 }
 
@@ -142,19 +171,27 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
 }
 
 /** The ordered checks of §4.2: each one only breaks the previous one's ties. Lower sorts first. */
-function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number): number[] {
+function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number, spoken: boolean): number[] {
     const check = ctx.checked?.get(s.stream.url!);
     const failed = check?.ok === false || ctx.failed?.some(p => matches(s, p));
-    // How soon it starts: video within 5 s (0), not tried yet (1), slower or no video in time (2).
-    const start = startsQuickly(check) ? 0 : !check ? 1 : 2;
+    // Tried and no video in time: it won't start before the player gives up.
+    const late = !!check && check.ok !== false && !startsInTime(check);
+    // Within a quality, the sooner it starts the better, in steps (a few hundred ms is noise); not tried yet: between.
+    const start = !check || check.startMs === undefined ? 2 : check.startMs <= 1500 ? 0 : check.startMs <= 4000 ? 1 : 3;
     const bytes = check?.bytes ?? s.bytes;
     const worked = !failed && ctx.worked?.some(p => matches(s, p));
     const lang = !ctx.language || (!s.languages.length && !s.multi) || s.multi || s.languages.includes(ctx.language) ? 0 : 1;
     // An upscale says Blu-ray or WEB but is a stretched smaller copy: rank it as unknown.
     const type = s.tags.includes('Upscaled') ? -1 : SOURCE_TYPES.findIndex(t => s.tags.includes(t));
-    // Fits the connection with room to spare (0), size unknown (1), too heavy (2). No length: no check.
-    const need = ctx.runtimeMin && bytes ? bytes / (ctx.runtimeMin * 60) : undefined;
-    const fit = !ctx.runtimeMin ? 0 : need === undefined ? (ctx.unknownFits ? 0 : 1) : need <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
+    // Fits with room to spare (0), size unknown (1), too heavy (2): against the link's own measured
+    // speed when tested (servers differ more than connections), else the connection's.
+    // What it needs, known (size or playlist) only: a typical rate is a guess, for the speed test.
+    const need = ctx.runtimeMin && bytes ? bytes / (ctx.runtimeMin * 60) : check?.bitrate ? check.bitrate / 8 : undefined;
+    const fit = !ctx.runtimeMin ? 0
+        : check?.bps !== undefined ? (carries(s, check, ctx.runtimeMin) ? 0 : 2)
+        : ctx.unknownFits ? 0
+        : need === undefined ? 1
+        : need <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
     const hdr = s.tags.some(t => t === 'HDR' || t === 'DV' || t === 'HDR10+');
     return [
         // A source that failed here (or whose link is dead now), or one the connection can't carry,
@@ -162,12 +199,14 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number)
         failed ? 1 : 0,
         fit,
         aboveScreen(s, ctx.screen) ? 1 : 0,
-        // A sharper copy in a language the user doesn't speak is no use: language before quality.
-        lang,
-        // Tried and slow to bring its video: after every source that may start in seconds.
-        start === 2 ? 1 : 0,
+        // A sharper copy in a language the user doesn't speak is no use: language before quality,
+        // when some source is known to be in the user's language ([rankSources]).
+        spoken ? lang : 0,
+        late ? 1 : 0,
+        // Quality first, as every source picker does (AIOStreams, Torrentio, Comet): speed only rules
+        // out what can't play, and breaks ties within a quality.
         level(s),
-        // Within a quality, one that showed it starts in seconds before one not tried yet.
+        spoken ? 0 : lang,
         start,
         // Among those too heavy, the lighter stalls less. Data saver: the smallest at each quality.
         fit === 2 ? need! : ctx.saveData ? bytes ?? Infinity : 0,
@@ -199,11 +238,15 @@ export function rankSources(sources: Source[], ctx: RankContext = {}): { ranked:
         ok = ok.filter(s => !s.tags.includes('CAM'));
     }
     const addons = [...new Set(sources.map(s => s.addonId))];
+    // None known to be in the user's language (an Indian film, an anime): an unlabeled copy is no
+    // likelier to be, so language only breaks ties within a quality. Otherwise unlabeled 480p copies
+    // went before labeled 1080p ones and took their speed tests.
+    const spoken = !!ctx.language && ok.some(s => s.languages.includes(ctx.language!));
     const seen = new Map<string, number>();
     const keyed = ok.map(s => {
         const n = seen.get(s.addonId) ?? 0;
         seen.set(s.addonId, n + 1);
-        return { s, k: keys(s, ctx, addons.indexOf(s.addonId), n) };
+        return { s, k: keys(s, ctx, addons.indexOf(s.addonId), n, spoken) };
     });
     keyed.sort((a, b) => {
         for (let i = 0; i < a.k.length; i++) { if (a.k[i] !== b.k[i]) { return a.k[i] - b.k[i]; } }

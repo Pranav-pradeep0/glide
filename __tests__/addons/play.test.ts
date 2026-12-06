@@ -12,7 +12,7 @@ import {
 import { describe as describeSource } from '../../src/services/addons/streams';
 
 /** These links were tried and brought video in a second. */
-const quick = (...urls: string[]) => ({ checked: new Map(urls.map(u => [u, { ok: true, startMs: 1000 }])) });
+const quick = (...urls: string[]) => ({ checked: new Map(urls.map(u => [u, { ok: true, startMs: 1000, bps: 1e8 }])) });
 import type { AddonPlayContext, Meta, Stream, Video } from '../../src/services/addons/types';
 import { isReplayable, useVideoHistoryStore } from '../../src/store/videoHistoryStore';
 import type { VideoHistoryEntry } from '../../src/types';
@@ -256,17 +256,36 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
 
     const answers = [done('a', [best.stream, big.stream, small.stream, sd.stream].map(st => ({ ...st })))];
     const tried = (startMs: Record<string, number | undefined>) =>
-        ({ checked: new Map(Object.entries(startMs).map(([u, ms]) => [u, ms === undefined ? {} : { ok: true, startMs: ms }])) });
+        ({ checked: new Map(Object.entries(startMs).map(([u, ms]) => [u, ms === undefined ? {} : { ok: true, startMs: ms, bps: 1e8 }])) });
 
     it('only sources tried and quick to bring their video, best first, up to 3; no reason labels', () => {
         const v = sourcesView(answers, null, undefined, tried({ 'https://1': 900, 'https://2': 1200, 'https://3': 700, 'https://4': 400 }));
         expect(v.recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://1', 'https://3']);
     });
 
-    it('slow to start, no video in time or not tried yet: listed, never recommended', () => {
-        const v = sourcesView(answers, null, undefined, tried({ 'https://1': 9000, 'https://2': undefined, 'https://4': 400 }));
+    it('quality first: a 1080p that starts in 4 s is recommended before an SD that starts in half a second', () => {
+        const v = sourcesView(answers, null, undefined, tried({ 'https://1': 4000, 'https://4': 500 }));
+        expect(v.recommended.map(s => s.stream.url)).toEqual(['https://1', 'https://4']);
+    });
+
+    it('too slow to start before the player gives up, no video in time or not tried yet: listed, never recommended', () => {
+        const v = sourcesView(answers, null, undefined, tried({ 'https://1': 12000, 'https://2': undefined, 'https://4': 400 }));
         expect(v.recommended.map(s => s.stream.url)).toEqual(['https://4']);
         expect(sourcesView(answers, null).recommended).toEqual([]);
+    });
+
+    it('measured too slow to carry it: listed, not recommended, and the next copy that can carry it is', () => {
+        const checked = new Map<string, object>([
+            ['https://2', { ok: true, startMs: 800, bps: 0.2e6 }], // 6.2 GB over 2 h needs 0.86 MB/s
+            ['https://1', { ok: true, startMs: 900, bps: 3e6 }],
+        ]);
+        expect(sourcesView(answers, null, undefined, { runtimeMin: 120, checked }).recommended.map(s => s.stream.url)).toEqual(['https://1']);
+    });
+
+    it('a guessed slow mobile speed does not sink a 1080p that measured fast', () => {
+        const checked = new Map<string, object>([['https://2', { ok: true, startMs: 800, bps: 5e6 }], ['https://4', { ok: true, startMs: 300, bps: 5e6 }]]);
+        const v = sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps: 1e6, checked });
+        expect(v.recommended[0].stream.url).toBe('https://2');
     });
 
     it('one copy of a file: the same size and quality on another server is not recommended twice', () => {

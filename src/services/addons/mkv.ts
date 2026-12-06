@@ -102,3 +102,96 @@ function tracks(b: Uint8Array, from: number, to: number): FileFacts {
     if (audio.length) { out.audio = audio; }
     return out;
 }
+
+/** MP4 boxes in [from, to): type, contents and real end; a box cut off at `to` is still given, for what's there. */
+function* boxes(b: Uint8Array, from: number, to: number) {
+    let at = from;
+    while (at + 8 <= to) {
+        let size = uint(b, at, at + 4);
+        const type = text(b, at + 4, at + 8);
+        let start = at + 8;
+        if (size === 1) { size = uint(b, at + 8, at + 16); start = at + 16; }
+        if (size === 0) { size = to - at; }
+        if (size < 8) { return; }
+        yield { type, from: start, to: Math.min(at + size, to), end: at + size };
+        at += size;
+    }
+}
+const child = (b: Uint8Array, box: { from: number; to: number }, path: string[]): { from: number; to: number } | undefined => {
+    let cur: { from: number; to: number } | undefined = box;
+    for (const type of path) {
+        let found: { from: number; to: number } | undefined;
+        for (const x of boxes(b, cur.from, cur.to)) { if (x.type === type) { found = x; break; } }
+        if (!found) { return undefined; }
+        cur = found;
+    }
+    return cur;
+};
+const MP4_CODECS: Record<string, string> = { avc1: 'H.264', avc3: 'H.264', hvc1: 'HEVC', hev1: 'HEVC', dvh1: 'HEVC', dvhe: 'HEVC', av01: 'AV1' };
+
+/**
+ * Where an MP4's index goes on past what was read: the next track's place in the file and the
+ * index's end. A film's video track is megabytes long, so its audio tracks start far past 64 KB.
+ */
+export interface More { at: number; end: number }
+export type Mp4Facts = FileFacts & { more?: More };
+
+/**
+ * What an MP4 file really holds, from its first bytes when its index (moov) comes first: the video
+ * track's picture size and codec, and the audio languages of the tracks that fit in what was read;
+ * `more` when tracks are left ([readMp4At] reads each from its own place).
+ */
+export function readMp4(b: Uint8Array): Mp4Facts {
+    for (const x of boxes(b, 0, b.length)) {
+        if (x.type === 'moov') { return tracksMp4(b, x.from, x.to, 0, x.end, {}); }
+        if (x.type === 'mdat') { return {}; }
+    }
+    return {};
+}
+
+/** The tracks in `b`, read from the file at `facts.more.at`, added to what was known. */
+export const readMp4At = (b: Uint8Array, facts: Mp4Facts): Mp4Facts => {
+    const { more, ...known } = facts;
+    return more ? tracksMp4(b, 0, Math.min(b.length, more.end - more.at), more.at, more.end, known) : facts;
+};
+
+/** Tracks in b[from, to); `base`: b's place in the file, `end`: the index's end in the file. */
+function tracksMp4(b: Uint8Array, from: number, to: number, base: number, end: number, known: FileFacts): Mp4Facts {
+    const out: Mp4Facts = { ...known };
+    const audio = [...(known.audio ?? [])];
+    let next = from;
+    for (const trak of boxes(b, from, to)) {
+        next = trak.end;
+        if (trak.type !== 'trak') { continue; }
+        const hdlr = child(b, trak, ['mdia', 'hdlr']);
+        const kind = hdlr && hdlr.from + 12 <= hdlr.to ? text(b, hdlr.from + 8, hdlr.from + 12) : '';
+        if (kind === 'vide' && !out.quality) {
+            const tkhd = child(b, trak, ['tkhd']);
+            const at = tkhd && (b[tkhd.from] === 1 ? tkhd.from + 88 : tkhd.from + 76);
+            if (!tkhd || !at || at + 8 > tkhd.to) { continue; }
+            const w = uint(b, at, at + 2), h = uint(b, at + 4, at + 6);
+            if (!w || !h) { continue; }
+            out.quality = qualityOfSize(w, h);
+            const stsd = child(b, trak, ['mdia', 'minf', 'stbl', 'stsd']);
+            const entry = stsd && stsd.from + 16 <= stsd.to ? text(b, stsd.from + 12, stsd.from + 16) : '';
+            out.codec = MP4_CODECS[entry];
+            if (entry === 'dvh1' || entry === 'dvhe') { out.hdr = true; }
+        }
+        if (kind === 'soun') {
+            const mdhd = child(b, trak, ['mdia', 'mdhd']);
+            const at = mdhd && (b[mdhd.from] === 1 ? mdhd.from + 32 : mdhd.from + 20);
+            if (!mdhd || !at || at + 2 > mdhd.to) { continue; }
+            const packed = uint(b, at, at + 2);
+            const lang = String.fromCharCode(((packed >> 10) & 31) + 0x60, ((packed >> 5) & 31) + 0x60, (packed & 31) + 0x60);
+            const code = ISO2[lang];
+            if (code && !audio.includes(code)) { audio.push(code); }
+        }
+    }
+    if (audio.length) { out.audio = audio; }
+    // The last track ran past what was read and the index goes on: read on from there.
+    if (next >= to && base + next < end) { out.more = { at: base + next, end }; }
+    return out;
+}
+
+/** What the file really holds, Matroska or MP4, from its first bytes. */
+export const readFacts = (b: Uint8Array): Mp4Facts => (b[0] === 0x1A ? readMkv(b) : readMp4(b));

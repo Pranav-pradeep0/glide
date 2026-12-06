@@ -47,3 +47,14 @@ describe('Data saver status', () => {
         expect(dataSaverStatus(false, { kind: 'mobile', metered: true })).toBeUndefined();
     });
 });
+
+describe('rankContext: Recommended language', () => {
+    it('Any (the default) has no language rule, never the phone\'s; a chosen one ranks first', () => {
+        const { rankContext } = require('../../src/services/addons/playRecord');
+        const { useAddonStore } = require('../../src/store/addonStore');
+        const net = { kind: 'wifi', metered: false };
+        expect(rankContext({ type: 'movie', id: 'tt1' }, net).language).toBeUndefined();
+        useAddonStore.getState().setRecommendLanguage('hi');
+        expect(rankContext({ type: 'movie', id: 'tt1' }, net).language).toBe('hi');
+    });
+});

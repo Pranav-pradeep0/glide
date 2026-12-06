@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { checkLink } from '../../src/services/addons/linkCheck';
-import { qualityOfSize, readMkv } from '../../src/services/addons/mkv';
+import { checkLink, measureSpeed } from '../../src/services/addons/linkCheck';
+import { qualityOfSize, readFacts, readMkv } from '../../src/services/addons/mkv';
 
 // A tiny Matroska file: header, then a Segment holding Tracks (and a Cluster after, like real files).
 const size = (n: number) => (n < 0x7F ? [0x80 | n] : [0x40 | (n >> 8), n & 0xFF]);
@@ -61,7 +61,7 @@ describe('checkLink (§4): tried the way the player plays it', () => {
         const head = mkv({ w: 1920, h: 800, codec: 'V_MPEG4/ISO/AVC', audio: ['hin', 'eng'] });
         serve({ 'https://x/1': { status: 206, headers: { 'content-type': 'video/x-matroska', 'content-range': 'bytes 0-65535/4200000000' }, body: head } });
         expect(await checkLink('https://x/1'))
-            .toEqual({ ok: true, startMs: expect.any(Number), bytes: 4.2e9, quality: '1080p', codec: 'H.264', hdr: undefined, audio: ['hi', 'en'] });
+            .toEqual({ ok: true, startMs: expect.any(Number), media: 'https://x/1', bytes: 4.2e9, quality: '1080p', codec: 'H.264', hdr: undefined, audio: ['hi', 'en'] });
     });
 
     it('a stream: playlists followed to the first piece of video; the sharpest stream gives quality and codec', async () => {
@@ -73,7 +73,7 @@ describe('checkLink (§4): tried the way the player plays it', () => {
             // Pieces dressed as web pages are common: the playlist is what says they are video.
             'https://s/hls/high/page-0.html?t=1': { status: 200, headers: { 'content-type': 'text/html' }, body: new Uint8Array([0x47, 0x40]) },
         });
-        expect(await checkLink('https://s/master.m3u8')).toEqual({ ok: true, startMs: expect.any(Number), quality: '1080p', codec: 'H.264' });
+        expect(await checkLink('https://s/master.m3u8')).toEqual({ ok: true, startMs: expect.any(Number), media: 'https://s/hls/high/page-0.html?t=1', quality: '1080p', codec: 'H.264', bitrate: 4500000 });
         expect(asked).toEqual(['https://s/master.m3u8', 'https://s/hls/high/index.m3u8', 'https://s/hls/high/page-0.html?t=1']);
     });
 
@@ -105,7 +105,7 @@ describe('checkLink (§4): tried the way the player plays it', () => {
             status: 200, url: 'https://x/1', arrayBuffer: read,
             headers: { get: (k: string) => ({ 'content-type': 'video/mp4', 'content-length': '4200000000' } as Record<string, string>)[k] ?? null },
         })) as never;
-        expect(await checkLink('https://x/1')).toEqual({ ok: true, startMs: expect.any(Number), bytes: 4.2e9 });
+        expect(await checkLink('https://x/1')).toEqual({ ok: true, startMs: expect.any(Number), media: 'https://x/1', bytes: 4.2e9 });
         expect(read).not.toHaveBeenCalled();
     });
 
@@ -118,5 +118,50 @@ describe('checkLink (§4): tried the way the player plays it', () => {
         jest.advanceTimersByTime(16_000);
         expect(await c).toEqual({});
         jest.useRealTimers();
+    });
+});
+
+describe('measureSpeed (§4): 1 MB of the video, timed from its first byte', () => {
+    it('bytes per second from a full read; a server that ignores Range is not read', async () => {
+        serve({ 'https://x/v': { status: 206, headers: {}, body: new Uint8Array(1 << 20) } });
+        expect(await measureSpeed('https://x/v')).toBeGreaterThan(0);
+        serve({ 'https://x/v': { status: 200, headers: { 'content-length': '4200000000' } } });
+        expect(await measureSpeed('https://x/v')).toBeUndefined();
+        serve({ 'https://x/v': { status: 403 } });
+        expect(await measureSpeed('https://x/v')).toBeUndefined();
+    });
+});
+
+describe('readFacts on MP4 (index first): the video track as it is', () => {
+    const box = (type: string, body: number[]) => { const n = body.length + 8; return [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255, ...str(type), ...body]; };
+    const zeros = (n: number) => new Array(n).fill(0);
+    /** `samples`: bytes of sample tables in the video track (a film's run to megabytes). */
+    function mp4(w: number, h: number, codec: string, audioLang?: string, samples = 0) {
+        const tkhd = box('tkhd', [...zeros(76), w >> 8, w & 255, 0, 0, h >> 8, h & 255, 0, 0]);
+        const vtrak = box('trak', [...tkhd, ...box('mdia', [...box('hdlr', [...zeros(8), ...str('vide'), ...zeros(12)]),
+            ...box('minf', box('stbl', [...box('stsd', [...zeros(8), ...box(codec, zeros(8))]), ...(samples ? box('stsz', zeros(samples)) : [])]))])]);
+        const packed = audioLang ? [...audioLang].reduce((a, c) => (a << 5) | (c.charCodeAt(0) - 0x60), 0) : 0;
+        const atrak = audioLang ? box('trak', box('mdia', [...box('mdhd', [...zeros(20), packed >> 8, packed & 255, 0, 0]), ...box('hdlr', [...zeros(8), ...str('soun'), ...zeros(12)])])) : [];
+        return new Uint8Array([...box('ftyp', str('isomavc1')), ...box('moov', [...vtrak, ...atrak])]);
+    }
+    it('a "1080p" MovieBox file that is 1280×720 reads as 720p; codec and audio language from the tracks', () => {
+        expect(readFacts(mp4(1280, 720, 'avc1', 'eng'))).toEqual({ quality: '720p', codec: 'H.264', audio: ['en'] });
+        expect(readFacts(mp4(3840, 1600, 'hvc1'))).toEqual({ quality: '4K', codec: 'HEVC' });
+    });
+    it("a film's audio tracks, megabytes past the first read, are read at their own place", async () => {
+        const file = mp4(1920, 800, 'avc1', 'hin', 200_000);
+        const asked: string[] = [];
+        global.fetch = jest.fn(async (url: string, o: { headers: Record<string, string> }) => {
+            asked.push(o.headers.Range);
+            const [from, to] = o.headers.Range.slice(6).split('-').map(Number);
+            const body = file.slice(from, to + 1);
+            return { status: 206, url, arrayBuffer: async () => body.buffer,
+                headers: { get: (k: string) => ({ 'content-type': 'video/mp4', 'content-range': `bytes ${from}-${to}/3000000000` } as Record<string, string>)[k.toLowerCase()] ?? null } };
+        }) as never;
+        expect(await checkLink('https://x/1')).toMatchObject({ ok: true, quality: '1080p', codec: 'H.264', audio: ['hi'] });
+        expect(asked).toHaveLength(2);
+    });
+    it('index at the end (mdat first): nothing to read', () => {
+        expect(readFacts(new Uint8Array([0, 0, 0, 16, ...str('mdat'), ...zeros(8)]))).toEqual({});
     });
 });

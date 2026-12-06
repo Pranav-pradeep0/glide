@@ -2,8 +2,6 @@
 import { createMMKV } from 'react-native-mmkv';
 import { network, VIDEO_CAPS, type Network } from '@/native/GlideNative';
 import { useAddonStore } from '@/store/addonStore';
-import { useAppStore } from '@/store/appStore';
-import { LANGUAGES } from '@/utils/languages';
 import { checkedLinks } from './linkCheck';
 import { ASSUMED_MOBILE_SPEED, ASSUMED_SPEED, deviceProblem, type PlayedSource, type RankContext } from './rank';
 import type { Source } from './streams';
@@ -69,26 +67,27 @@ export const onPaidData = (net: Network = network()) => net.kind === 'mobile' ||
 export const dataSaverStatus = (on: boolean, net: Network): string | undefined =>
     !on ? undefined : onPaidData(net) ? 'In use now: mobile data' : net.kind === 'wifi' ? 'Not in use on Wi-Fi' : undefined;
 
-/** The audio language sources are ranked by: the player's audio setting, else the phone's language. */
-export const audioLanguage = (setting: string | null | undefined) =>
-    LANGUAGES.find(l => l.name === setting)?.code ?? Intl.DateTimeFormat().resolvedOptions().locale.split('-')[0];
-
 /**
  * What the ranking needs for one title (§4): this device, this title's record, this connection
  * (`net`: pass [useNetwork]'s so a change re-ranks), the links tried so far.
  */
 export function rankContext(meta: { type: string; id: string; runtime?: string }, net: Network = network()): RankContext {
+    const checked = checkedLinks(net.kind);
     return {
         ...PlayRecord.forTitle(`${meta.type}/${meta.id}`),
-        language: audioLanguage(useAppStore.getState().settings.defaultAudioLanguage),
+        // Settings › Addons › Recommended language. Any: no language rule; quality and speed decide,
+        // so a film's own copies (most of its sources) come first. Not the phone's language: that put
+        // English copies of a Hindi film first (owner, 2026-12-05).
+        language: useAddonStore.getState().recommendLanguage ?? undefined,
         deviceProblem: s => deviceProblem(VIDEO_CAPS, s),
         hdr: VIDEO_CAPS?.hdr,
         // Unknown length: a typical one, so size still says what the connection can carry.
         runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),
-        speedBps: PlayRecord.speed(net.kind) ?? (net.kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED),
+        // The connection is at least as fast as the fastest link measured on it just now.
+        speedBps: Math.max(PlayRecord.speed(net.kind) ?? (net.kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED), ...[...checked.values()].map(c => c.bps ?? 0)),
         saveData: onPaidData(net) && useAddonStore.getState().dataSaver,
         screen: VIDEO_CAPS?.screen,
         network: net.kind,
-        checked: checkedLinks(net.kind),
+        checked,
     };
 }

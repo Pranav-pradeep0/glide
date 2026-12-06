@@ -7,7 +7,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
-import { Card, focusColors, groupItemStyle, ListGroup, ListRow, SectionLabel, showDialog, Switch, Touchable } from '@/components/ui';
+import { Card, focusColors, groupItemStyle, ListGroup, ListRow, SectionLabel, Sheet, showDialog, Switch, Touchable } from '@/components/ui';
 import { ListHeader } from '@/components/VideoRow';
 import { AddAddonSheet, AddonLogo, Steps } from '@/components/addons/AddAddonSheet';
 import { useTheme } from '@/hooks/useTheme';
@@ -20,6 +20,7 @@ import { shownAddons, useAddonStore, type InstalledAddon } from '@/store/addonSt
 import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { IS_TV } from '@/utils/tv';
+import { LANGUAGES } from '@/utils/languages';
 
 /** Every addon row is this tall, which turns a drag distance into a place in the list. */
 const ROW = 68;
@@ -35,6 +36,8 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
     const dataSaver = useAddonStore(s => s.dataSaver);
     const net = useNetwork();
     const setDataSaver = useAddonStore(s => s.setDataSaver);
+    const recommendLanguage = useAddonStore(s => s.recommendLanguage);
+    const [languages, setLanguages] = useState(false);
     const broken = useAddonStore(s => s.broken);
     const addons = useMemo(() => shownAddons({ addons: all, allowAdult }), [all, allowAdult]);
     // A shared link, or "Add it again" from an addon's page, opens the sheet. Params are a new
@@ -119,6 +122,13 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
                             toggle={{ value: autoNextSource, onChange: setAutoNextSource }}
                         />
                         <ListRow
+                            title="Recommended language"
+                            caption="Sources in this language are recommended first."
+                            value={LANGUAGES.find(l => l.code === recommendLanguage)?.name ?? 'Any'}
+                            chevron
+                            onPress={() => setLanguages(true)}
+                        />
+                        <ListRow
                             title="Data saver"
                             caption={['On mobile data, choose the smallest file at each quality.', dataSaverStatus(dataSaver, net)].filter(Boolean).join('\n')}
                             toggle={{ value: dataSaver, onChange: setDataSaver }}
@@ -126,6 +136,8 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
                     </ListGroup>
                 </View>
             </ScrollView>
+
+            <RecommendLanguageSheet visible={languages} onClose={() => setLanguages(false)} />
 
             <AddAddonSheet
                 visible={!!sheet}
@@ -138,6 +150,39 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
                 }}
             />
         </View>
+    );
+}
+
+/** The board's order (§12.8, Sources page): the languages Glide's users watch most, then the rest. */
+const FIRST = ['en', 'hi', 'ta', 'te', 'ml', 'kn', 'ja', 'ko', 'es', 'fr'];
+const LANGUAGE_CHOICES = [
+    { code: null, name: 'Any' },
+    ...FIRST.map(c => LANGUAGES.find(l => l.code === c)!),
+    ...LANGUAGES.filter(l => !FIRST.includes(l.code)),
+];
+
+/** Recommended language: Any (no language rule), else sources in that language first (board, Sources page). */
+function RecommendLanguageSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+    const { colors } = useTheme();
+    const current = useAddonStore(s => s.recommendLanguage);
+    const set = useAddonStore(s => s.setRecommendLanguage);
+    return (
+        <Sheet visible={visible} onClose={onClose} title="Recommended language" maxHeight={0.8} side>
+            <Text style={[type.caption, styles.footnote, { color: colors.textSecondary }]}>Sources in this language are recommended first.</Text>
+            <ScrollView>
+                <ListGroup inset>
+                    {LANGUAGE_CHOICES.map(l => (
+                        <ListRow
+                            key={l.name}
+                            title={l.name}
+                            selected={l.code === current}
+                            preferFocus={visible && l.code === current}
+                            onPress={() => { set(l.code); onClose(); }}
+                        />
+                    ))}
+                </ListGroup>
+            </ScrollView>
+        </Sheet>
     );
 }
 

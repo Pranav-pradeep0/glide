@@ -776,6 +776,42 @@ board's strings, then review the full list with the owner before 4.0.0.
    (`AddonSource.Checked`): PenguPlay `/play` links redirect twice (~6 s); the player re-followed
    them on every seek, so an MKV needing its index at the end took ~45 s and failed. It now
    remembers where a link lands (forgotten if that stops answering).
+   Findings from the first 16 titles (2026-12-05), fixed: (a) an MP4's audio tracks start
+   megabytes in (after the video track's sample tables), so `readMp4` never saw a language:
+   Hindi-only "Original Audio" copies (Stravo, Hyper, MovieBox) topped English lists. Now one 4 KB
+   read per track at its own place (`readMp4At`, at most 4). (b) Language came before quality
+   with "unlabeled" counting as a match: for a film no source is known to have in the user's
+   language (Kalki: all Hindi/Telugu), unlabeled 480p copies beat labeled 1080p ones and used up
+   the 8 speed tests. Now language sorts first only when some source is known to be in the
+   user's language; otherwise it breaks ties within a quality. Not app faults: the 1 MB speed test
+   and mid-film reads disagree both ways (6.8 MB/s tested, 0.13 read later) — free hosts change
+   speed by the minute, so mid-film switching (§6) is the guard, not a longer test; The Odyssey's
+   85 "dead" PenguPlay links were a PenguPlay outage; 4 titles where ffmpeg failed on every source
+   were the harness being refused (re-run with 3 plays and 2 mid-film reads at once). Stravo can
+   answer with the wrong film ("Rio 2" for Interstellar): not detected yet.
+   Overnight run (2026-12-06): the phone lost its connection at 02:05, so the last 4 titles of
+   `corpus.js` and all 9 of `corpus2.js` saved empty answers; both scripts now wait (2 min, up to
+   3 h) when no addon answers, and were restarted at 11:55. Scored with the current code (27
+   titles): one app fault, fixed: a file read as Hindi + Tamil counted as "multi audio", which
+   matched English, so Leo's Hindi/Tamil copies beat a copy with English audio (`withFacts`: the
+   file's own tracks are the whole list). Not app faults: Kalki, Jawan, Pushpa 2 have no English
+   copy (the film's own wins, as meant); Dune's 9 GB copies were all too slow mid-film on every
+   server; Yellowjackets (PenguPlay refused every link within 0.1 s) and Resident Evil (host timed
+   out) were server trouble while the harness ran.
+   **Recommended language** (owner, 2026-12-05; board, Sources page, approved): Settings › Addons,
+   above Data saver, opens a list (TV: side panel). Any (default) = no language rule, never the
+   phone's language (that put English copies of a Hindi film first); quality and speed decide, so
+   a film's own copies win. Any other language ranks first. The player's audio language setting no
+   longer affects which sources are recommended. Built; not yet seen on a phone or the TV.
+   **Next (owner, 2026-12-05):** link tests and speed tests are reused for 10 minutes, so the
+   Sources list needs a way to test again now. Board (2026-12-06, owner: "a subtle button only"):
+   a small grey refresh icon beside Data saver, no label, phone and TV alike; it forgets this
+   title's tests, asks the addons again and shows the usual searching state. Waiting for approval. Overnight research run: on the owner's phone
+   in Termux (Downloads/glide-research: `corpus.js` = the remaining 14 titles, `corpus2.js` = 9
+   extra titles queued after it — Parasite, Everything Everywhere, Avatar 2, Top Gun Maverick,
+   Primer, Attack on Titan, Squid Game, The Office, Panchayat; results in `out/`, logs `run.log`,
+   `run2.log`). Phone changes to undo after: Termux all-files access, battery exemption, Android's
+   background-process limit off.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

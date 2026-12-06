@@ -5,12 +5,17 @@
 // clip goes last; the real size replaces the label's. Results by connection and URL, shared by every
 // screen, so a link is tried once on each kind of connection.
 import { USER_AGENT } from './http';
-import { qualityOfSize, readMkv } from './mkv';
+import { qualityOfSize, readFacts, readMp4At, type Mp4Facts } from './mkv';
 import type { LinkCheck } from './rank';
 
 /** The player gives up on a source with no picture after 15 s: one slower than that won't play. */
 const TIMEOUT_MS = 15_000;
 const READ_BYTES = 65536;
+/** An MP4 track's head (its language and kind), and how many tracks past the first read are read. */
+const TRACK_BYTES = 4096;
+const MAX_TRACKS = 4;
+const SPEED_BYTES = 1 << 20;
+const SPEED_TIMEOUT_MS = 15_000;
 /** Links tried at once, and on one server: servers refuse a crowd of requests (HTTP 429, 403). */
 const AT_ONCE = 4;
 const PER_SERVER = 2;
@@ -22,9 +27,10 @@ const PLACEHOLDER_BYTES = 20e6;
 const KEEP_MS = 10 * 60_000;
 
 type Link = { url: string; headers?: Record<string, string> };
+type Job = Link & { key: string; speed?: string };
 const results = new Map<string, LinkCheck & { at: number }>();
 const pending = new Set<string>();
-const queue: (Link & { key: string })[] = [];
+const queue: Job[] = [];
 const busy = new Map<string, number>();
 let running = 0;
 const listeners = new Set<() => void>();
@@ -56,7 +62,7 @@ const isDash = (type: string, head: Uint8Array) => /dash\+xml/i.test(type) || /^
  * An HLS master playlist: the sharpest stream's link, quality and codec (what the player ends up
  * on). A media playlist: its first piece of video.
  */
-function nextInPlaylist(text: string, base: string): { url: string; quality?: string; codec?: string } | undefined {
+function nextInPlaylist(text: string, base: string): { url: string; quality?: string; codec?: string; bw?: number } | undefined {
     const lines = text.split(/\r?\n/).map(l => l.trim());
     const streams = lines.flatMap((l, i) => {
         if (!l.startsWith('#EXT-X-STREAM-INF')) { return []; }
@@ -77,8 +83,8 @@ function nextInPlaylist(text: string, base: string): { url: string; quality?: st
 
 type Answer = { status: number; type: string; bytes?: number; head: Uint8Array; url: string };
 
-async function ask(url: string, headers: Record<string, string> | undefined, signal: AbortSignal): Promise<Answer> {
-    const r = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...headers, Range: `bytes=0-${READ_BYTES - 1}` }, signal });
+async function ask(url: string, headers: Record<string, string> | undefined, signal: AbortSignal, from = 0, n = READ_BYTES): Promise<Answer> {
+    const r = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...headers, Range: `bytes=${from}-${from + n - 1}` }, signal });
     const type = r.headers.get('content-type') ?? '';
     const total = /\/(\d+)\s*$/.exec(r.headers.get('content-range') ?? '')?.[1];
     const bytes = total ? Number(total) : r.status === 200 ? Number(r.headers.get('content-length')) || undefined : undefined;
@@ -102,9 +108,9 @@ export async function checkLink(url: string, headers?: Record<string, string>, r
         for (let hops = 0; a.status < 300 && isHls(a.type, a.head) && hops < 3; hops++) {
             const next = nextInPlaylist(asText(a.head), a.url);
             if (!next) { return { ok: false }; }
-            facts = { quality: next.quality ?? facts.quality, codec: next.codec ?? facts.codec };
+            facts = { quality: next.quality ?? facts.quality, codec: next.codec ?? facts.codec, bitrate: next.bw || facts.bitrate };
             a = await ask(next.url, headers, abort.signal);
-            if (a.status < 300 && !isHls(a.type, a.head)) { return { ok: true, startMs: Date.now() - t0, ...facts }; }
+            if (a.status < 300 && !isHls(a.type, a.head)) { return { ok: true, startMs: Date.now() - t0, media: a.url, ...facts }; }
         }
         if (a.status === 403 || a.status === 429 || a.status >= 500) {
             if (retry) {
@@ -118,10 +124,51 @@ export async function checkLink(url: string, headers?: Record<string, string>, r
         if ((a.status !== 200 && a.status !== 206) || /text\/html|json/i.test(a.type) || (a.bytes && a.bytes < PLACEHOLDER_BYTES)) {
             return { ok: false, bytes: a.bytes };
         }
-        return { ok: true, startMs: Date.now() - t0, bytes: a.bytes, ...readMkv(a.head) };
+        const startMs = Date.now() - t0;
+        return { ok: true, startMs, bytes: a.bytes, media: a.url, ...await moreTracks(a.url, headers, readFacts(a.head), abort.signal) };
     } catch {
         // No video in time: it won't start before the player gives up. Unknown, not dead.
         return abort.signal.aborted ? {} : { ok: false };
+    } finally {
+        clearTimeout(timer);
+        abort.abort();
+    }
+}
+
+/** An MP4's tracks past the first read, each from its own place (one small read each); what is known if one fails. */
+async function moreTracks(url: string, headers: Record<string, string> | undefined, facts: Mp4Facts, signal: AbortSignal) {
+    let f = facts;
+    try {
+        for (let i = 0; f.more && i < MAX_TRACKS; i++) {
+            const a = await ask(url, headers, signal, f.more.at, TRACK_BYTES);
+            if (a.status !== 206) { break; }
+            f = readMp4At(a.head, f);
+        }
+    } catch { /* out of time: what was read stands */ }
+    const out: Mp4Facts = { ...f };
+    delete out.more;
+    return out;
+}
+
+/**
+ * The link's real speed, bytes per second: 1 MB of its video timed from the first byte (Media3
+ * trusts no estimate under 512 KB; a smaller read mostly times the connection's start-up). Pure
+ * but for the request; undefined when it couldn't be read in time.
+ */
+export async function measureSpeed(media: string, headers?: Record<string, string>): Promise<number | undefined> {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), SPEED_TIMEOUT_MS);
+    try {
+        const r = await fetch(media, { headers: { 'User-Agent': USER_AGENT, ...headers, Range: `bytes=0-${SPEED_BYTES - 1}` }, signal: abort.signal });
+        if (r.status !== 206 && r.status !== 200) { return undefined; }
+        // A server that ignores Range would send the whole film.
+        if (r.status === 200 && Number(r.headers.get('content-length') ?? Infinity) > SPEED_BYTES * 4) { return undefined; }
+        const t = Date.now();
+        const got = (await r.arrayBuffer()).byteLength;
+        return got >= SPEED_BYTES / 4 ? got / Math.max((Date.now() - t) / 1000, 0.05) : undefined;
+    } catch {
+        // Not even 1 MB in 15 s: under 0.6 Mbps, too slow for any film.
+        return abort.signal.aborted ? 0 : undefined;
     } finally {
         clearTimeout(timer);
         abort.abort();
@@ -139,6 +186,18 @@ export function checkedLinks(net: string, now = Date.now()): ReadonlyMap<string,
     return out;
 }
 
+/** Times these links' video on this connection (each once, after its check), in the background ([measureSpeed]). */
+export function measureLinks(links: Link[], net: string) {
+    for (const link of links) {
+        const key = keyOf(net, link.url);
+        const c = results.get(key);
+        if (!c?.media || c.bps !== undefined || pending.has(key)) { continue; }
+        pending.add(key);
+        queue.push({ ...link, key, speed: c.media });
+    }
+    next();
+}
+
 /** Tries these links on this connection (each once, in this order) in the background; listeners hear each result. */
 export function checkLinks(links: Link[], net: string) {
     for (const link of links) {
@@ -154,15 +213,18 @@ function next() {
     while (running < AT_ONCE) {
         const i = queue.findIndex(l => (busy.get(hostOf(l.url)) ?? 0) < PER_SERVER);
         if (i < 0) { return; }
-        const { url, headers, key } = queue.splice(i, 1)[0];
+        const { url, headers, key, speed } = queue.splice(i, 1)[0];
         const host = hostOf(url);
         running += 1;
         busy.set(host, (busy.get(host) ?? 0) + 1);
-        checkLink(url, headers).then(c => {
+        const job: Promise<LinkCheck> = speed
+            ? measureSpeed(speed, headers).then(bps => ({ ...results.get(key), bps: bps ?? 0 }))
+            : checkLink(url, headers);
+        job.then(c => {
             running -= 1;
             busy.set(host, busy.get(host)! - 1);
             pending.delete(key);
-            results.set(key, { ...c, at: Date.now() });
+            results.set(key, { ...c, at: results.get(key)?.at ?? Date.now() });
             version += 1;
             listeners.forEach(l => l());
             next();

@@ -35,6 +35,8 @@ interface Saved {
     autoNextSource: boolean;
     /** On mobile data (or any connection Android says is paid for): sources up to 720p and ~1.5 GB an hour. */
     dataSaver: boolean;
+    /** Recommended language: sources in it are recommended first (ISO 639-1). Null: Any, no language rule. */
+    recommendLanguage: string | null;
 }
 
 function load(): Saved {
@@ -43,13 +45,13 @@ function load(): Saved {
         if (raw) {
             const saved = JSON.parse(raw);
             if (Array.isArray(saved?.addons)) {
-                return { addons: saved.addons, allowAdult: saved.allowAdult === true, autoNextSource: saved.autoNextSource !== false, dataSaver: saved.dataSaver !== false };
+                return { addons: saved.addons, allowAdult: saved.allowAdult === true, autoNextSource: saved.autoNextSource !== false, dataSaver: saved.dataSaver !== false, recommendLanguage: typeof saved.recommendLanguage === 'string' ? saved.recommendLanguage : null };
             }
         }
     } catch {
         keepCorrupt(mmkv, KEY);
     }
-    return { addons: [], allowAdult: false, autoNextSource: true, dataSaver: true };
+    return { addons: [], allowAdult: false, autoNextSource: true, dataSaver: true, recommendLanguage: null };
 }
 
 interface AddonState extends Saved {
@@ -70,14 +72,15 @@ interface AddonState extends Saved {
     setAllowAdult(allow: boolean): void;
     setAutoNextSource(on: boolean): void;
     setDataSaver(on: boolean): void;
+    setRecommendLanguage(code: string | null): void;
     updateManifest(id: string, manifest: Manifest): void;
 }
 
 export const useAddonStore = create<AddonState>((set, get) => {
     const save = (patch: Partial<Saved>) => {
         set(patch);
-        const { addons, allowAdult, autoNextSource, dataSaver } = get();
-        mmkv.set(KEY, JSON.stringify({ addons, allowAdult, autoNextSource, dataSaver }));
+        const { addons, allowAdult, autoNextSource, dataSaver, recommendLanguage } = get();
+        mmkv.set(KEY, JSON.stringify({ addons, allowAdult, autoNextSource, dataSaver, recommendLanguage }));
     };
     const patchAddon = (id: string, patch: Partial<InstalledAddon>) =>
         save({ addons: get().addons.map(a => (a.id === id ? { ...a, ...patch } : a)) });
@@ -149,6 +152,7 @@ export const useAddonStore = create<AddonState>((set, get) => {
         setAllowAdult: allowAdult => save({ allowAdult }),
         setAutoNextSource: autoNextSource => save({ autoNextSource }),
         setDataSaver: dataSaver => save({ dataSaver }),
+        setRecommendLanguage: recommendLanguage => save({ recommendLanguage }),
 
         updateManifest: (id, manifest) => patchAddon(id, { manifest, fetchedAt: Date.now() }),
     };

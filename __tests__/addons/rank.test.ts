@@ -211,7 +211,7 @@ describe('Data saver shows where it applies', () => {
     const answers = [answer(['1080p big', '💾 4 GB'], ['1080p small', '💾 1 GB'], ['720p', '💾 600 MB'], ['SD', '💾 300 MB'])];
 
     it('Data saver puts the smaller copy first at its quality', () => {
-        const checked = new Map(buildSources(answers).play.map(s => [s.stream.url!, { ok: true, startMs: 800 }]));
+        const checked = new Map(buildSources(answers).play.map(s => [s.stream.url!, { ok: true, startMs: 800, bps: 1e8 }]));
         expect(sourcesView(answers, null, undefined, { saveData: true, checked }).recommended[0].stream.name).toBe('1080p small');
         expect(sourcesView(answers, null, undefined, { checked }).recommended[0].stream.name).toBe('1080p big');
     });
@@ -236,6 +236,18 @@ describe('what the file really is beats its label (Dune: Part Two, 2026-12-05)',
     it('a dub in another language goes after the user\'s language, even at a lower quality', () => {
         const a = answer(['1080p dub', 'Film 1080p Hindi dub audio 💾 1.4 GB'], ['720p english', 'Film 720p English 💾 1 GB']);
         expect(bestSource([a], { language: 'en' })!.stream.name).toBe('720p english');
+    });
+
+    it("none in the user's language (an Indian film): quality first, an unlabeled copy only wins ties", () => {
+        const a = answer(['480p plain', 'Film 480p 💾 0.7 GB'], ['1080p hindi', 'Film 1080p Hindi 💾 4 GB'], ['1080p plain', 'Film 1080p 💾 4 GB']);
+        expect(rankSources(buildSources([a]).play, { language: 'en' }).ranked.map(s => s.stream.name)).toEqual(['1080p plain', '1080p hindi', '480p plain']);
+    });
+
+    it('a file read as Hindi + Tamil is not "multi" for an English user (Leo, 2026-12-06)', () => {
+        const a = answer(['1080p hi+ta', 'Film 1080p 💾 3.4 GB'], ['1080p four', 'Film 1080p 💾 3.4 GB']);
+        const [hita, four] = urls(a);
+        const checked = new Map([[hita, { ok: true, startMs: 700, audio: ['hi', 'ta'] }], [four, { ok: true, startMs: 4100, audio: ['te', 'ta', 'hi', 'en'] }]]);
+        expect(bestSource([a], { language: 'en', checked })!.stream.name).toBe('1080p four');
     });
 
     it('a link that did not answer in time goes after one that did, at the same quality', () => {
