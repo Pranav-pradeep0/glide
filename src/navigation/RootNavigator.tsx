@@ -592,7 +592,9 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/VideoPlayerScreen').default}
                             options={({ route }) => ({
                                 headerShown: false,
-                                animation: SLIDE,
+                                // An addon play opens from the film page's Resuming / loading picture,
+                                // which the player draws the same: a fade, so it reads as one screen.
+                                animation: route.params?.addon ? 'fade' : SLIDE,
                                 // Previous replaces the screen too; 'pop' plays the slide backwards.
                                 animationTypeForReplace: route.params?.previous ? 'pop' : 'push',
                                 animationDuration: 200,
