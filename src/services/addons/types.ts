@@ -127,6 +127,8 @@ export interface AddonPlayContext {
     background?: string;
     season?: number;
     episode?: number;
+    /** The episode's name, for the Resuming line. */
+    episodeTitle?: string;
     bingeGroup?: string;
     quality?: string;
     /** The release group (`FLUX`), for the play record (docs/ux-overhaul.md §5). */

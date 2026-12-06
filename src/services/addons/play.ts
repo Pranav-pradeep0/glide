@@ -137,6 +137,7 @@ export function playerParams(meta: AnyMeta, video: Video | undefined, source: So
         background: video?.thumbnail ?? meta.background,
         season: video?.season,
         episode: video?.episode,
+        episodeTitle: video?.title,
         ...sourceFields(source),
         fallback: fallback?.slice(0, CARRIED).map((f): FallbackSource => ({ url: f.stream.url!, headers: f.stream.headers, ...sourceFields(f) })),
         tries: fallback?.length ? { n: 1, of: 1 + fallback.length } : undefined,

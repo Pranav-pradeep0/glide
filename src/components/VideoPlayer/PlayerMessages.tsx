@@ -79,28 +79,40 @@ interface WaitingProps {
 export function WaitingScreen({ picture, title, source, resuming, slow, onAllSources, onCancel }: WaitingProps) {
     const ref = useRef<HostInstance>(null);
     // TV: the remote goes to its buttons while it shows (Back is the screen's).
-    useTvFocusScope(ref, IS_TV && (!!resuming || (slow && !!onAllSources)));
+    useTvFocusScope(ref, IS_TV && (!!onCancel || (slow && !!onAllSources)));
+    // Loading and Resuming are the same screen with a different first word, so one turns into the
+    // other without anything moving. Phone: the title sits at the centre and the rest hangs off it.
+    const top = <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary, styles.waitText]}>{resuming ? 'Resuming' : 'Loading'}</Text>;
+    const line = resuming?.line ?? source;
+    const rest = (
+        <>
+            {!!line && <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary, styles.waitText]} numberOfLines={1}>{line}</Text>}
+            {resuming?.progress !== undefined && (
+                <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.round(Math.min(1, resuming.progress) * 100)}%` }]} /></View>
+            )}
+            <View style={[styles.row, styles.rowGap]} pointerEvents="box-none">
+                <ActivityIndicator size="small" color={colors.text} />
+                {onCancel && <Button label="Cancel" onPress={onCancel} onPlayer />}
+            </View>
+            {slow && onAllSources && (
+                <View style={[styles.row, styles.rowGap]} pointerEvents="box-none">
+                    <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary]}>Taking longer than expected</Text>
+                    <Button label="All sources" onPress={onAllSources} onPlayer />
+                </View>
+            )}
+        </>
+    );
+    const titleText = <Text maxFontSizeMultiplier={fs} style={[styles.bigTitle, styles.text, styles.waitText]} numberOfLines={2}>{title}</Text>;
     return (
         <Animated.View entering={FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={styles.under} pointerEvents="box-none">
             <Backdrop uri={picture} kind={IS_TV ? 'side' : 'dim'} />
             <View ref={ref} collapsable={false} style={styles.waitBlock} pointerEvents="box-none">
-                {resuming && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary, styles.waitText]}>Resuming</Text>}
-                <Text maxFontSizeMultiplier={fs} style={[styles.bigTitle, styles.text, styles.waitText]} numberOfLines={2}>{title}</Text>
-                {resuming && <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary, styles.waitText]} numberOfLines={1}>{resuming.line}</Text>}
-                {resuming?.progress !== undefined && (
-                    <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.round(Math.min(1, resuming.progress) * 100)}%` }]} /></View>
-                )}
-                <View style={[styles.row, resuming && styles.rowGap]} pointerEvents="box-none">
-                    <ActivityIndicator size="small" color={colors.text} />
-                    {resuming
-                        ? onCancel && <Button label="Cancel" onPress={onCancel} onPlayer />
-                        : <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary]} numberOfLines={1}>{source ? `Loading · ${source}` : 'Loading'}</Text>}
-                </View>
-                {slow && onAllSources && (
-                    <View style={[styles.row, styles.rowGap]} pointerEvents="box-none">
-                        <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary]}>Taking longer than expected</Text>
-                        <Button label="All sources" onPress={onAllSources} onPlayer />
-                    </View>
+                {IS_TV ? <>{top}{titleText}{rest}</> : (
+                    <>
+                        <View style={styles.above} pointerEvents="box-none">{top}</View>
+                        {titleText}
+                        <View style={styles.below} pointerEvents="box-none">{rest}</View>
+                    </>
                 )}
             </View>
         </Animated.View>
@@ -295,8 +307,11 @@ const styles = StyleSheet.create({
     // TV: bottom left. Phone: centred on the screen (owner, 2026-12-06).
     waitBlock: IS_TV
         ? { position: 'absolute', left: 48, bottom: 60, width: 560, gap: metrics.space.sm }
-        : { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: metrics.gutter, gap: metrics.space.sm },
+        : { ...StyleSheet.absoluteFill, alignItems: 'center', paddingHorizontal: metrics.gutter },
     waitText: IS_TV ? {} : { textAlign: 'center' },
+    // Two equal halves around the title keep it at the centre, whatever is above or below it.
+    above: { flex: 1, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'flex-end', paddingBottom: metrics.space.sm },
+    below: { flex: 1, alignSelf: 'stretch', alignItems: 'center', paddingTop: metrics.space.sm, gap: metrics.space.sm },
     bigTitle: { fontSize: IS_TV ? 44 : 28, lineHeight: IS_TV ? 50 : 34, fontWeight: '700', letterSpacing: IS_TV ? -1 : -0.5 },
     bar: { width: IS_TV ? 320 : 200, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)', marginTop: metrics.space.xs },
     barFill: { height: 4, borderRadius: 2, backgroundColor: colors.text },

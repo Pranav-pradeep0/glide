@@ -1816,7 +1816,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     title={addon?.title ?? displayTitle.title}
                     source={addon ? sourceLine(addon) : undefined}
                     resuming={!noResume && (resumePosition ?? 0) > 15 ? {
-                        line: [addon?.episode !== undefined ? `S${addon.season ?? 1} E${addon.episode}` : displayTitle.detail, formatTime(resumePosition ?? 0)].filter(Boolean).join(' · '),
+                        line: [addon?.episode !== undefined ? `S${addon.season ?? 1} E${addon.episode}` : displayTitle.detail, addon?.episodeTitle, formatTime(resumePosition ?? 0)].filter(Boolean).join(' · '),
                         progress: savedDuration ? (resumePosition ?? 0) / savedDuration : undefined,
                     } : undefined}
                     slow={waitSlow && !!addon}
