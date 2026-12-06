@@ -10,7 +10,7 @@ import {
     NativeModules,
     type HostInstance,
 } from 'react-native';
-import { GestureDetector } from 'react-native-gesture-handler';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -1266,6 +1266,8 @@ export default function VideoPlayerScreen({ route }: Props) {
     // Never black while it loads (board page 2): the picture, the title and what is loading, after a
     // moment (a local file opens before it would show). After 8 s an addon play offers All sources.
     const loading = !started && !errorText && !giveUp;
+    // Before the first frame there is nothing to seek, zoom or speed up: swipes would only bring up the controls.
+    const noGesture = useMemo(() => Gesture.Tap().enabled(false), []);
     // Where the video was when an error came: "continue watching from 4:53" (the sending app closed).
     const [stoppedAt, setStoppedAt] = React.useState<string>();
     const { currentTimeRef } = player;
@@ -1717,7 +1719,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         <PanelBackContext.Provider value={panelBack}>
         <View ref={screenRef} collapsable={false} style={styles.container}>
             {/* Video with gestures */}
-            <GestureDetector gesture={gestures.composedGesture}>
+            <GestureDetector gesture={loading ? noGesture : gestures.composedGesture}>
                 <View style={styles.video}>
                     <AnimatedVideoView
                         ref={player.videoRef}
@@ -2115,6 +2117,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     held={displayPaused}
                     bottom={effectiveInsets.bottom + (controlsShown ? 96 : 0)}
                     left={effectiveInsets.left}
+                    onClose={() => resume.setResumeModalVisible(false)}
                 />
             )}
 

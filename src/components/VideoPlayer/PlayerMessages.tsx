@@ -6,7 +6,7 @@ import { AccessibilityInfo, ActivityIndicator, Image, StyleSheet, Text, View, ty
 import Animated, { Easing, FadeIn, FadeOut, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, Gradient } from '@/components/ui';
+import { Button, Gradient, IconButton } from '@/components/ui';
 import { useTvFocusScope } from '@/hooks/video-player/useTvRemote';
 import { metrics, motion, playerTheme, type } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
@@ -260,13 +260,15 @@ interface ResumedProps {
     held: boolean;
     bottom: number;
     left: number;
+    /** Phone: an X to put it away now (board, owner 2026-12-06). TV: Back does it. */
+    onClose?: () => void;
 }
 
 /**
  * A resumed video plays at once; this card, bottom left, offers Start over and Recap for a few
  * seconds. Not a trap on TV: the controls keep the remote, Up reaches the card.
  */
-export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, left }: ResumedProps) {
+export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, left, onClose }: ResumedProps) {
     useEffect(() => { AccessibilityInfo.announceForAccessibility(`Resumed at ${at}`); }, [at]);
     const lift = useSharedValue(bottom);
     useEffect(() => { lift.value = withTiming(bottom, { duration: motion.fadeIn }); }, [bottom, lift]);
@@ -277,9 +279,14 @@ export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, 
             exiting={FadeOut.duration(motion.fadeOut)}
             style={[styles.card, cardStyle, styles.resumedCard, { left: left + metrics.gutter }, liftStyle]}
         >
-            <View>
-                <Text maxFontSizeMultiplier={fs} style={[type.row, styles.text, styles.semibold]}>Resumed at {at}</Text>
-                {!!line && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]} numberOfLines={1}>{line}</Text>}
+            <View style={styles.headRow}>
+                <View style={styles.flex}>
+                    <Text maxFontSizeMultiplier={fs} style={[type.row, styles.text, styles.semibold]}>Resumed at {at}</Text>
+                    {!!line && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]} numberOfLines={1}>{line}</Text>}
+                </View>
+                {!IS_TV && onClose && (
+                    <IconButton icon="x" iconSize={20} color={colors.textSecondary} onPress={onClose} accessibilityLabel="Close" onPlayer style={styles.closeX} />
+                )}
             </View>
             <View style={styles.actions}>
                 <Button label="Start over" icon="rotate-ccw" onPress={onStartOver} onPlayer style={styles.flex} />
@@ -303,6 +310,8 @@ const styles = StyleSheet.create({
     bold: { fontWeight: '700' },
     semibold: { fontWeight: '600' },
     centered: { textAlign: 'center' },
+    // The 48 dp touch box reaches into the card's corner padding so the X lines up with its edge.
+    closeX: { alignSelf: 'flex-start', marginTop: -12, marginRight: -12 },
     flex: { flex: 1, minWidth: 0 },
     // TV: bottom left. Phone: centred on the screen (owner, 2026-12-06).
     waitBlock: IS_TV
