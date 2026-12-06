@@ -807,7 +807,16 @@ board's strings, then review the full list with the owner before 4.0.0.
    Sources list needs a way to test again now. Board (2026-12-06, owner: "a subtle button only"):
    a small grey refresh icon beside Data saver, no label, phone and TV alike; it forgets this
    title's tests, asks the addons again and shows the usual searching state. Approved and built
-   2026-12-06 (`forgetLinks`, `useSources().refresh`); not yet seen on a phone or the TV. Overnight research run: on the owner's phone
+   2026-12-06 (`forgetLinks`, `useSources().refresh`); not yet seen on a phone or the TV.
+   **Owner's phone check 2026-12-06:** Recommended showed placeholders, then vanished (Dune, 121
+   sources). Not the ranking (the same sources on a PC give 3 picks): speed tests were queued
+   behind every link check (121, 4 at a time), so Recommended waited minutes, and its placeholders
+   hid once the addons answered. Fixed: speed tests go ahead of waiting checks; placeholders stay
+   while tests run (`LinkChecks.busy`). Installed on the owner's phone (bench); not yet confirmed.
+   Still open: the "child already has a parent" crash (owner to describe what they were doing)
+   and other problems the owner has found. Research run restarted 2026-12-06 11:55 for the 13
+   missing titles (phone scripts patched to wait out a lost connection; sources of the patched
+   scripts are only on the phone, `corpus.js`/`corpus2.js`). Overnight research run: on the owner's phone
    in Termux (Downloads/glide-research: `corpus.js` = the remaining 14 titles, `corpus2.js` = 9
    extra titles queued after it — Parasite, Everything Everywhere, Avatar 2, Top Gun Maverick,
    Primer, Attack on Titan, Squid Game, The Office, Panchayat; results in `out/`, logs `run.log`,
