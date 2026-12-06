@@ -4,7 +4,7 @@
 // sheet is the "Choose a source" panel at the right, for films too.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { FadeOut, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, focusColors, ListGroup, ListRow, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
@@ -20,7 +20,7 @@ import {
 import type { RankContext } from '@/services/addons/rank';
 import type { LastUsed, Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Video } from '@/services/addons/types';
-import { metrics, TV_SCALE, type } from '@/theme/theme';
+import { metrics, motion, TV_SCALE, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
@@ -148,7 +148,11 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
     const waiting = !answers || view.loading;
     // Recommended waits for link and speed tests too, which run on after the addons answer.
     const testing = useSyncExternalStore(LinkChecks.subscribe, LinkChecks.busy);
-    const bones = useAfter(waiting || (testing && view.recommended.length === 0), 300);
+    // While tests run, a row per quality still being tested waits in place for its pick (board,
+    // "Recommended while tests run"); before the addons answer, plain placeholders.
+    const rows = testing ? view.testingRows : view.recommended.map(s => ({ quality: s.quality, pick: s as Source | undefined }));
+    const labelled = rows.length > 0 && (!waiting || rows.some(r => r.pick));
+    const bones = useAfter(!labelled && (waiting || testing), 300);
     const focusUrl = focusFirst ? (view.recommended[0]?.stream.url ?? view.lastPlayed?.stream.url ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
     const openOutside = (s: Source) => {
         const link = externalLink(s.stream, IS_TV);
@@ -204,19 +208,22 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                     />
                 </View>
             )}
-            {!live && (view.recommended.length > 0 || bones) && (
+            {!live && (labelled || bones) && (
                 <View>
                     <Section title="Recommended for this device" />
-                    {view.recommended.length > 0 ? view.recommended.map((s, i) => (
-                        <SourceRow
-                            key={s.stream.url}
-                            source={s}
-                            second={s.addonName}
-                            right={s.size}
-                            divider={i > 0}
-                            preferFocus={s.stream.url === focusUrl}
-                            onPress={() => onPlay(s)}
-                        />
+                    {labelled ? rows.map(({ quality, pick: s }, i) => (
+                        <Animated.View key={quality} exiting={FadeOut.duration(motion.fadeOut)}>
+                            {s ? (
+                                <SourceRow
+                                    source={s}
+                                    second={s.addonName}
+                                    right={s.size}
+                                    divider={i > 0}
+                                    preferFocus={s.stream.url === focusUrl}
+                                    onPress={() => onPlay(s)}
+                                />
+                            ) : <WaitingRow quality={quality} divider={i > 0} />}
+                        </Animated.View>
                     )) : <Bones />}
                 </View>
             )}
@@ -471,6 +478,25 @@ function Bones() {
                 </View>
             ))}
         </Animated.View>
+    );
+}
+
+/** A Recommended row whose quality is still being tested: its label, placeholders for the rest. */
+function WaitingRow({ quality, divider }: { quality: string; divider: boolean }) {
+    const { colors } = useTheme();
+    const pulse = usePulseStyle();
+    const bone = { backgroundColor: colors.fillStrong };
+    return (
+        <View style={styles.row} accessible accessibilityRole="progressbar" accessibilityLabel={`${qualityLabel(quality)}, loading`}>
+            {divider && <View style={[styles.divider, { backgroundColor: colors.border }]} />}
+            <View style={styles.rowInner}>
+                <Text style={[styles.quality, { color: colors.textSecondary }]} numberOfLines={1}>{qualityLabel(quality)}</Text>
+                <Animated.View style={[styles.mid, styles.boneLines, pulse]}>
+                    <View style={[styles.boneF, bone]} />
+                    <View style={[styles.boneS, bone]} />
+                </Animated.View>
+            </View>
+        </View>
     );
 }
 

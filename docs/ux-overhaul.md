@@ -835,6 +835,10 @@ board's strings, then review the full list with the owner before 4.0.0.
    known to be in another. Link checks and speed tests go to each quality's pick first. Corpus:
    top pick good on 23 of 40 titles (was 21); Everything Everywhere now gets picks; Parasite's and
    Pushpa 2's 1080p picks start near the 10 s limit and failed in the harness. Board frame updated.
+   **Recommended while tests run (owner approved, board frame, 2026-12-06):** once addons answer,
+   one row per quality still being tested shows its label with placeholders and fills in where it
+   stays; a quality with every copy tried and none starting in time fades out. Before addons
+   answer: plain placeholders, as before.
    **Player messages built to the board (page 2), 2026-12-06:** loading screen (picture, title,
    "Loading · 1080p · HdHub"; after 8 s "Taking longer than expected" + All sources), Resuming
    screen (position bar, Cancel), failed start (dimmed picture, countdown ring, Play next / All

@@ -240,6 +240,8 @@ export interface SourcesView {
     lastPlayed?: Source;
     /** Up to 3 that were tried and start in seconds, best first ([recommendedPicks]). */
     recommended: Source[];
+    /** While tests run: Recommended's rows, a quality still being tested without its pick yet. */
+    testingRows: { quality: string; pick?: Source }[];
     /** Quality tabs: All, then each level with sources, with counts; empty unless two levels or more. */
     tabs: { level: string | null; label: string; n: number }[];
     /** The tab in force: null (All) when the chosen level has no sources. */
@@ -271,15 +273,28 @@ const twins = (a: Source, b: Source) =>
  * copies known to be in another one are left out. Untried: never recommended.
  */
 function recommendedPicks(ranked: Source[], ctx: RankContext): Source[] {
+    return recommendedRows(ranked, ctx, false).map(r => r.pick!);
+}
+
+/**
+ * Recommended's rows, with `open` the qualities still being tested too: a copy at that quality not
+ * tried yet could still be its pick. Their rows show the quality and wait (the board's "Recommended
+ * while tests run"), so the picks fill in where they will stay.
+ */
+function recommendedRows(ranked: Source[], ctx: RankContext, open: boolean): { quality: string; pick?: Source }[] {
     const spoken = !!ctx.language && ranked.some(s => s.languages.includes(ctx.language!));
     const other = (s: Source) => spoken && !s.multi && s.languages.length > 0 && !s.languages.includes(ctx.language!);
     const pick = new Map<string, Source>();
+    const head = new Map<string, Source>();
     for (const s of ranked) {
-        if (!pick.has(s.quality) && startsInTime(ctx.checked?.get(s.stream.url!)) && !other(s)) { pick.set(s.quality, s); }
+        if (other(s)) { continue; }
+        const c = ctx.checked?.get(s.stream.url!);
+        if (!pick.has(s.quality) && startsInTime(c)) { pick.set(s.quality, s); }
+        if (open && !head.has(s.quality) && !c && s.ready !== false) { head.set(s.quality, s); }
     }
-    const levels = LEVELS.filter(l => pick.has(l));
-    return [...levels.filter(l => !aboveScreen(pick.get(l)!, ctx.screen)), ...levels.filter(l => aboveScreen(pick.get(l)!, ctx.screen))]
-        .slice(0, 3).map(l => pick.get(l)!);
+    const levels = LEVELS.filter(l => pick.has(l) || head.has(l));
+    const high = (l: string) => aboveScreen((pick.get(l) ?? head.get(l))!, ctx.screen);
+    return [...levels.filter(l => !high(l)), ...levels.filter(high)].slice(0, 3).map(l => ({ quality: l, pick: pick.get(l) }));
 }
 
 const PICTURE: [string, string][] = [['DV', 'Dolby Vision'], ['HDR10+', 'HDR10+'], ['HDR', 'HDR']];
@@ -322,13 +337,15 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         .filter(g => g.sources.length > 0);
     const i = lastUsedIndex(play, last);
     const lastPlayed = i >= 0 ? play[i] : undefined;
+    const trusted = ranked.filter(s => s.stream.url !== lastPlayed?.stream.url && !untrusted(s, ctx));
     return {
         total: play.length,
         answered: answers.filter(a => a.state !== 'loading').length,
         asked: answers.length,
         loading,
         lastPlayed,
-        recommended: recommendedPicks(ranked.filter(s => s.stream.url !== lastPlayed?.stream.url && !untrusted(s, ctx)), ctx),
+        recommended: recommendedPicks(trusted, ctx),
+        testingRows: recommendedRows(trusted, ctx, true),
         tabs,
         tab: shownTab,
         groups,

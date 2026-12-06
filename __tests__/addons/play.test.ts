@@ -284,6 +284,15 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(lang.recommended.map(s => s.stream.url)).toEqual(['https://9']);
     });
 
+    it('while tests run, a quality with a copy not tried yet keeps its row in place; tried out, its row goes', () => {
+        const rows = (c: Record<string, number | undefined>) =>
+            sourcesView(answers, null, undefined, tried(c)).testingRows.map(r => `${r.quality}:${r.pick?.stream.url ?? '…'}`);
+        expect(sourcesView(answers, null).testingRows.map(r => r.quality)).toEqual(['1080p', '720p', 'SD']);
+        expect(rows({ 'https://1': 900 })).toEqual(['1080p:https://1', '720p:…', 'SD:…']);
+        // 720p's only copy tried and too slow to start: its row goes, SD's stays.
+        expect(rows({ 'https://1': 900, 'https://3': 12000 })).toEqual(['1080p:https://1', 'SD:…']);
+    });
+
     it('quality first: a 1080p that starts in 4 s is recommended before an SD that starts in half a second', () => {
         const v = sourcesView(answers, null, undefined, tried({ 'https://1': 4000, 'https://4': 500 }));
         expect(v.recommended.map(s => s.stream.url)).toEqual(['https://1', 'https://4']);
