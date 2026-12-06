@@ -26,11 +26,9 @@ import {
     View,
     ViewProps,
     ViewStyle,
-    processColor,
     requireNativeComponent,
     useWindowDimensions,
 } from 'react-native';
-import Svg, { Defs, LinearGradient as SvgLinearGradient, Rect, Stop } from 'react-native-svg';
 import Animated, {
     AnimatedStyle,
     FadeIn,
@@ -705,48 +703,22 @@ interface GradientProps {
     pointerEvents?: ViewProps['pointerEvents'];
 }
 
-/** svg ignores a stop colour's own alpha and reads only stopOpacity, so it is split out. */
-// eslint-disable-next-line no-bitwise -- the alpha byte of processColor's ARGB int
-const alphaOf = (color: string) => (((processColor(color) as number) >>> 24) & 0xff) / 255;
-
 /**
- * A vertical gradient, drawn with react-native-svg.
- *
- * Rebuilt when its box changes size: on Android a resize redraws the svg but keeps each
- * shape's path cached at the old size, so a player scrim drawn in portrait stayed
- * portrait-wide after rotating (a grey band over the left of the video). The svg itself
- * stays "100%" of the box: sized in measured dp, it rounded a fraction of a pixel short
- * and let a 1 px line of the picture underneath show along the edge.
+ * A gradient drawn by Android itself (the view's backgroundImage), so it follows its box on every
+ * layout: no svg to rebuild after rotating, which left the player's shading missing or
+ * portrait-sized for a frame (and before that, stuck portrait-wide), and no edge a fraction of a
+ * pixel short.
  */
 export function Gradient({ colors, locations, horizontal, style, pointerEvents }: GradientProps) {
-    const id = `gradient${useId().replace(/[^\w-]/g, '')}`;
-    const [sizeKey, setSizeKey] = useState('');
-    return (
-        <View
-            style={style}
-            pointerEvents={pointerEvents}
-            onLayout={e => {
-                const { width, height } = e.nativeEvent.layout;
-                setSizeKey(`${width}x${height}`);
-            }}
-        >
-            <Svg key={sizeKey} style={StyleSheet.absoluteFill}>
-                <Defs>
-                    <SvgLinearGradient id={id} x1="0" y1="0" x2={horizontal ? '1' : '0'} y2={horizontal ? '0' : '1'}>
-                        {colors.map((color, i) => (
-                            <Stop
-                                key={i}
-                                offset={locations?.[i] ?? i / (colors.length - 1)}
-                                stopColor={color}
-                                stopOpacity={alphaOf(color)}
-                            />
-                        ))}
-                    </SvgLinearGradient>
-                </Defs>
-                <Rect width="100%" height="100%" fill={`url(#${id})`} />
-            </Svg>
-        </View>
-    );
+    const backgroundImage: ViewStyle['backgroundImage'] = [{
+        type: 'linear-gradient',
+        direction: horizontal ? 'to right' : 'to bottom',
+        colorStops: colors.map((color, i) => ({
+            color,
+            positions: [`${(locations?.[i] ?? i / Math.max(1, colors.length - 1)) * 100}%`],
+        })),
+    }];
+    return <View style={[style, { backgroundImage }]} pointerEvents={pointerEvents} />;
 }
 
 // ---------------------------------------------------------------------------
