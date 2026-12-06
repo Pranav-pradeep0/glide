@@ -191,7 +191,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         return (
             <View style={[styles.flex, styles.black]}>
                 <WaitingScreen
-                    picture={video?.thumbnail ?? meta?.background ?? preview?.background ?? preview?.poster}
+                    picture={video?.thumbnail ?? meta?.background ?? preview?.background}
                     title={meta?.name ?? preview?.name ?? ''}
                     resuming={{
                         line: [video?.episode !== undefined ? `S${video.season ?? 1} E${video.episode}` : undefined, video?.title, at > 0 ? formatTime(at) : undefined]
