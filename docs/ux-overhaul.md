@@ -839,6 +839,13 @@ board's strings, then review the full list with the owner before 4.0.0.
    one row per quality still being tested shows its label with placeholders and fills in where it
    stays; a quality with every copy tried and none starting in time fades out. Before addons
    answer: plain placeholders, as before.
+   **Loading and Resuming, owner's calls 2026-12-06:** one layout for both ("Loading" or
+   "Resuming" on top, title, line, bar when resuming, spinner + Cancel); phone: centred, title
+   pinned at the middle, picture evenly dimmed; TV: bottom left. Resume from Continue watching /
+   Recents opens the player at the tap and finds last time's source there (ResumeFinder), so one
+   screen runs to the first frame; no source: the title's list. Live channels keep the film page's
+   Resuming. Swipes do nothing before the first frame. Phone Resumed card has an X.
+   v2 "player's own frame" proposal (board) rejected.
    **Player messages built to the board (page 2), 2026-12-06:** loading screen (picture, title,
    "Loading · 1080p · HdHub"; after 8 s "Taking longer than expected" + All sources), Resuming
    screen (position bar, Cancel), failed start (dimmed picture, countdown ring, Play next / All
