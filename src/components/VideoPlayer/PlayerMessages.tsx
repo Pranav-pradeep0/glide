@@ -82,11 +82,11 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
     useTvFocusScope(ref, IS_TV && (!!resuming || (slow && !!onAllSources)));
     return (
         <Animated.View entering={FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={styles.under} pointerEvents="box-none">
-            <Backdrop uri={picture} kind="side" />
+            <Backdrop uri={picture} kind={IS_TV ? 'side' : 'dim'} />
             <View ref={ref} collapsable={false} style={styles.waitBlock} pointerEvents="box-none">
-                {resuming && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]}>Resuming</Text>}
-                <Text maxFontSizeMultiplier={fs} style={[styles.bigTitle, styles.text]} numberOfLines={2}>{title}</Text>
-                {resuming && <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary]} numberOfLines={1}>{resuming.line}</Text>}
+                {resuming && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary, styles.waitText]}>Resuming</Text>}
+                <Text maxFontSizeMultiplier={fs} style={[styles.bigTitle, styles.text, styles.waitText]} numberOfLines={2}>{title}</Text>
+                {resuming && <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary, styles.waitText]} numberOfLines={1}>{resuming.line}</Text>}
                 {resuming?.progress !== undefined && (
                     <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.round(Math.min(1, resuming.progress) * 100)}%` }]} /></View>
                 )}
@@ -292,14 +292,11 @@ const styles = StyleSheet.create({
     semibold: { fontWeight: '600' },
     centered: { textAlign: 'center' },
     flex: { flex: 1, minWidth: 0 },
-    waitBlock: {
-        position: 'absolute',
-        left: IS_TV ? 48 : metrics.space.xl,
-        // Phone: lifted off the bottom edge and the gesture bar (owner, 2026-12-06), about the same in both turns.
-        bottom: IS_TV ? 60 : '12%',
-        width: IS_TV ? 560 : '70%',
-        gap: metrics.space.sm,
-    },
+    // TV: bottom left. Phone: centred on the screen (owner, 2026-12-06).
+    waitBlock: IS_TV
+        ? { position: 'absolute', left: 48, bottom: 60, width: 560, gap: metrics.space.sm }
+        : { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: metrics.gutter, gap: metrics.space.sm },
+    waitText: IS_TV ? {} : { textAlign: 'center' },
     bigTitle: { fontSize: IS_TV ? 44 : 28, lineHeight: IS_TV ? 50 : 34, fontWeight: '700', letterSpacing: IS_TV ? -1 : -0.5 },
     bar: { width: IS_TV ? 320 : 200, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.2)', marginTop: metrics.space.xs },
     barFill: { height: 4, borderRadius: 2, backgroundColor: colors.text },
