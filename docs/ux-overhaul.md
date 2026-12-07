@@ -215,6 +215,24 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
   reach the corner prompt.
 - Design touches (later): Sessions 6b, 7, 8, 10, small parts of 9; Session 1's audio-language setting.
 
+**Plan from 2026-12-07 (owner agreed), in this order:**
+1. **Recommended redesign** (reworks part 2's picking): (a) research: how Stremio, Netflix, YouTube
+   and others pick a copy and handle slow or expiring links, plus real numbers from
+   `reports/trace/trace-2026-12-07-auto*.log` (how fast links go stale, tested vs real speed, start
+   times); a short findings note. (b) Proposal: the picking rules (works, starts fast, plays
+   smoothly at the connection's usual speed, suits the screen, played well before; data cost only
+   with Data saver, see the decision in §12.8 part 2's notes) and mockups of any screen change;
+   no code until approved. (c) Build: learn each connection's usual speed from real plays and drop
+   the 1 MB speed test; re-check a link just before playing if its test is old; a copy that stalls
+   mid-film is slow for the session; "smoother source" only when the speed is really low. With it:
+   finish paused link tests after a video closes (720p/SD stuck on "loading"), keep seeks made
+   during a reload ("seek ... DROPPED: length unknown"), open PixelDrain MKVs without fetching the
+   start twice. (d) Driven test on the phone over adb, as on 2026-12-07.
+2. Board parts 3, 5, 6, 7, 8, 9 in order (part 4 is built), each checked on the TV and a phone.
+3. Short sessions between: the cleanup review (`reports/cleanup-review-2026-12-07.md`), the
+   "child already has a parent" crash, and confirming the range guard in a log once Flix-Streams
+   is back. Then release 4.0.0.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
