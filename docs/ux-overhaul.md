@@ -233,6 +233,16 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
    "child already has a parent" crash, and confirming the range guard in a log once Flix-Streams
    is back. Then release 4.0.0.
 
+**Design topics raised 2026-12-07 (owner), to decide in a design session first:**
+- Lists and selection across the app: the board's underlined text tabs and flat ✓ rows don't
+  satisfy the owner. Covers source quality tabs, the player's subtitle/audio panels (part 9), and
+  Settings' preferred-language lists (not on the board yet). Explore several directions as mockups
+  side by side (phone and TV, real content) before choosing one rule for every list.
+- Discover's poster rows (part 6): the owner suggested title + year inside the poster (fade, maybe
+  a stroke). Claude's counter: posters without text, a featured title on a wide picture with the
+  addon's title `logo` (already parsed), Continue watching as wide cards with logo + progress.
+  Not decided.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
