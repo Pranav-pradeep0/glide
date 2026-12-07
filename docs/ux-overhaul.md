@@ -924,6 +924,10 @@ board's strings, then review the full list with the owner before 4.0.0.
     resumed player asks for sources only once seen. Still to design: a series' Play, search with
     no film-search addon, Recommended on mobile data, slow PixelDrain (3 s per request, 3 requests
     to open an MKV; 1.4 Mbps once it throttles).
+    **A series' Play plays (owner, 2026-12-07):** like a film's, Play S1 E1 / Resume S1 E2 plays the
+    best of that episode's sources, asked for (and link-checked) with the page; an episode row
+    still opens its sheet, which shares those sources when it is the same episode. Next episode
+    plays by itself only with the setting on (owner: unchanged).
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

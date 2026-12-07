@@ -117,8 +117,11 @@ export default function TitleScreen({ navigation, route }: Props) {
     const net = useHeld(useNetwork(), focused);
     const checks = useHeld(useSyncExternalStore(LinkChecks.subscribe, LinkChecks.version), focused);
     const ranking = useMemo(() => (meta ? rankContext(meta, net) : {}), [meta, history, dataSaver, net, checks]);
-    const filmSources = useSources(meta ?? NO_META, meta && film ? filmVideoId(meta) : '', details?.addonId,
-        !!meta && film && details?.loading === false && seen, sheet?.at, ranking);
+    // A film's sources, or a series' next episode's: Play plays the best of them in both (owner,
+    // 2026-12-07: a series' Play no longer opens the list).
+    const mainVideoId = !meta ? '' : film ? filmVideoId(meta) : main?.videoId ?? '';
+    const filmSources = useSources(meta ?? NO_META, mainVideoId, details?.addonId,
+        !!mainVideoId && details?.loading === false && seen, film || sheet?.videoId === mainVideoId ? sheet?.at : undefined, ranking);
     const channel = !!meta && isChannel(meta);
     // The player also gets the next sources, tried when this one fails to start (docs/ux-overhaul.md §6):
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.
@@ -329,15 +332,15 @@ export default function TitleScreen({ navigation, route }: Props) {
                         <Text style={[type.body, styles.flex, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
                     ) : main ? (
                         <Button
-                            label={film && !best && filmLoading && !details.loading ? 'Finding sources…' : channel ? 'Watch live' : main.label}
+                            label={!best && filmLoading && !details.loading ? 'Finding sources…' : channel ? 'Watch live' : main.label}
                             icon="play"
                             variant="primary"
                             size="lg"
                             block
-                            loading={details.loading || (film && !best && filmLoading)}
+                            loading={details.loading || (!best && filmLoading)}
                             disabled={film && !best}
                             preferFocus
-                            onPress={() => (film ? best && play(best, filmSources.video) : openSheet(main.videoId))}
+                            onPress={() => (best ? play(best, filmSources.video) : !film && openSheet(main.videoId))}
                             style={styles.flex}
                         />
                     ) : <View style={styles.flex} />}
@@ -447,6 +450,8 @@ export default function TitleScreen({ navigation, route }: Props) {
             <SourceSheet
                 request={details.loading || film || resuming ? undefined : sheet}
                 meta={meta}
+                // The episode Play would play: the sources already asked for, not a second ask.
+                sources={sheet?.videoId === mainVideoId ? filmSources : undefined}
                 metaAddonId={details.addonId}
                 last={last}
                 ranking={ranking}
