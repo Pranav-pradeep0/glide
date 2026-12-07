@@ -119,6 +119,12 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     private var enhancementEnabled = false
     /** The live player was prepared with setVideoEffects; its VideoSize is not the video's. */
     private var effectsArmed = false
+
+    /** The playing video is HDR (PQ/HLG); null until its tracks are known. */
+    private var videoHdr: Boolean? = null
+
+    /** Where this film's links landed ([AddonSource.Checked]); kept through a re-open of the same film. */
+    private val landed = java.util.concurrent.ConcurrentHashMap<android.net.Uri, android.net.Uri>()
     private var videoTitle: String? = null
     private var videoArtist: String? = null
     private var equalizerBands: FloatArray? = null
@@ -167,11 +173,13 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     // The one thing ExoPlayer will not answer: whether onVideoLoad has already gone out for
     // this media. Duration is unknown until READY, and JS must see exactly one load.
     private var loadEmitted = false
+    /** The link that has played: a re-open of it (colour enhancement, a retry) isn't a first start for [noData]. */
+    private var playedUri: String? = null
     private var lastBuffering: Boolean? = null
 
     /** Consecutive recoverable IO failures; reset once playback is healthy again. */
     private var ioRetries = 0
-    private val ioRetry = Runnable { player?.prepare() }
+    private val ioRetry = Runnable { t("retrying now"); player?.prepare() }
 
     /** This media played as live: a drop is then reconnected rather than reported ([PlayerErrorPolicy.shouldReconnectLive]). */
     private var playedLive = false
@@ -189,21 +197,93 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         if (liveProgressive && uri != null) p.setMediaItem(buildMediaItem(uri)) else p.seekToDefaultPosition()
         p.prepare()
     }
-    /** A live feed buffering this long counts as dropped (a server that stops sending without closing). */
-    private val liveStall = Runnable {
-        val p = player ?: return@Runnable
-        // Paused while buffering: nothing is waiting on it; reconnecting would lose the place.
-        if (p.playbackState != Player.STATE_BUFFERING || !p.playWhenReady) return@Runnable
-        if (liveReconnects < PlayerErrorPolicy.MAX_LIVE_RECONNECTS) {
-            scheduleLiveReconnect("stalled")
-        } else {
-            Log.w(TAG, "live feed stalled, giving up")
-            p.stop()
-            keepScreenOn = false
-            emit(EVENT_ERROR, eventMap().apply {
-                putString("type", "Error")
-                putString("error", "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT")
-            })
+    /**
+     * An addon link that sends nothing for [NO_DATA_MS] before its first frame is dead: JS tries
+     * the next source (`addon_no_data`). One still sending, however slowly, keeps loading: a 1080p
+     * film over 2 Mbps needs 10-20 s for its first buffer, and a fixed 15 s cut those off.
+     */
+    private fun offline() = context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork == null
+    private var noDataBytes = -1L
+    private var noDataSince = 0L
+    private val noData = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            if (loadEmitted) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            // Not the link's fault: a retry pending after an error, no network at all, or the app in
+            // the background (Android may hold its data). The clock starts again after.
+            if (loadedBytes != noDataBytes || p.playerError != null || offline() || hostStopped) {
+                noDataBytes = loadedBytes
+                noDataSince = now
+            } else if (now - noDataSince >= NO_DATA_MS) {
+                Log.w(TAG, "no data for ${NO_DATA_MS}ms before the first frame (${loadedBytes} bytes read)")
+                t("NO DATA for ${NO_DATA_MS}ms before the first frame -> addon_no_data ${where()}")
+                p.stop()
+                keepScreenOn = false
+                emit(EVENT_ERROR, eventMap().apply {
+                    putString("type", "Error")
+                    putString("error", "addon_no_data")
+                })
+                return
+            }
+            progressHandler.postDelayed(this, 1000)
+        }
+    }
+    /**
+     * A live feed buffering this long with no bytes arriving counts as dropped (a server that stops
+     * sending without closing). Still sending, however slowly: it waits on, as reconnecting wouldn't
+     * make the line faster and throws away what loaded.
+     */
+    private var stallBytes = 0L
+
+    // -- Test-build diagnostics ([com.glide.app.Trace]) ---------------------------------
+    private var openedAt = 0L
+    private var stateSince = 0L
+    private fun t(msg: String) = com.glide.app.Trace.log("player", msg)
+    /** Where it is, what's buffered ahead, bytes and average speed so far. */
+    private fun where(): String {
+        val p = player ?: return "-"
+        val ahead = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0)
+        val ms = loadMs + if (loadingSince != 0L) android.os.SystemClock.elapsedRealtime() - loadingSince else 0L
+        val avg = if (ms > 0) "%.2fMbps".format(loadedBytes * 8.0 / ms / 1000) else "?"
+        return "pos=${p.currentPosition / 1000}s ahead=${ahead / 1000.0}s bytes=${loadedBytes / 1024}KB avg=$avg loading=${p.isLoading}"
+    }
+    /** Every 2 s while it buffers: is data coming, and how fast. */
+    private var pulseBytes = 0L
+    private val pulse = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            if (p.playbackState != Player.STATE_BUFFERING) return
+            val got = loadedBytes - pulseBytes
+            pulseBytes = loadedBytes
+            t("  buffering ${(android.os.SystemClock.elapsedRealtime() - stateSince) / 1000.0}s: +${got / 1024}KB in 2s (%.2fMbps) ${where()}".format(got * 8.0 / 2e6))
+            progressHandler.postDelayed(this, 2000)
+        }
+    }
+
+    private val liveStall: Runnable = object : Runnable {
+        override fun run() {
+            val p = player ?: return
+            // Paused while buffering: nothing is waiting on it; reconnecting would lose the place.
+            if (p.playbackState != Player.STATE_BUFFERING || !p.playWhenReady) return
+            if (loadedBytes != stallBytes) {
+                t("live stall check: still receiving (${(loadedBytes - stallBytes) / 1024}KB), waiting on")
+                stallBytes = loadedBytes
+                progressHandler.postDelayed(this, PlayerErrorPolicy.LIVE_STALL_MS)
+                return
+            }
+            if (liveReconnects < PlayerErrorPolicy.MAX_LIVE_RECONNECTS) {
+                scheduleLiveReconnect("stalled")
+            } else {
+                Log.w(TAG, "live feed stalled, giving up")
+                t("live feed stalled, giving up")
+                p.stop()
+                keepScreenOn = false
+                emit(EVENT_ERROR, eventMap().apply {
+                    putString("type", "Error")
+                    putString("error", "ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT")
+                })
+            }
         }
     }
 
@@ -211,6 +291,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         val delay = PlayerErrorPolicy.liveReconnectDelayMs(liveReconnects)
         liveReconnects++
         Log.w(TAG, "live feed dropped ($why), back to the live edge in ${delay}ms ($liveReconnects/${PlayerErrorPolicy.MAX_LIVE_RECONNECTS})")
+        t("live reconnect ($why) in ${delay}ms, $liveReconnects/${PlayerErrorPolicy.MAX_LIVE_RECONNECTS}")
         progressHandler.removeCallbacks(liveStall)
         emitBuffering(true)
         progressHandler.postDelayed(liveReconnect, delay)
@@ -275,6 +356,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
         override fun onActivityStarted(activity: Activity) {
             if (activity !== getHostActivity()) return
+            if (hostStopped) t("app back on screen")
             hostStopped = false
             restartProgress()
             setVideoDecoding(true)
@@ -294,6 +376,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
          */
         override fun onActivityStopped(activity: Activity) {
             if (activity !== getHostActivity()) return
+            t("app off screen ${where()}")
             hostStopped = true
             val p = player ?: return
             // Exact, and before VideoPlayerActivity.onStop may finish with it; JS's report could land after.
@@ -491,6 +574,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     }
 
     fun setPaused(paused: Boolean) {
+        if (paused != pausedProp) t(if (paused) "pause ${where()}" else "play ${where()}")
         pausedProp = paused
         val p = player ?: return
         if (paused && p.playWhenReady) pausedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -527,6 +611,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         // was pressed needs it too.
         progressHandler.removeCallbacks(liveStall)
         if (!paused && playedLive && p.playbackState == Player.STATE_BUFFERING) {
+            stallBytes = loadedBytes
             progressHandler.postDelayed(liveStall, PlayerErrorPolicy.LIVE_STALL_MS)
         }
     }
@@ -579,6 +664,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
      * they are rendered from a full cue list in JS, which haptics and subtitle delay need.
      */
     fun setTextTrack(ordinal: Int) {
+        t("subtitle track -> $ordinal")
         chosenTextTrack = ordinal
         val p = player
         if (p == null || !tracksKnown) {
@@ -879,7 +965,14 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     fun setVideoEnhancement(enabled: Boolean) {
         if (enabled == enhancementEnabled) return
         enhancementEnabled = enabled
-        Log.d(TAG, "enhancement=$enabled")
+        // Armed on an SDR video: switched in place, nothing downloaded again. HDR must leave the
+        // effects path to look right (below), and arming one is a prepare-time decision.
+        if (effectsArmed && videoHdr == false) {
+            enhancement.on = enabled
+            t("colour enhancement=$enabled (in place) ${where()}")
+            return
+        }
+        t("colour enhancement=$enabled (reopens) ${where()}")
         // Re-open rather than swap the effect list. Arming or disarming the frame processor
         // is a prepare-time decision (see openMedia), so the player has to be rebuilt --
         // from where it currently is, not from the top.
@@ -918,6 +1011,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
      * `scheduleAudioTrackApply` to keep trying.
      */
     fun setAudioTrack(id: Int) {
+        t("audio track -> $id")
         chosenAudioTrack = id
         val p = player
         if (p == null || !tracksKnown) {
@@ -973,11 +1067,13 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         val duration = p.duration
         if (duration == C.TIME_UNSET || duration <= 0) {
             Log.w(TAG, "seek dropped position=${positionMs}ms - duration unknown")
+            t("seek to ${positionMs / 1000}s DROPPED: length unknown")
             return
         }
         // No index (a Matroska file without Cues): media3 would restart it from the start.
         if (!p.isCurrentMediaItemSeekable) {
             Log.w(TAG, "seek dropped position=${positionMs}ms - not seekable")
+            t("seek to ${positionMs / 1000}s DROPPED: not seekable (no index?)")
             return
         }
         // stopPlayer() leaves the player idle. Seeking one is the revive path, and the media
@@ -1001,6 +1097,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         p.setSeekParameters(if (exact && clock == null) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC)
         val target = positionMs.coerceIn(0L, duration)
         Log.d(TAG, "seek to ${target}ms of ${duration}ms exact=$exact")
+        if (exact) t("seek ${p.currentPosition / 1000}s -> ${target / 1000}s of ${duration / 1000}s ${where()}")
         p.seekTo(target)
     }
 
@@ -1012,11 +1109,13 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
     fun stopPlayer() {
         val p = player ?: return
+        t("stop ${where()}")
         // A pending IO retry would prepare it again, and with playWhenReady still set the
         // stopped video played on behind the next one or after leaving.
         progressHandler.removeCallbacks(ioRetry)
         progressHandler.removeCallbacks(liveReconnect)
         progressHandler.removeCallbacks(liveStall)
+        progressHandler.removeCallbacks(noData)
         p.playWhenReady = false
         p.stop()
         Log.d(TAG, "stopPlayer")
@@ -1038,9 +1137,18 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         releasePlayer()
 
         emit(EVENT_LOAD_START, Arguments.createMap())
+        if (player != null || openedAt != 0L) t("close previous: ${loadedBytes / 1024}KB read")
+        openedAt = android.os.SystemClock.elapsedRealtime()
+        stateSince = openedAt
+        pulseBytes = 0L
+        t("OPEN ${com.glide.app.Trace.link(uri)} addon=$addonSource live=$liveSource start=${if (startPositionMs == C.TIME_UNSET) 0 else startPositionMs / 1000}s reopen=${uri == playedUri} headers=${requestHeaders.keys} watchdog=${addonSource && uri != playedUri}")
         loadedBytes = 0L
         loadMs = 0L
         loadingSince = 0L
+        if (addonSource && uri != playedUri) {
+            noDataBytes = -1L
+            progressHandler.post(noData)
+        }
 
         // Low memory: the library's images aren't on screen while a film plays; free them.
         if (com.glide.app.LowMemory.on && com.facebook.react.modules.fresco.FrescoModule.hasBeenInitialized())
@@ -1077,14 +1185,16 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
             .setDefaultRequestProperties(requestHeaders)
             .setTransferListener(byteCounter)
+        // Every web link: a server that can't skip is stopped at its first jump, not downloaded to it.
+        val guarded = DataSource.Factory { AddonSource.RangeGuard(http.createDataSource()) }
         val httpSource: DataSource.Factory = if (addonSource) {
             // A live channel has no debrid link to wait for: a dead feed should fail in seconds.
             val timeout = if (liveSource) LIVE_TIMEOUT_MS else AddonSource.TIMEOUT_MS
             http.setConnectTimeoutMs(timeout).setReadTimeoutMs(timeout)
-            val landed = java.util.concurrent.ConcurrentHashMap<android.net.Uri, android.net.Uri>()
-            DataSource.Factory { AddonSource.Checked(http.createDataSource(), landed) }
+            if (uri != playedUri) landed.clear()
+            DataSource.Factory { AddonSource.Checked(guarded.createDataSource(), landed) }
         } else {
-            http
+            guarded
         }
 
         val p = ExoPlayer.Builder(context, renderers)
@@ -1175,6 +1285,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         // Arming it lazily is not an option either: the effects pipeline is a prepare-time
         // decision, which is why toggling enhancement re-opens the media.
         effectsArmed = enhancementEnabled
+        enhancement.on = true
+        videoHdr = null
         if (effectsArmed) {
             p.setVideoEffects(buildEffects())
         }
@@ -1245,11 +1357,19 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         override fun onPlaybackStateChanged(state: Int) {
             val p = player ?: return
             Log.d(TAG, "state=${stateName(state)} duration=${p.duration}")
+            val now = android.os.SystemClock.elapsedRealtime()
+            t("state ${stateName(state)} (previous lasted ${(now - stateSince) / 1000.0}s, ${(now - openedAt) / 1000.0}s since open) ${where()}")
+            stateSince = now
+            progressHandler.removeCallbacks(pulse)
+            if (state == Player.STATE_BUFFERING) { pulseBytes = loadedBytes; progressHandler.postDelayed(pulse, 2000) }
             progressHandler.removeCallbacks(liveStall)
             when (state) {
                 Player.STATE_BUFFERING -> {
                     emitBuffering(true)
-                    if (playedLive && p.playWhenReady) progressHandler.postDelayed(liveStall, PlayerErrorPolicy.LIVE_STALL_MS)
+                    if (playedLive && p.playWhenReady) {
+                        stallBytes = loadedBytes
+                        progressHandler.postDelayed(liveStall, PlayerErrorPolicy.LIVE_STALL_MS)
+                    }
                 }
                 Player.STATE_READY -> {
                     // Healthy again: forgive earlier network failures so a long session
@@ -1309,6 +1429,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             }
             keepScreenOn = isPlaying
             Log.d(TAG, "isPlaying=$isPlaying")
+            t("isPlaying=$isPlaying suppression=${player?.playbackSuppressionReason} ${where()}")
             if (isPlaying) {
                 emit(EVENT_PLAYING, eventMap().apply { putString("type", "Playing") })
             } else if (player?.playbackState == Player.STATE_READY) {
@@ -1338,6 +1459,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 if (group.type != C.TRACK_TYPE_VIDEO) continue
                 for (i in 0 until group.length) {
                     if (!group.isTrackSelected(i)) continue
+                    videoHdr = androidx.media3.common.ColorInfo.isTransferHdr(group.getTrackFormat(i).colorInfo)
                     val info = group.getTrackFormat(i).colorInfo?.hdrStaticInfo
                     enhancement.hdrMetadata = ColorEnhancement.eglHdrMetadata(info)
                     Log.d(TAG, "video hdrStaticInfo=${info?.size ?: "none"} usable=${enhancement.hdrMetadata != null}")
@@ -1458,15 +1580,28 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             syncHaptics(hard = true)
             if (reason != Player.DISCONTINUITY_REASON_SEEK) return
             Log.d(TAG, "seek landed at ${newPosition.positionMs}ms")
+            t("seek landed at ${newPosition.positionMs / 1000}s")
             emit(EVENT_SEEK, eventMap().apply { putString("type", "TimeChanged") })
         }
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "player error ${error.errorCodeName}", error)
+            t("ERROR ${error.errorCodeName} (${error.errorCode}): ${generateSequence<Throwable>(error) { it.cause }.joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message?.take(120)}" }} retries=$ioRetries offline=${offline()} ${where()}")
 
             // An addon's "still downloading" clip: no retry brings the file sooner. JS offers
             // another source.
+            // A server that can't skip: retrying asks it the same. JS moves on to another source.
+            if (generateSequence<Throwable>(error) { it.cause }.any { it is AddonSource.NoRanges }) {
+                t("  -> server can't skip: given up")
+                keepScreenOn = false
+                emit(EVENT_ERROR, eventMap().apply {
+                    putString("type", "Error")
+                    putString("error", "source_no_ranges")
+                })
+                return
+            }
             if (generateSequence<Throwable>(error) { it.cause }.any { it is AddonSource.NotReady }) {
+                t("  -> addon says not ready (still downloading)")
                 keepScreenOn = false
                 emit(EVENT_ERROR, eventMap().apply {
                     putString("type", "Error")
@@ -1500,6 +1635,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
             if (PlayerErrorPolicy.shouldRestartFromBeginning(error.errorCode, openingAtResumePoint)) {
                 Log.w(TAG, "resume point ${startPositionMs}ms is past the end of the file, playing from the start")
+                t("  -> resume point past the end, playing from the start")
                 openingAtResumePoint = false
                 startPositionMs = C.TIME_UNSET
                 player?.seekTo(0)
@@ -1513,9 +1649,19 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 return
             }
 
+            // No network at all (a lift, a train): not the source's fault; keep trying without using
+            // up the retries, so it carries on when the signal is back.
+            if (error.errorCode in 2000..2999 && offline()) {
+                Log.w(TAG, "network error while offline, waiting for the network")
+                t("  -> offline: waiting for the network (not counted)")
+                progressHandler.postDelayed(ioRetry, PlayerErrorPolicy.IO_RETRY_DELAY_MS)
+                return
+            }
+
             if (PlayerErrorPolicy.shouldRetry(error.errorCode, ioRetries)) {
                 ioRetries++
                 Log.w(TAG, "recoverable IO error, retry $ioRetries/${PlayerErrorPolicy.MAX_IO_RETRIES}")
+                t("  -> retry $ioRetries/${PlayerErrorPolicy.MAX_IO_RETRIES} in ${PlayerErrorPolicy.IO_RETRY_DELAY_MS}ms")
                 progressHandler.postDelayed(ioRetry, PlayerErrorPolicy.IO_RETRY_DELAY_MS)
                 return
             }
@@ -1523,12 +1669,14 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             if (PlayerErrorPolicy.shouldRejoinLiveEdge(error.errorCode, ioRetries)) {
                 ioRetries++
                 Log.w(TAG, "behind live window, rejoining at the live edge")
+                t("  -> behind live window, rejoining")
                 player?.seekToDefaultPosition()
                 player?.prepare()
                 return
             }
 
             keepScreenOn = false
+            t("  -> given up, error sent to the app")
             emit(EVENT_ERROR, eventMap().apply {
                 putString("type", "Error")
                 // Its own name: the card offers settings, where a refused file would not.
@@ -1567,11 +1715,38 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             else if (loadingSince != 0L) { loadMs += now - loadingSince; loadingSince = 0L }
         }
 
+        override fun onLoadError(
+            eventTime: AnalyticsListener.EventTime,
+            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+            error: java.io.IOException,
+            wasCanceled: Boolean,
+        ) = t("load error (player retries it itself) ${error.javaClass.simpleName}: ${error.message?.take(120)} canceled=$wasCanceled after ${loadEventInfo.loadDurationMs}ms ${loadEventInfo.bytesLoaded / 1024}KB")
+
+        override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) =
+            t("bandwidth: ${totalBytesLoaded / 1024}KB in ${totalLoadTimeMs}ms, estimate %.2fMbps".format(bitrateEstimate / 1e6))
+
+        override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) =
+            t("dropped $droppedFrames frames in ${elapsedMs}ms (device too slow for this video?)")
+
+        override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) =
+            t("video decoder $decoderName (${initializationDurationMs}ms)")
+
+        override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) =
+            t("audio decoder $decoderName")
+
+        override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: DecoderReuseEvaluation?) =
+            t("audio ${format.sampleMimeType} ${format.channelCount}ch ${format.language} ${format.bitrate / 1000}kbps")
+
+        override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) =
+            t("audio underrun (sound gap)")
+
         override fun onVideoInputFormatChanged(
             eventTime: AnalyticsListener.EventTime,
             format: Format,
             decoderReuseEvaluation: DecoderReuseEvaluation?,
         ) {
+            t("video ${format.sampleMimeType} ${format.width}x${format.height} ${format.frameRate}fps ${if (format.bitrate > 0) "%.2fMbps".format(format.bitrate / 1e6) else "bitrate ?"} codecs=${format.codecs}")
             if (format.width <= 0 || format.height <= 0) return
             val sar = format.pixelWidthHeightRatio.takeIf { it > 0f } ?: 1f
             // Format is pre-rotation, VideoSize post: swap to match what VideoSize reports.
@@ -1618,6 +1793,9 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     private fun maybeEmitLoad() {
         val p = player ?: return
         if (loadEmitted) return
+        // Ready to play, not just the header read: on a slow line the picture can take 10-25 s after
+        // the tracks are known, and JS treats this event as the start (loading screen, stall rules).
+        if (p.playbackState != Player.STATE_READY) return
         val duration = p.duration
         // A live stream (RTSP above all) may never learn its length; it loads anyway, as live.
         val live = p.isCurrentMediaItemLive ||
@@ -1626,6 +1804,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         // Both, or the load event ships a track list JS will never get a second chance at.
         if (!tracksKnown) return
         loadEmitted = true
+        playedUri = sourceUri
+        t("FIRST FRAME READY after ${android.os.SystemClock.elapsedRealtime() - openedAt}ms: duration=${duration / 1000}s live=$live seekable=${p.isCurrentMediaItemSeekable} audioTracks=${audioTracks.size} ${where()}")
         val info = Arguments.createMap()
         val clock = if (live) liveClock(p) else null
         info.putDouble("duration", if (live) (clock?.livePoint ?: 0L).toDouble() else duration.toDouble())
@@ -1848,6 +2028,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
         /** Live: less than this to go back in shows no seek bar, only LIVE. */
         private const val MIN_LIVE_WINDOW_MS = 30_000L
+        /** An addon link with no data at all for this long before its first frame is dead ([noData]). */
+        private const val NO_DATA_MS = 15_000L
         /** Connect/read timeout for an addon's live channel. */
         private const val LIVE_TIMEOUT_MS = 10_000
         /** Paused on live, "how far behind" still grows: a tick a second. */

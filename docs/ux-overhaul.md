@@ -857,6 +857,48 @@ board's strings, then review the full list with the owner before 4.0.0.
    loading screen). Not yet checked on the TV.
    Still open: the "child already has a parent" crash (owner to describe what they were doing)
    and other problems the owner has found.
+   **Slow connections (owner's phone at 1–2 Mbps, 2026-12-07; changes §5 and §6):** sources were
+   cut off while still downloading. The 15 s rule ended at `onLoad`, which fired once the header
+   was read (an MP4's index can be MBs at the end), not when the video could play. Now: native
+   `noData` gives up (`addon_no_data`) only after 15 s with **no bytes at all** before the video
+   is ready (not counted: retries, no network, app in the background); `onLoad` waits for
+   READY; a network error while offline waits for the network instead of using the 3 retries.
+   Play record (owner): **failures are not kept**; a failed link's test is forgotten so the list
+   tests it again next time (free servers come back). "Worked" = **1 minute** played from where it
+   started (not a resume point), kept 30 days by group; the speed is saved only after a minute of play. Background link tests pause
+   while a network video is open (`LinkChecks.hold()`; running ones are asked again after); speed
+   tests run one at a time ("couldn't measure" stays unknown, `timed`); a dropped connection
+   during a test is unknown, not dead. A seek during a stall cancels its 10 s "Keeps buffering"
+   timer; "Switch" with no usual speed recorded fits the link's own speed. Episodes keep their
+   still on the player's screens; no full-screen tall poster anywhere.
+   Why tests missed it: every run was on fast Wi-Fi or a PC, and the PC harness used the same 15 s.
+   Also (owner, same day): a live channel reconnects only when no bytes arrive for 15 s; Recommended
+   on a slow line: a quality whose copies were all tried and none started within 10 s gets the best
+   one that answered (quick copies still win); seeks from the notification/headset and audio-track
+   changes don't count as stalls (`lastSeekAtRef`). Then: `noData` guards only a link's first start
+    (not a colour-enhancement reopen); Pause keeps the player's buffering state (the spinner comes
+    back on Play); a resume or next episode keeps asking the slower addons after it starts, and a
+    failed first source falls back over all their answers (`allAnswers`, `withAllBackups`); on
+    mobile data with no usual speed, two links timed replace the 8 Mbps guess (`connectionSpeed`).
+    **No index** (owner): an MKV whose Cues the player can't find (not in the SeekHead, not before
+    the first Cluster) can't seek, so a resume would start over and overwrite the place: read from
+    the link check's first 64 KB (`noIndex`), never picked by itself or recommended, dimmed and last
+    in its addon's list. Its dim words are proposed, not yet on the board.
+    **From the first diagnostics log (2026-12-07):** (1) a server that answers a range with the
+    whole file (HTTP 200: Flix-Streams' Google landing) made media3 download and discard 391 MB
+    to reach a film's index at its end, inside `DefaultHttpDataSource.open()`, nothing on screen.
+    `AddonSource.RangeGuard` (every web link but home-network ones) stops it at the headers via
+    `onTransferStart` (media3 reports it before skipping); the player sends `source_no_ranges`, the
+    app moves on and marks the link like a no-index file for the session (`markNoSeek`); a link
+    check answered 200 is no-index too. Flix-Streams redirects each request to a different
+    server (workers.dev, R2, Google), so only the player can catch it every time. (2) The colour
+    switch re-opened the video (dropping the buffer, re-asking redirects, counted as a stall):
+    now switched in place while the effect is armed on an SDR video (shader `uOn`: exact
+    pass-through); arming it, or leaving it on HDR, still re-opens, keeps the film's redirect
+    landings, and that wait is not a stall (`onLoadStart` → `reopening`). (3) The film page under
+    the player re-ranked about once a second: on Fabric the screen right under the top one is
+    never frozen; its ranking inputs are held while it isn't focused (`useHeld`). (4) Logged links
+    carry a 4-character tag of the whole link (`#xqdb`), the same in JS and native.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

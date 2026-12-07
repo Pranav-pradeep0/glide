@@ -7,7 +7,10 @@ const size = (n: number) => (n < 0x7F ? [0x80 | n] : [0x40 | (n >> 8), n & 0xFF]
 const el = (id: number[], body: number[]) => [...id, ...size(body.length), ...body];
 const str = (s: string) => [...s].map(c => c.charCodeAt(0));
 const u16 = (n: number) => [n >> 8, n & 0xFF];
-function mkv(o: { w: number; h: number; codec: string; transfer?: number; dv?: boolean; audio: string[] }) {
+const CUES = [0x1C, 0x53, 0xBB, 0x6B], SEEK_HEAD = [0x11, 0x4D, 0x9B, 0x74];
+const seekHead = (...ids: number[][]) => el(SEEK_HEAD, ids.flatMap(id => el([0x4D, 0xBB], [...el([0x53, 0xAB], id), ...el([0x53, 0xAC], [0])])));
+type Index = 'listed' | 'none' | 'cues first' | 'another list';
+function mkv(o: { w: number; h: number; codec: string; transfer?: number; dv?: boolean; audio: string[] }, index: Index = 'listed') {
     const colour = o.transfer === undefined ? [] : el([0x55, 0xB0], el([0x55, 0xBA], [o.transfer]));
     const video = el([0xAE], [
         ...el([0x83], [1]), ...el([0x86], str(o.codec)),
@@ -15,7 +18,9 @@ function mkv(o: { w: number; h: number; codec: string; transfer?: number; dv?: b
         ...(o.dv ? el([0x41, 0xE4], str('dvvC')) : []),
     ]);
     const audio = o.audio.flatMap(l => el([0xAE], [...el([0x83], [2]), ...el([0x86], str('A_EAC3')), ...el([0x22, 0xB5, 0x9C], str(l))]));
-    const segment = [...el([0x15, 0x49, 0xA9, 0x66], []), ...el([0x16, 0x54, 0xAE, 0x6B], [...video, ...audio]), ...el([0x1F, 0x43, 0xB6, 0x75], [0, 0, 0])];
+    const head = index === 'listed' ? seekHead(CUES) : index === 'another list' ? seekHead(SEEK_HEAD) : index === 'none' ? seekHead([0x16, 0x54, 0xAE, 0x6B]) : [];
+    const cues = index === 'cues first' ? el(CUES, []) : [];
+    const segment = [...head, ...el([0x15, 0x49, 0xA9, 0x66], []), ...el([0x16, 0x54, 0xAE, 0x6B], [...video, ...audio]), ...cues, ...el([0x1F, 0x43, 0xB6, 0x75], [0, 0, 0])];
     return new Uint8Array([...el([0x1A, 0x45, 0xDF, 0xA3], []), ...el([0x18, 0x53, 0x80, 0x67], segment)]);
 }
 
@@ -33,6 +38,14 @@ describe('readMkv: what the file really is, whatever its label says', () => {
         const whole = mkv({ w: 1920, h: 800, codec: 'V_AV1', audio: ['eng'] });
         expect(readMkv(whole.subarray(0, 40))).toEqual({});
         expect(readMkv(new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]))).toEqual({});
+    });
+    it("a file whose index the player can't find can't seek; one that doesn't say is unknown", () => {
+        const o = { w: 1920, h: 800, codec: 'V_AV1', audio: ['eng'] };
+        expect(readMkv(mkv(o, 'none')).noIndex).toBe(true);
+        expect(readMkv(mkv(o, 'listed')).noIndex).toBeUndefined();
+        expect(readMkv(mkv(o, 'cues first')).noIndex).toBeUndefined();
+        expect(readMkv(mkv(o, 'another list')).noIndex).toBeUndefined();
+        expect(readMkv(mkv(o, 'none')).quality).toBe('1080p');
     });
     it.each([[1920, 800, '1080p'], [1280, 534, '720p'], [1482, 620, '720p'], [3840, 1608, '4K'], [720, 302, 'SD']])(
         '%i×%i is %s', (w, h, q) => expect(qualityOfSize(w, h)).toBe(q));
@@ -99,13 +112,13 @@ describe('checkLink (§4): tried the way the player plays it', () => {
         expect((await checkLink('https://x/1')).ok).toBe(false);
     });
 
-    it('a server that ignores Range is not read: the whole film would download', async () => {
+    it('a server that ignores Range is not read, and counts as a file without an index (it cannot skip)', async () => {
         const read = jest.fn();
         global.fetch = jest.fn(async () => ({
             status: 200, url: 'https://x/1', arrayBuffer: read,
             headers: { get: (k: string) => ({ 'content-type': 'video/mp4', 'content-length': '4200000000' } as Record<string, string>)[k] ?? null },
         })) as never;
-        expect(await checkLink('https://x/1')).toEqual({ ok: true, startMs: expect.any(Number), media: 'https://x/1', bytes: 4.2e9 });
+        expect(await checkLink('https://x/1')).toEqual({ ok: true, startMs: expect.any(Number), media: 'https://x/1', bytes: 4.2e9, noIndex: true });
         expect(read).not.toHaveBeenCalled();
     });
 
@@ -197,5 +210,27 @@ describe('one file, one speed test', () => {
             measureLinks([{ url: 'https://pd/f/X' }], 'lan');
         });
         expect(checkedLinks('lan').get('https://pd/f/X?download')?.bps).toBeGreaterThan(0);
+    });
+});
+
+describe('a video playing holds the tests', () => {
+    it('stops the running test, keeps no result from it, and runs it again once released', async () => {
+        const asked: string[] = [];
+        global.fetch = jest.fn((url: string, init: { signal: AbortSignal }) => {
+            asked.push(url);
+            // First ask hangs until aborted; the second answers (dead).
+            if (asked.length === 1) { return new Promise((_, no) => init.signal.addEventListener('abort', () => no(new Error('aborted')))); }
+            return Promise.resolve({ status: 404, url, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) });
+        }) as never;
+        checkLinks([{ url: 'https://h/1' }], 'held');
+        const release = LinkChecks.hold();
+        await new Promise(r => setTimeout(r, 0));
+        expect(checkedLinks('held').has('https://h/1')).toBe(false);
+        expect(asked).toHaveLength(1);
+        const done = new Promise<void>(ok => { const off = LinkChecks.subscribe(() => { off(); ok(); }); });
+        release();
+        await done;
+        expect(asked).toHaveLength(2);
+        expect(checkedLinks('held').get('https://h/1')?.ok).toBe(false);
     });
 });

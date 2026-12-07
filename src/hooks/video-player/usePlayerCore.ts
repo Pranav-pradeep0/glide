@@ -96,6 +96,8 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
 
     // Seek settling
     const seekSettledUntilRef = useRef<number>(0);
+    /** The last time the video was moved by anything (the app, the notification, a headset, an audio-track change): its wait is a seek's, not a stall. */
+    const lastSeekAtRef = useRef<number>(0);
     const pendingCommittedSeekRef = useRef<number | null>(null);
     const lastPauseIntentAtRef = useRef<number>(0);
     const lastPauseIntentValueRef = useRef<boolean>(initialPaused);
@@ -277,6 +279,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
 
         pendingCommittedSeekRef.current = clamped;
         seekSettledUntilRef.current = Date.now() + SEEK_SETTLE_WINDOW_MS;
+        lastSeekAtRef.current = Date.now();
 
         playerStoppedRef.current = false;
 
@@ -352,12 +355,8 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
 
         isPlayingShared.value = false;
 
-        setState(prev => ({
-            ...prev,
-            paused: true,
-            isPlaying: false,
-            isBuffering: false,
-        }));
+        // Buffering stays as the player says: it keeps loading while paused and won't say so again on Play.
+        setState(prev => ({ ...prev, paused: true, isPlaying: false }));
 
         optsRef.current.onProgressSave?.();
     }, [isPlayingShared]);
@@ -689,6 +688,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         if (durSec <= 1) {return;}
 
         const now = Date.now();
+        lastSeekAtRef.current = now;
         const pendingCommittedSeek = pendingCommittedSeekRef.current;
         if (pendingCommittedSeek !== null) {
             const delta = Math.abs(timeSec - pendingCommittedSeek);
@@ -725,6 +725,7 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         currentTimeRef,
         downloadBpsRef,
         seekSettledUntilRef,
+        lastSeekAtRef,
         state,
         currentTimeShared,
         durationShared,

@@ -50,6 +50,7 @@ class MainApplication : Application(), ReactApplication {
     // ACRA's crash dialog and sender run in their own ":acra" process, which needs no React Native.
     if (org.acra.ACRA.isACRASenderServiceProcess()) return
     LowMemory.init(this)
+    Trace.init(this)
     // Replaces SoLoader.init plus the New Architecture entry point load().
     loadReactNative(this)
     // Subtitle font. An XML family (res/font) so fontWeight and italic pick real faces.

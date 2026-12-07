@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { addOutcome, averageSpeed, dataSaverStatus, runtimeMinutes, split, type Outcome } from '../../src/services/addons/playRecord';
+import { addOutcome, averageSpeed, connectionSpeed, dataSaverStatus, runtimeMinutes, split, type Outcome } from '../../src/services/addons/playRecord';
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }));
 jest.mock('../../src/native/GlideNative', () => ({ VIDEO_CAPS: null }));
 
@@ -7,9 +7,8 @@ const DAY = 864e5;
 const o = (at: number, worked: boolean, extra: Partial<Outcome> = {}): Outcome => ({ addonId: 'a', bingeGroup: 'g1', at, worked, ...extra });
 
 describe('play record (§5)', () => {
-    it('keeps the newest outcome per source: one failure takes the bonus away', () => {
-        const list = addOutcome(addOutcome([], o(1, true)), o(2, false));
-        expect(split(list, 3)).toEqual({ worked: [], failed: [o(2, false)] });
+    it('keeps what worked; failures from older builds are ignored', () => {
+        expect(split([o(1, true), o(2, false, { bingeGroup: 'g2' })], 3)).toEqual({ worked: [o(1, true)] });
     });
 
     it('tells sources apart by bingeGroup, else release group and quality', () => {
@@ -32,6 +31,14 @@ describe('play record (§5)', () => {
     it('averages the measured speeds; none measured says nothing', () => {
         expect(averageSpeed([])).toBeUndefined();
         expect(averageSpeed([1e6, 3e6])).toBe(2e6);
+    });
+
+    it('first time on mobile data: two links timed replace the 8 Mbps guess; Wi-Fi and a known speed keep theirs', () => {
+        expect(connectionSpeed('mobile', undefined, [])).toBe(1e6);
+        expect(connectionSpeed('mobile', undefined, [2e5])).toBe(1e6);
+        expect(connectionSpeed('mobile', undefined, [2e5, 1.5e5])).toBe(2e5);
+        expect(connectionSpeed('mobile', 5e5, [2e5, 1.5e5])).toBe(5e5);
+        expect(connectionSpeed('wifi', undefined, [2e5, 1.5e5])).toBe(25e6 / 8);
     });
 
     it.each([['148 min', 148], ['2h 28min', 148], ['1h 30m', 90], ['2h', 120], ['45', 45], [undefined, undefined], ['N/A', undefined]])(

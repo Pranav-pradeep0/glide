@@ -4,11 +4,12 @@
 // what the file really is ([readMkv]). A dead link, a web page or an addon's short "not available"
 // clip goes last; the real size replaces the label's. Results by connection and URL, shared by every
 // screen, so a link is tried once on each kind of connection.
+import { mbps, short, trace } from '@/utils/trace';
 import { USER_AGENT } from './http';
 import { qualityOfSize, readFacts, readMp4At, type Mp4Facts } from './mkv';
 import { fileOf, type LinkCheck } from './rank';
 
-/** The player gives up on a source with no picture after 15 s: one slower than that won't play. */
+/** A link with no video in 15 s: unknown, never recommended (the player itself waits while data comes). */
 const TIMEOUT_MS = 15_000;
 const READ_BYTES = 65536;
 /** An MP4 track's head (its language and kind), and how many tracks past the first read are read. */
@@ -33,7 +34,14 @@ const pending = new Set<string>();
 const queue: Job[] = [];
 const busy = new Map<string, number>();
 let running = 0;
+/** While a video loads or plays, tests wait: on a slow line they take the video's bandwidth. */
+let holds = 0;
+/** A speed test is running (alone). */
+let timing = false;
+let stop = new AbortController();
 const listeners = new Set<() => void>();
+/** Links whose server the player found can't skip: like a file with no index, for the session. */
+const noSeek = new Set<string>();
 let version = 0;
 
 const hostOf = (url: string) => /^[a-z]+:\/\/([^/?#]+)/i.exec(url)?.[1] ?? '';
@@ -84,6 +92,7 @@ function nextInPlaylist(text: string, base: string): { url: string; quality?: st
 type Answer = { status: number; type: string; bytes?: number; head: Uint8Array; url: string };
 
 async function ask(url: string, headers: Record<string, string> | undefined, signal: AbortSignal, from = 0, n = READ_BYTES): Promise<Answer> {
+    const t0 = Date.now();
     const r = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...headers, Range: `bytes=${from}-${from + n - 1}` }, signal });
     const type = r.headers.get('content-type') ?? '';
     const total = /\/(\d+)\s*$/.exec(r.headers.get('content-range') ?? '')?.[1];
@@ -92,12 +101,15 @@ async function ask(url: string, headers: Record<string, string> | undefined, sig
     // and often of no stated length, is read).
     const whole = r.status === 200 && !PLAYLIST.test(type) && (bytes ? bytes > READ_BYTES : /video|octet-stream/i.test(type));
     const read = (r.status === 200 || r.status === 206) && !whole;
-    return { status: r.status, type, bytes, head: read ? new Uint8Array(await r.arrayBuffer()) : new Uint8Array(0), url: r.url || url };
+    const head = read ? new Uint8Array(await r.arrayBuffer()) : new Uint8Array(0);
+    trace('links', () => `  http ${r.status} ${type || '-'} size=${bytes ? `${(bytes / 1e9).toFixed(2)}GB` : '?'} read=${head.length}B in ${Date.now() - t0}ms ${short(url)}${r.url && r.url !== url ? ` -> ${short(r.url)}` : ''}`);
+    return { status: r.status, type, bytes, head, url: r.url || url };
 }
 
 /** What the link answered: video, how soon, its real size and what it holds; or not. Pure but for the requests. */
-export async function checkLink(url: string, headers?: Record<string, string>, retry = true): Promise<LinkCheck> {
+export async function checkLink(url: string, headers?: Record<string, string>, retry = true, outer?: AbortSignal): Promise<LinkCheck> {
     const abort = new AbortController();
+    outer?.addEventListener('abort', () => abort.abort());
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     const t0 = Date.now();
     try {
@@ -116,7 +128,7 @@ export async function checkLink(url: string, headers?: Record<string, string>, r
             if (retry) {
                 clearTimeout(timer);
                 await new Promise(r => setTimeout(r, RETRY_MS));
-                return checkLink(url, headers, false);
+                return checkLink(url, headers, false, outer);
             }
             // Busy twice, not dead: says nothing about the link.
             if (a.status !== 403) { return {}; }
@@ -125,10 +137,15 @@ export async function checkLink(url: string, headers?: Record<string, string>, r
             return { ok: false, bytes: a.bytes };
         }
         const startMs = Date.now() - t0;
+        // The whole file for a range: the server can't skip, so a resume or a jump would download all
+        // before it (and the index at the end, every start). Like a file with no index.
+        if (a.status === 200) { return { ok: true, startMs, bytes: a.bytes, media: a.url, noIndex: true }; }
         return { ok: true, startMs, bytes: a.bytes, media: a.url, ...await moreTracks(a.url, headers, readFacts(a.head), abort.signal) };
-    } catch {
-        // No video in time: it won't start before the player gives up. Unknown, not dead.
-        return abort.signal.aborted ? {} : { ok: false };
+    } catch (e) {
+        // No video in time, or the connection dropped (mobile data blips): unknown, not dead. Only a
+        // server's answer marks a link dead.
+        trace('links', `  check gave nothing after ${Date.now() - t0}ms (${abort.signal.aborted ? 'timed out or paused' : String(e)}) ${short(url)}`);
+        return {};
     } finally {
         clearTimeout(timer);
         abort.abort();
@@ -155,19 +172,24 @@ async function moreTracks(url: string, headers: Record<string, string> | undefin
  * trusts no estimate under 512 KB; a smaller read mostly times the connection's start-up). Pure
  * but for the request; undefined when it couldn't be read in time.
  */
-export async function measureSpeed(media: string, headers?: Record<string, string>): Promise<number | undefined> {
+export async function measureSpeed(media: string, headers?: Record<string, string>, outer?: AbortSignal): Promise<number | undefined> {
     const abort = new AbortController();
+    outer?.addEventListener('abort', () => abort.abort());
     const timer = setTimeout(() => abort.abort(), SPEED_TIMEOUT_MS);
+    const t0 = Date.now();
     try {
         const r = await fetch(media, { headers: { 'User-Agent': USER_AGENT, ...headers, Range: `bytes=0-${SPEED_BYTES - 1}` }, signal: abort.signal });
-        if (r.status !== 206 && r.status !== 200) { return undefined; }
+        if (r.status !== 206 && r.status !== 200) { trace('speed', `  http ${r.status}: not measured ${short(media)}`); return undefined; }
         // A server that ignores Range would send the whole film.
         if (r.status === 200 && Number(r.headers.get('content-length') ?? Infinity) > SPEED_BYTES * 4) { return undefined; }
         const t = Date.now();
         const got = (await r.arrayBuffer()).byteLength;
-        return got >= SPEED_BYTES / 4 ? got / Math.max((Date.now() - t) / 1000, 0.05) : undefined;
-    } catch {
+        const bps = got >= SPEED_BYTES / 4 ? got / Math.max((Date.now() - t) / 1000, 0.05) : undefined;
+        trace('speed', `  ${got >> 10}KB in ${Date.now() - t}ms (first byte after ${t - t0}ms) = ${mbps(bps)} ${short(media)}`);
+        return bps;
+    } catch (e) {
         // Not even 1 MB in 15 s: under 0.6 Mbps, too slow for any film.
+        trace('speed', `  failed after ${Date.now() - t0}ms (${abort.signal.aborted ? (outer?.aborted ? 'paused for a video' : 'too slow: counted 0') : String(e)}) ${short(media)}`);
         return abort.signal.aborted ? 0 : undefined;
     } finally {
         clearTimeout(timer);
@@ -194,13 +216,23 @@ export function checkedLinks(net: string, now = Date.now()): ReadonlyMap<string,
         const bps = c.media && c.bps === undefined ? speed.get(fileOf(c.media)) : undefined;
         if (bps !== undefined) { out.set(url, { ...c, bps }); }
     }
+    for (const url of noSeek) { out.set(url, { ...out.get(url), noIndex: true }); }
     return out;
 }
 
 /** Forgets these links' results on every connection: the user asked for them to be tested again. */
 export function forgetLinks(urls: string[]) {
+    trace('links', `forget ${urls.map(short).join(', ')}`);
     const drop = new Set(urls);
     for (const key of [...results.keys()]) { if (drop.has(key.slice(key.indexOf(' ') + 1))) { results.delete(key); } }
+    version += 1;
+    listeners.forEach(l => l());
+}
+
+/** The player found this link's server sends the whole file when asked to start partway. */
+export function markNoSeek(url: string) {
+    trace('links', `can't skip: ${short(url)}`);
+    noSeek.add(url);
     version += 1;
     listeners.forEach(l => l());
 }
@@ -210,7 +242,7 @@ export function measureLinks(links: Link[], net: string) {
     for (const link of links) {
         const key = keyOf(net, link.url);
         const c = results.get(key);
-        if (!c?.media || c.bps !== undefined || pending.has(key)) { continue; }
+        if (!c?.media || c.timed || pending.has(key)) { continue; }
         pending.add(key);
         // Ahead of the link checks still waiting: Recommended needs these, and a film has 100+ links.
         queue.unshift({ ...link, key, speed: c.media });
@@ -230,20 +262,30 @@ export function checkLinks(links: Link[], net: string) {
 }
 
 function next() {
-    while (running < AT_ONCE) {
+    while (running < AT_ONCE && !holds && !timing) {
         const i = queue.findIndex(l => (busy.get(hostOf(l.url)) ?? 0) < PER_SERVER);
         if (i < 0) { return; }
+        // A speed test runs alone: tests beside it would share the line and it would read low.
+        if (queue[i].speed && running > 0) { return; }
         const { url, headers, key, speed } = queue.splice(i, 1)[0];
         const host = hostOf(url);
         running += 1;
+        timing = !!speed;
+        trace(speed ? 'speed' : 'links', `${speed ? 'speed test' : 'check'} start ${short(url)} (waiting: ${queue.length})`);
         busy.set(host, (busy.get(host) ?? 0) + 1);
+        const { signal } = stop;
         const job: Promise<LinkCheck> = speed
-            ? measureSpeed(speed, headers).then(bps => ({ ...results.get(key), bps: bps ?? 0 }))
-            : checkLink(url, headers);
+            ? measureSpeed(speed, headers, signal).then(bps => ({ ...results.get(key), bps, timed: true }))
+            : checkLink(url, headers, true, signal);
         job.then(c => {
             running -= 1;
+            if (speed) { timing = false; }
             busy.set(host, busy.get(host)! - 1);
+            // Cut short by a video starting: asked again after it, not a result.
+            if (signal.aborted) { trace('links', `paused by a video, asked again later: ${short(url)}`); queue.unshift({ url, headers, key, speed }); return; }
             pending.delete(key);
+            trace(speed ? 'speed' : 'links', () => `${speed ? 'SPEED' : 'CHECK'} ${short(url)}: ${speed ? mbps(c.bps)
+                : c.ok === undefined ? 'unknown' : c.ok ? `ok first video ${c.startMs}ms ${c.quality ?? ''} ${c.codec ?? ''}${c.hdr ? ' HDR' : ''} ${c.bytes ? `${(c.bytes / 1e9).toFixed(2)}GB` : ''} audio=${c.audio?.join(',') ?? '?'}${c.noIndex ? ' NO INDEX' : ''}${c.bitrate ? ` bitrate=${mbps(c.bitrate / 8)}` : ''}` : 'DEAD'}`);
             results.set(key, { ...c, at: results.get(key)?.at ?? Date.now() });
             version += 1;
             listeners.forEach(l => l());
@@ -255,6 +297,16 @@ function next() {
 export const LinkChecks = {
     subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; },
     version: () => version,
+    /**
+     * A video loading or playing: tests stop (those running are asked again after) until every
+     * hold is released. A count, as the next player opens before the last one closes.
+     */
+    hold() {
+        holds += 1;
+        if (holds === 1) { trace('links', `held for a video (running ${running}, waiting ${queue.length})`); }
+        if (holds === 1) { stop.abort(); stop = new AbortController(); }
+        return () => { holds -= 1; if (!holds) { trace('links', `released (waiting ${queue.length})`); next(); } };
+    },
     /** Tests still running or waiting. */
     busy: () => running > 0 || queue.length > 0,
 };

@@ -51,8 +51,13 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
         "versionCode" to BuildConfig.VERSION_CODE,
         "env" to BuildConfig.JS_ENV,
         "lowMemory" to LowMemory.on,
+        "tracing" to Trace.on,
         "videoCaps" to VideoCaps.read(reactApplicationContext),
     )
+
+    /** JS's lines for the test build's diagnostics file ([Trace]). */
+    @ReactMethod
+    fun trace(area: String, msg: String) = Trace.log(area, msg)
 
     @ReactMethod
     fun setCrashReportsEnabled(enabled: Boolean) = CrashReports.setEnabled(reactApplicationContext, enabled)
@@ -79,7 +84,11 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
         }
     }
 
+    private var lastNet: String? = null
     private fun emitNetwork() {
+        val now = network().toHashMap().toString()
+        if (now != lastNet) Trace.log("net", "connection $now")
+        lastNet = now
         if (!reactApplicationContext.hasActiveReactInstance()) return
         reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
             ?.emit(EVENT_NETWORK, network())

@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
 import { aboveScreen, deviceProblem, rankSources } from '../../src/services/addons/rank';
-import { bestSource, linksToCheck, linksToMeasure, nextSources, sourcesView } from '../../src/services/addons/play';
+import { bestSource, linksToCheck, linksToMeasure, nextSources, playerParams, sourcesView, withAllBackups } from '../../src/services/addons/play';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -76,9 +76,9 @@ describe('ranking (§4.1–4.2)', () => {
         expect(excluded[0].reason).toBe('Too heavy for this device');
     });
 
-    it('puts a source that failed here, or one the connection cannot carry, below every level', () => {
-        expect(order([src('a', '4k', '', { bingeGroup: 'g1' }), src('a', '1080p')], { failed: [{ addonId: 'a', bingeGroup: 'g1' }] }))
-            .toEqual(['1080p', '4k']);
+    it('puts a dead link, or one the connection cannot carry, below every level', () => {
+        const f = [src('a', '4k', '', { bingeGroup: 'g1' }), src('a', '1080p')];
+        expect(order(f, { checked: new Map([[f[0].streams[0].url, { ok: false }]]) })).toEqual(['1080p', '4k']);
         // 2 h on 25 Mbps, half of it usable: 15 GB needs ~17 Mbps (too much), 8 GB ~9, 4 GB ~4.4.
         expect(order([src('a', '4k', '💾 15 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['1080p', '4k']);
         expect(order([src('a', '4k', '💾 8 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['4k', '1080p']);
@@ -115,12 +115,13 @@ describe('ranking (§4.1–4.2)', () => {
         expect(order([src('a', '1080p plain'), src('a', '[RD+] 1080p cached')])).toEqual(['[RD+] 1080p cached', '1080p plain']);
     });
 
-    it('puts what worked here first, and a failure last, within a level', () => {
+    it('puts what worked here first, and a dead link last, within a level', () => {
         const r = [src('a', '1080p one', '', { bingeGroup: 'g1' }), src('a', '1080p two', '', { bingeGroup: 'g2' }), src('a', '1080p three', '', { bingeGroup: 'g3' })];
-        expect(order(r, { worked: [{ addonId: 'a', bingeGroup: 'g2' }], failed: [{ addonId: 'a', bingeGroup: 'g1' }] }))
+        const dead = (i: number) => new Map([[r[i].streams[0].url, { ok: false }]]);
+        expect(order(r, { worked: [{ addonId: 'a', bingeGroup: 'g2' }], checked: dead(0) }))
             .toEqual(['1080p two', '1080p three', '1080p one']);
-        // One failure takes the bonus away.
-        expect(order(r, { worked: [{ addonId: 'a', bingeGroup: 'g2' }], failed: [{ addonId: 'a', bingeGroup: 'g2' }] }))
+        // Dead now: the bonus is gone.
+        expect(order(r, { worked: [{ addonId: 'a', bingeGroup: 'g2' }], checked: dead(1) }))
             .toEqual(['1080p one', '1080p three', '1080p two']);
     });
 
@@ -195,6 +196,28 @@ describe('fallback order and link checks', () => {
         expect(nextSources(answers, failed, { runtimeMin: 120 })!.map(s => s.stream.name)).toEqual(['720p two', '1080p one']);
     });
 
+    it('a resume that started before the slower addons answered gets their sources as backups', () => {
+        const first = [answer('a', ['1080p a', '💾 2 GB'])];
+        const [me] = buildSources(first).play;
+        const params = playerParams({ type: 'movie', id: 'tt1', name: 'X' } as never, undefined, me, nextSources(first, me));
+        expect(params.addon.fallback).toBeUndefined();
+        const all = [...first, answer('b', ['1080p b', '💾 2 GB'])];
+        expect(withAllBackups(params, all, {}).addon.fallback!.map(f => f.url)).toEqual([buildSources(all).play[1].stream.url]);
+        expect(withAllBackups(params, undefined, {})).toBe(params);
+    });
+
+    it("a file with no index is never picked or recommended, and goes last in its addon's list", () => {
+        const answers = [answer('a', ['1080p one', '💾 2 GB'], ['720p one', '💾 1 GB'])];
+        const [big, small] = buildSources(answers).play;
+        const ctx = { checked: new Map([[big.stream.url!, { ok: true, startMs: 500, noIndex: true }]]) };
+        expect(bestSource(answers, ctx)!.stream.name).toBe('720p one');
+        expect(nextSources(answers, small, ctx)).toBeUndefined();
+        const view = sourcesView(answers, null, undefined, ctx);
+        expect(view.groups[0].sources.map(s => s.stream.name)).toEqual(['720p one', '1080p one']);
+        expect(view.dim.get(big.stream.url!)).toBe("Can't skip or resume");
+        expect(view.recommended.map(s => s.stream.name)).not.toContain('1080p one');
+    });
+
     it("checks a later addon's sources without sizes, so they can rank above the first addon's", () => {
         const first = answer('a', ['720p a1', '💾 1 GB'], ['720p a2', '💾 1 GB'], ['720p a3', '💾 1 GB']);
         const later = answer('b', ['1080p b1']);
@@ -206,7 +229,7 @@ describe('fallback order and link checks', () => {
         const answers = [answer('a', ['1080p same', '💾 9 GB']), answer('b', ['1080p same again', '💾 9 GB'], ['720p other', '💾 1 GB'], ['720p more', '💾 1 GB'])];
         const [a, b, other, more] = buildSources(answers).play.map(s => s.stream.url!);
         const checked = new Map<string, object>([
-            [a, { ok: true, startMs: 900, media: 'https://pd/file/X?download', bps: 0 }],
+            [a, { ok: true, startMs: 900, media: 'https://pd/file/X?download', bps: 0, timed: true }],
             [b, { ok: true, startMs: 900, media: 'https://pd/file/X' }],
             [other, { ok: true, startMs: 900, media: 'https://pd/file/Y' }],
             [more, { ok: true, startMs: 900, media: 'https://pd/file/Z' }],

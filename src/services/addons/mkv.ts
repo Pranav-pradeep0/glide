@@ -10,9 +10,12 @@ export interface FileFacts {
     hdr?: boolean;
     /** ISO 639-1 audio languages, in track order. */
     audio?: string[];
+    /** No index (Matroska without Cues the player can find): it can't be skipped through or resumed. */
+    noIndex?: boolean;
 }
 
 const SEGMENT = 0x18538067, TRACKS = 0x1654AE6B, CLUSTER = 0x1F43B675, ENTRY = 0xAE, TYPE = 0x83, CODEC = 0x86;
+const SEEK_HEAD = 0x114D9B74, SEEK = 0x4DBB, SEEK_ID = 0x53AB, CUES = 0x1C53BB6B;
 const LANG = 0x22B59C, BCP47 = 0x22B59D, VIDEO = 0xE0, WIDTH = 0xB0, HEIGHT = 0xBA, COLOUR = 0x55B0, TRANSFER = 0x55BA;
 
 const CODECS: Record<string, string> = { 'V_MPEGH/ISO/HEVC': 'HEVC', 'V_MPEG4/ISO/AVC': 'H.264', V_AV1: 'AV1' };
@@ -56,16 +59,35 @@ function* children(b: Uint8Array, start: number, end: number) {
 const uint = (b: Uint8Array, from: number, to: number) => b.subarray(from, to).reduce((v, x) => v * 256 + x, 0);
 const text = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to)).replace(/\0+$/, '');
 
+/**
+ * The track list, and whether the file has an index. The player (Media3) finds the Cues only through
+ * the SeekHead, or before the first Cluster; without either it can't seek, so a resume starts over.
+ * Unknown when the first bytes don't say (a SeekHead pointing to another, or cut off).
+ */
 export function readMkv(b: Uint8Array): FileFacts {
     if (b[0] !== 0x1A || b[1] !== 0x45 || b[2] !== 0xDF || b[3] !== 0xA3) { return {}; }
+    let facts: FileFacts = {};
+    let index: boolean | undefined;
+    let chained = false;
     for (const top of children(b, 0, b.length)) {
         if (top.id !== SEGMENT) { continue; }
         for (const el of children(b, top.from, top.to)) {
-            if (el.id === CLUSTER) { return {}; }
-            if (el.id === TRACKS) { return el.whole ? tracks(b, el.from, el.to) : {}; }
+            if (el.id === SEEK_HEAD && el.whole && index === undefined) {
+                const listed = [...children(b, el.from, el.to)].filter(e => e.id === SEEK)
+                    .flatMap(e => [...children(b, e.from, e.to)].filter(f => f.id === SEEK_ID).map(f => uint(b, f.from, f.to)));
+                chained = !listed.includes(CUES) && listed.includes(SEEK_HEAD);
+                index = listed.includes(CUES) ? true : chained ? undefined : false;
+            }
+            if (el.id === CUES) { index = true; }
+            if (el.id === CLUSTER) { if (!chained) { index ??= false; } break; }
+            if (el.id === TRACKS) {
+                if (!el.whole) { break; }
+                facts = tracks(b, el.from, el.to);
+            }
         }
+        break;
     }
-    return {};
+    return index === false ? { ...facts, noIndex: true } : facts;
 }
 
 function tracks(b: Uint8Array, from: number, to: number): FileFacts {

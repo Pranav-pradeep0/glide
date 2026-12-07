@@ -5,6 +5,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.net.URI
@@ -33,6 +34,50 @@ object AddonSource {
      */
     class NotReady : FileNotFoundException("addon source not ready")
 
+    /** The server sent the whole file when asked to start partway: it can't skip. GlidePlayerView reports `source_no_ranges`. */
+    class NoRanges : FileNotFoundException("server ignores byte ranges")
+
+    /** Skips this short are cheap even from the file's start (a header read just past the first). */
+    private const val SMALL_SKIP = 2L shl 20
+
+    /**
+     * Stops a read the server answered from the file's start (HTTP 200 to a range): media3 would
+     * download and throw away everything before the spot, in open(), with nothing on screen. A
+     * film's index sits at its end: 391 MB went that way on one resume. Media3 reports the
+     * transfer's start before it skips, so the read stops at the headers. Home-network servers
+     * are left alone: plenty of simple ones ignore ranges, and there the skip is quick and free.
+     */
+    @OptIn(UnstableApi::class)
+    class RangeGuard(
+        private val inner: DataSource,
+        private val exempt: (String) -> Boolean = PlayerErrorPolicy::isHomeNetwork,
+    ) : DataSource by inner {
+        init {
+            inner.addTransferListener(object : androidx.media3.datasource.TransferListener {
+                override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+                override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+                    if (dataSpec.position > SMALL_SKIP && (source as? HttpDataSource)?.responseCode == 200 &&
+                        !exempt(dataSpec.uri.toString())
+                    ) {
+                        com.glide.app.Trace.log("http", "server sent the whole file when asked from ${dataSpec.position / 1024}KB: stopped ${com.glide.app.Trace.link(source.uri?.toString())}")
+                        throw NoRanges() // Kotlin: a checked exception here is fine; open() passes it on wrapped
+                    }
+                }
+                override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {}
+                override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
+            })
+        }
+
+        /** Unwrapped, so media3's own retries skip it (it never retries a FileNotFoundException). */
+        override fun open(dataSpec: DataSpec): Long = try {
+            inner.open(dataSpec)
+        } catch (e: IOException) {
+            throw (e.cause as? NoRanges) ?: e
+        }
+
+        override fun getResponseHeaders(): Map<String, List<String>> = inner.responseHeaders
+    }
+
     /**
      * Checks the final address after the first open; everything else goes straight through.
      * Where a link landed is kept in [landed] (one per player): the player opens a file again
@@ -43,16 +88,26 @@ object AddonSource {
     @OptIn(UnstableApi::class)
     class Checked(private val inner: DataSource, private val landed: MutableMap<Uri, Uri>) : DataSource by inner {
         override fun open(dataSpec: DataSpec): Long {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            val at = "at ${dataSpec.position / 1024}KB"
+            fun ms() = android.os.SystemClock.elapsedRealtime() - t0
             landed[dataSpec.uri]?.let { to ->
                 try {
-                    return inner.open(dataSpec.withUri(to))
+                    return inner.open(dataSpec.withUri(to)).also {
+                        com.glide.app.Trace.log("http", "open $at (known landing ${com.glide.app.Trace.link(to.toString())}) ${ms()}ms length=${it / 1024}KB")
+                    }
                 } catch (e: IOException) {
+                    com.glide.app.Trace.log("http", "open $at known landing failed after ${ms()}ms: ${e.javaClass.simpleName} ${e.message?.take(100)}; asking the link again")
                     inner.close()
                     landed.remove(dataSpec.uri)
                 }
             }
-            val length = inner.open(dataSpec)
+            val length = try { inner.open(dataSpec) } catch (e: IOException) {
+                com.glide.app.Trace.log("http", "open $at FAILED after ${ms()}ms: ${e.javaClass.simpleName} ${e.message?.take(100)}")
+                throw e
+            }
             val final = inner.uri
+            com.glide.app.Trace.log("http", "open $at ${ms()}ms length=${length / 1024}KB${if (final != null && final != dataSpec.uri) " via redirect to ${com.glide.app.Trace.link(final.toString())}" else ""}")
             if (final != null && isPlaceholder(dataSpec.uri.toString(), final.toString())) {
                 inner.close()
                 throw NotReady()

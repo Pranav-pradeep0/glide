@@ -72,7 +72,7 @@ function addonError(code: string, format?: string): { title: string; body: strin
     if (/BAD_HTTP_STATUS|FILE_NOT_FOUND/.test(code)) {
         return { title: 'Source unavailable', body: 'The link has expired or was removed.' };
     }
-    if (/TIMEOUT/.test(code)) {
+    if (/TIMEOUT|addon_no_data/.test(code)) {
         return { title: 'Source not responding', body: 'Try again or choose another source.' };
     }
     if (/NETWORK|HTTP|CLEARTEXT/.test(code)) {
@@ -86,4 +86,4 @@ function addonError(code: string, format?: string): { title: string; body: strin
 
 /** Whether pressing Retry can change anything: not for a format, a broken copy, a dead link or a placeholder. */
 export const retryHelps = (code: string) =>
-    /AUDIO_UNSUPPORTED/.test(code) || !/UNSUPPORTED|EXCEEDS_CAPABILITIES|DECODER|DECODING|MALFORMED|DRM|FILE_NOT_FOUND|BAD_HTTP_STATUS|NO_PERMISSION|addon_not_ready/.test(code);
+    /AUDIO_UNSUPPORTED/.test(code) || !/UNSUPPORTED|EXCEEDS_CAPABILITIES|DECODER|DECODING|MALFORMED|DRM|FILE_NOT_FOUND|BAD_HTTP_STATUS|NO_PERMISSION|addon_not_ready|source_no_ranges/.test(code);

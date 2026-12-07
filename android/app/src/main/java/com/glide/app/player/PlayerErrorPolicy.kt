@@ -22,6 +22,14 @@ object PlayerErrorPolicy {
         return host == "localhost" || host.startsWith("127.") || host == "::1"
     }
 
+    /** A server on this device or the home network (a private address or a `.local` name). */
+    fun isHomeNetwork(uri: String?): Boolean {
+        val host = runCatching { java.net.URI(uri).host }.getOrNull()?.trim('[', ']')?.lowercase() ?: return false
+        return isLoopback(uri) || host.endsWith(".local") || !host.contains('.') && !host.contains(':') ||
+            Regex("""^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)""").containsMatchIn(host) ||
+            host.contains(':') && (host.startsWith("fd") || host.startsWith("fe80"))
+    }
+
     /** The app serving a loopback link is gone (likely killed for memory): refused or failed connection after retries. */
     fun sourceAppStopped(errorCode: Int, uri: String?): Boolean =
         isLoopback(uri) && (errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||

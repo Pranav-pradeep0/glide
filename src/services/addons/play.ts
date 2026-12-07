@@ -1,9 +1,10 @@
 // Playing addon titles (docs/addons.md 8.1, 8.2, 8.4, S5, S6, S6b): history keys, episode order,
 // the title page's main button, the source sheet's states and what plays without asking. Pure.
+import { mbps, short, trace, traceChange } from '@/utils/trace';
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { aboveScreen, ASSUMED_SPEED, fileOf, LEVELS, matches, rankSources, startsInTime, withFacts, type RankContext } from './rank';
+import { aboveScreen, ASSUMED_SPEED, fileOf, LEVELS, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -126,6 +127,23 @@ const CARRIED = 5;
  * VideoPlayer's params for a source (8.1); `fallback`: the next ones, best first, tried when it
  * fails to start (docs/ux-overhaul.md §6; a channel's feeds, 8.6).
  */
+const backups = (fallback?: Source[]) => ({
+    fallback: fallback?.slice(0, CARRIED).map((f): FallbackSource => ({ url: f.stream.url!, headers: f.stream.headers, ...sourceFields(f) })),
+    tries: fallback?.length ? { n: 1, of: 1 + fallback.length } : undefined,
+});
+
+/**
+ * A resume or next episode starts as soon as last time's addon answers; the slower addons' sources
+ * join its backups once all have answered (`all`). Only for the first source: a later one carries
+ * what was left. ponytail: one pick remembered at a time; enough while one play starts at once.
+ */
+export function withAllBackups<P extends PlayParams>(p: P, all: Answer[] | undefined, ctx: RankContext): P {
+    if (!all || !p.addon || (p.addon.tries?.n ?? 1) > 1) { return p; }
+    const me = playable(all, ctx).play.find(s => s.stream.url === p.videoPath);
+    trace('play', `backups rebuilt from every addon's answer (${all.length} addons)${me ? '' : ': playing link not among them, kept'}`);
+    return me ? { ...p, addon: { ...p.addon, ...backups(nextSources(all, me, ctx)) } } : p;
+}
+
 export function playerParams(meta: AnyMeta, video: Video | undefined, source: Source, fallback?: Source[]) {
     const { stream } = source;
     const addon: AddonPlayContext = {
@@ -139,8 +157,7 @@ export function playerParams(meta: AnyMeta, video: Video | undefined, source: So
         episode: video?.episode,
         episodeTitle: video?.title,
         ...sourceFields(source),
-        fallback: fallback?.slice(0, CARRIED).map((f): FallbackSource => ({ url: f.stream.url!, headers: f.stream.headers, ...sourceFields(f) })),
-        tries: fallback?.length ? { n: 1, of: 1 + fallback.length } : undefined,
+        ...backups(fallback),
     };
     return {
         videoPath: stream.url!,
@@ -287,12 +304,22 @@ function recommendedRows(ranked: Source[], ctx: RankContext, open: boolean): { q
     const other = (s: Source) => spoken && !s.multi && s.languages.length > 0 && !s.languages.includes(ctx.language!);
     const pick = new Map<string, Source>();
     const head = new Map<string, Source>();
+    const untried = new Set<string>();
+    // A slow line: nothing starts in time anywhere, so the best that answered at all, once every copy
+    // at its quality was tried (an untried one could still be quick). Never an empty Recommended
+    // when links work, just slowly.
+    const late = new Map<string, Source>();
     for (const s of ranked) {
         if (other(s)) { continue; }
         const c = ctx.checked?.get(s.stream.url!);
         if (!pick.has(s.quality) && startsInTime(c)) { pick.set(s.quality, s); }
-        if (open && !head.has(s.quality) && !c && s.ready !== false) { head.set(s.quality, s); }
+        if (!late.has(s.quality) && c?.ok === true) { late.set(s.quality, s); }
+        if (!c && s.ready !== false) {
+            untried.add(s.quality);
+            if (open && !head.has(s.quality)) { head.set(s.quality, s); }
+        }
     }
+    for (const [q, s] of late) { if (!pick.has(q) && !untried.has(q)) { pick.set(q, s); } }
     const levels = LEVELS.filter(l => pick.has(l) || head.has(l));
     const high = (l: string) => aboveScreen((pick.get(l) ?? head.get(l))!, ctx.screen);
     return [...levels.filter(l => !high(l)), ...levels.filter(high)].slice(0, 3).map(l => ({ quality: l, pick: pick.get(l) }));
@@ -313,14 +340,26 @@ export function features(s: Source): string {
 export const playLine = (s: Source) =>
     [qualityLabel(s.quality), first(s, PICTURE), first(s, SOUND), s.addonName, s.size].filter(Boolean).join(' · ');
 
-/** Failed here before, or its link was tried just now and is dead. */
+/** Its link was tried just now and is dead. */
 const untrusted = (s: Source, ctx: RankContext) =>
-    ctx.checked?.get(s.stream.url!)?.ok === false || !!ctx.failed?.some(p => matches(s, p));
+    ctx.checked?.get(s.stream.url!)?.ok === false;
+
+/** No index: it can't seek, so it's never picked by itself and goes last in its addon. */
+const noIndex = (s: Source, ctx: RankContext) => !!ctx.checked?.get(s.stream.url!)?.noIndex;
 
 /** Playable sources, each as its file says it is once its link was tried ([withFacts]). */
 function playable(answers: Answer[], ctx: RankContext) {
     const { play, external } = buildSources(done(answers));
     return { play: play.map(s => withFacts(s, ctx.checked?.get(s.stream.url!))), external };
+}
+
+/** One source for the diagnostics log: what it is and what its link test said. */
+export function traceSource(s: Source, ctx: RankContext): string {
+    const c = ctx.checked?.get(s.stream.url!);
+    const test = !c ? 'untested' : c.ok === false ? 'DEAD' : c.ok === undefined ? 'unknown'
+        : `start ${c.startMs}ms${c.bps !== undefined ? ` speed ${mbps(c.bps)}` : c.timed ? ' speed ?' : ''}${c.noIndex ? ' NO INDEX' : ''}`;
+    const need = ctx.runtimeMin && s.bytes ? ` needs ${mbps(s.bytes / (ctx.runtimeMin * 60))}` : '';
+    return `${s.quality} ${s.addonName} ${s.size ?? '?'}${need} [${s.tags.join(',')}] ${test} ${short(s.stream.url)}`;
 }
 
 export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}): SourcesView {
@@ -334,11 +373,21 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
     ];
     const shownTab = tabs.some(t => t.level === tab) ? tab : null;
     const groups = answers
-        .map(a => ({ addonId: a.addonId, addonName: a.addonName, sources: play.filter(s => s.addonId === a.addonId && (!shownTab || s.quality === shownTab)) }))
+        .map(a => ({ addonId: a.addonId, addonName: a.addonName, sources: play.filter(s => s.addonId === a.addonId && (!shownTab || s.quality === shownTab))
+            // No index: listed, but last in its addon.
+            .sort((x, y) => +noIndex(x, ctx) - +noIndex(y, ctx)) }))
         .filter(g => g.sources.length > 0);
     const i = lastUsedIndex(play, last);
     const lastPlayed = i >= 0 ? play[i] : undefined;
     const trusted = ranked.filter(s => s.stream.url !== lastPlayed?.stream.url && !untrusted(s, ctx));
+    traceChange('rank', 'sourcesView', () => {
+        const rows = recommendedRows(trusted, ctx, true);
+        const nl = '\n    ';
+        return `LIST ${play.length} sources, ${answers.filter(a => a.state === 'loading').length} addons loading; connection ${ctx.network ?? '?'} ${mbps(ctx.speedBps)}${ctx.saveData ? ' data saver' : ''}`
+            + `${nl}Recommended:${rows.map(r => `${nl}  ${r.quality} = ${r.pick ? traceSource(r.pick, ctx) : 'still testing'}`).join('') || ' none'}`
+            + `${nl}ranked top:${ranked.slice(0, 8).map((x, i) => `${nl}  ${i + 1}. ${traceSource(x, ctx)}`).join('')}`
+            + `${nl}excluded: ${excluded.map(e => `${e.reason}: ${e.source.quality} ${e.source.addonName}`).join('; ') || 'none'}`;
+    });
     return {
         total: play.length,
         answered: answers.filter(a => a.state !== 'loading').length,
@@ -414,7 +463,7 @@ export function linksToMeasure(answers: Answer[], ctx: RankContext, n = 3, cap =
     const { ranked } = rankSources(playable(answers, ctx).play, fast);
     const check = (s: Source) => ctx.checked?.get(s.stream.url!);
     const file = (s: Source) => fileOf(check(s)?.media ?? s.stream.url!);
-    const measured = new Set(ranked.filter(s => check(s)?.bps !== undefined).map(file));
+    const measured = new Set(ranked.filter(s => check(s)?.timed).map(file));
     if (measured.size >= cap) { return []; }
     return recommendedPicks(ranked.filter(s => !untrusted(s, ctx)), fast).slice(0, n)
         .filter(s => !measured.has(file(s)))
@@ -428,7 +477,10 @@ export function linksToMeasure(answers: Answer[], ctx: RankContext, n = 3, cap =
  */
 export function bestSource(answers: Answer[], ctx: RankContext = {}): Source | null {
     const { play } = playable(answers, ctx);
-    return rankSources(play, ctx).ranked[0] ?? play[0] ?? null;
+    const best = rankSources(play, ctx).ranked[0];
+    const out = best ?? play.find(s => !noIndex(s, ctx)) ?? play[0] ?? null;
+    trace('play', `Play picks ${out ? traceSource(out, ctx) : 'nothing'}${best ? '' : ' (every source ruled out: the first listed)'}`);
+    return out;
 }
 
 /** A channel's feeds to try when `source` fails (8.6): the rest in list order, wrapping; none if it's the only one. */
@@ -452,6 +504,7 @@ export function nextSources(answers: Answer[], source: Source, ctx: RankContext 
     const same = rest.filter(s => s.quality === me.quality && !untrusted(s, ctx));
     const twin = (s: Source) => twins(me, s);
     const out = [...same.filter(twin), ...same.filter(s => !twin(s)), ...rest.filter(s => !same.includes(s))];
+    trace('play', () => `backups for ${short(source.stream.url)}: ${out.slice(0, CARRIED).map((x, i) => `\n  ${i + 1}. ${traceSource(x, ctx)}`).join('') || 'none'}`);
     return out.length ? out : undefined;
 }
 
@@ -464,6 +517,7 @@ type PlayParams = { videoPath: string; external?: { headers?: Record<string, str
 export function fallbackParams<P extends PlayParams>(p: P, why: FailReason): P | null {
     const [f, ...rest] = p.addon?.fallback ?? [];
     const n = (p.addon?.tries?.n ?? 1) + 1;
+    traceChange('play', 'fallback', () => `source failed (${why}) ${short(p.videoPath)}: ${!f ? 'no backup left' : n > MAX_TRIES ? `tried ${MAX_TRIES}, stopping` : `next is try ${n}: ${f.quality} ${f.addonName} ${short(f.url)}`}`);
     if (!f || !p.addon || n > MAX_TRIES) { return null; }
     const { url, headers, ...fields } = f;
     return {
@@ -495,6 +549,7 @@ export function fasterParams<P extends PlayParams>(p: P, bps: number, durationSe
         i = fits >= 0 ? fits : list.reduce((best, f, j) => (f.bytes && f.bytes < (list[best].bytes ?? Infinity) ? j : best), 0);
     }
     const fallback = [list[i], ...list.filter((_, j) => j !== i)];
+    trace('play', `faster source: this link ${mbps(bps)} vs usual ${mbps(usualBps)} -> ${bps > 0 && bps >= usualBps / 2 ? 'the connection is slow: lighter file' : 'this server is slow: next ranked'}: ${list[i].quality} ${list[i].addonName} ${list[i].bytes ? `${(list[i].bytes! / 1e9).toFixed(2)}GB` : ''}`);
     return fallbackParams({ ...p, addon: { ...p.addon, fallback, tries: { n: 1, of: p.addon.tries?.of ?? 1 + list.length } } }, 'slow');
 }
 

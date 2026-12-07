@@ -123,7 +123,7 @@ export interface AddonPlayContext {
     videoId: string;
     title: string;
     poster?: string;
-    /** A wide picture (the episode's still, else the title's backdrop): behind the player's messages. */
+    /** Behind the player's messages: an episode's own still, else the title's wide picture (never the tall poster). */
     background?: string;
     season?: number;
     episode?: number;

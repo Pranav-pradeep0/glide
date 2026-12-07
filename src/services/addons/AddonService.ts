@@ -1,4 +1,5 @@
 // The addon engine (docs/addons.md 5): add, rows, pages, title details, sources, subtitles.
+import { short, trace } from '@/utils/trace';
 import { activeAddons, useAddonStore } from '@/store/addonStore';
 import { AddonError, getJson, TIMEOUTS } from './http';
 import { cacheMs, parseManifest, parseMeta, parseMetas, parseStreams, parseSubtitles } from './parse';
@@ -10,6 +11,11 @@ import { baseOf, hostOf, normalizeLink, resourceUrl } from './url';
 
 /** A source picked without asking, and every answer so far (its fallbacks come from them). */
 export interface Picked { source: Source; answers: Answer[] }
+
+/** Every addon's answer for the source a pick started, once all have answered ([AddonService.pick]). */
+let late: { url: string; answers: Answer[] } | undefined;
+/** What all the addons answered for this picked link, if they have; its backups are worked out from these. */
+export const allAnswers = (url: string) => (late?.url === url ? late.answers : undefined);
 
 export type Preview =
     | {
@@ -187,11 +193,18 @@ export const AddonService = {
         }
         const asked = targets(addons, 'stream', type, videoId, o.meta, o.video).filter(t => !o.only || t.addon.id === o.only);
         o.onStart?.(asked.map(({ addon }) => ({ addonId: addon.id, addonName: addon.manifest.name })));
+        const t0 = Date.now();
+        trace('addons', `asking ${asked.map(a => a.addon.manifest.name).join(', ')} for ${type} ${videoId}`);
         await Promise.all(asked.map(({ addon, id }) =>
             getJson(resourceUrl(addon.base, 'stream', type, id), { timeoutMs: TIMEOUTS.stream, signal, base: addon.base }).then(
-                json => onAddon({ addonId: addon.id, addonName: addon.manifest.name, streams: parseStreams(json) }),
+                json => {
+                    const streams = parseStreams(json);
+                    trace('addons', `${addon.manifest.name} answered ${streams.length} sources in ${Date.now() - t0}ms`);
+                    onAddon({ addonId: addon.id, addonName: addon.manifest.name, streams });
+                },
                 e => {
                     if (signal?.aborted) { throw e; }
+                    trace('addons', `${addon.manifest.name} FAILED after ${Date.now() - t0}ms: ${String(e)}`);
                     onAddon({ addonId: addon.id, addonName: addon.manifest.name, error: true });
                 })));
     },
@@ -203,16 +216,25 @@ export const AddonService = {
      */
     pick(meta: Meta | MetaPreview, video: Video | undefined, last: LastUsed | undefined, metaAddonId?: string, signal?: AbortSignal): Promise<Picked | null> {
         let answers: Answer[] = [];
+        let picked: Source | undefined;
+        // Leaving once it has picked doesn't stop the slower addons: their sources are the backups.
+        const own = new AbortController();
+        signal?.addEventListener('abort', () => { if (!picked) { own.abort(); } }, { once: true });
         return new Promise(resolve => {
             AddonService.streams(meta.type, video?.id ?? meta.id, {
                 meta, video, metaAddonId,
                 onStart: asked => { answers = asked.map(a => ({ ...a, state: 'loading' })); },
             }, r => {
                 answers = answers.map(a => (a.addonId !== r.addonId ? a : 'error' in r ? { ...r, state: 'error' } : { ...r, state: 'done' }));
-                const p = autoPick(answers, last, true);
-                if (p) { resolve({ source: p, answers }); }
-            }, signal).then(() => {
-                const p = autoPick(answers, last, true);
+                const p = picked ?? autoPick(answers, last, true);
+                if (p && !picked) {
+                    trace('play', `resume pick: ${p.addonName} ${p.quality} ${short(p.stream.url)} (last time: ${last?.addonId ?? '-'} ${last?.bingeGroup ?? last?.quality ?? ''}); ${answers.filter(a => a.state === 'loading').length} addons still answering`);
+                    picked = p; resolve({ source: p, answers });
+                }
+            }, own.signal).then(() => {
+                const p = picked ?? autoPick(answers, last, true);
+                if (p) { late = { url: p.stream.url!, answers }; trace('play', `all addons answered for the pick: ${answers.map(a => `${a.addonName}=${a.state}`).join(' ')}`); }
+                if (!p) { trace('play', 'resume pick: last source not found, showing the list'); }
                 resolve(p && { source: p, answers });
             }, () => resolve(null));
         });

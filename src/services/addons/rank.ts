@@ -16,9 +16,8 @@ export interface PlayedSource {
 export interface RankContext {
     /** The user's audio language, ISO 639-1 (`en`). */
     language?: string;
-    /** Records for this title (§5). A failure wins over an older success of the same source. */
+    /** Sources that played here (§5). */
     worked?: PlayedSource[];
-    failed?: PlayedSource[];
     /** Why this device can't play it well (§4.1), or undefined. Session 1's native query plugs in here. */
     deviceProblem?: (s: Source) => string | undefined;
     /** The display shows HDR. Unknown: SDR first. */
@@ -71,6 +70,8 @@ export interface LinkCheck extends FileFacts {
     bitrate?: number;
     /** The link's measured speed, bytes per second ([measureSpeed]); 0: too slow to measure. */
     bps?: number;
+    /** Its speed test ran, even if it couldn't measure (`bps` then unknown, not slow): not run again. */
+    timed?: boolean;
 }
 
 /** The file a video link reads: the same file whatever its query (`?download`, a signature). */
@@ -130,6 +131,9 @@ export function withFacts(s: Source, c?: LinkCheck): Source {
 
 export interface Excluded { source: Source; reason: string }
 
+/** Dim words for a file with no index (proposed; not on the board's list yet). */
+export const NO_INDEX = "Can't skip or resume";
+
 /** Quality levels, best first. These are the groups; everything else is a badge. */
 export const LEVELS = ['4K', '1440p', '1080p', '720p', 'SD', 'Source'];
 const level = (s: Source) => LEVELS.indexOf(s.quality);
@@ -167,6 +171,8 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
     const device = ctx.deviceProblem?.(s);
     if (device) { return device; }
     if (s.tags.includes('3D')) { return '3D'; }
+    // Can't seek: a resume would start over and overwrite the saved place.
+    if (ctx.checked?.get(s.stream.url!)?.noIndex) { return NO_INDEX; }
     if (ctx.maxBytes && s.bytes && s.bytes > ctx.maxBytes) { return 'Over size limit'; }
     if (ctx.maxQuality && level(s) < LEVELS.indexOf(ctx.maxQuality) && level(s) < LEVELS.indexOf('Source')) { return 'Over quality limit'; }
     if (ctx.hideTags?.some(t => s.tags.includes(t))) { return 'Hidden by your filters'; }
@@ -176,7 +182,7 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
 /** The ordered checks of §4.2: each one only breaks the previous one's ties. Lower sorts first. */
 function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number, spoken: boolean): number[] {
     const check = ctx.checked?.get(s.stream.url!);
-    const failed = check?.ok === false || ctx.failed?.some(p => matches(s, p));
+    const failed = check?.ok === false;
     // Tried and no video in time: it won't start before the player gives up.
     const late = !!check && check.ok !== false && !startsInTime(check);
     // Within a quality, the sooner it starts the better, in steps (a few hundred ms is noise); not tried yet: between.
@@ -197,7 +203,7 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number,
         : need <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
     const hdr = s.tags.some(t => t === 'HDR' || t === 'DV' || t === 'HDR10+');
     return [
-        // A source that failed here (or whose link is dead now), or one the connection can't carry,
+        // A source whose link is dead now, or one the connection can't carry,
         // only stalls: never first, whatever its quality. Unknown size is a guess: after known fits.
         failed ? 1 : 0,
         fit,

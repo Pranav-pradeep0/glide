@@ -369,6 +369,7 @@ export interface UsePlayerCoreReturn {
     downloadBpsRef: React.MutableRefObject<number>;
     /** Until when a committed seek is still landing (ms since epoch): buffering then is the seek's. */
     seekSettledUntilRef: React.MutableRefObject<number>;
+    lastSeekAtRef: React.MutableRefObject<number>;
 
     // State
     state: PlayerState;

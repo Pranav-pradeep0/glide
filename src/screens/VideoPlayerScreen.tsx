@@ -1,4 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
+import { mbps, short, trace } from '@/utils/trace';
 import { joinMeta, prettyTitle } from '@/components/VideoRow';
 import {
     StyleSheet,
@@ -94,7 +95,9 @@ import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
-import { fallbackParams, fasterParams, historyKey, insteadParams, sourceLine, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
+import { allAnswers } from '@/services/addons/AddonService';
+import { fallbackParams, withAllBackups, fasterParams, historyKey, insteadParams, sourceLine, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
+import { forgetLinks, LinkChecks, markNoSeek } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
 import { PlayRecord, rankContext } from '@/services/addons/playRecord';
@@ -145,8 +148,6 @@ const TV_SEEK_LINGER_MS = 800;
 /** A file without an index (a Matroska file without Cues) only plays through. */
 const UNSEEKABLE_MESSAGE = "Can't seek in this video: the file has no index";
 const UNSEEKABLE_LIVE_MESSAGE = "This channel can't go back";
-/** An addon source that shows no picture this long has failed (docs/ux-overhaul.md §6). */
-const NO_FRAME_MS = 15_000;
 /** Its speed is logged this long after the first frame. */
 const SPEED_CHECK_MS = 10_000;
 /** Leaving a source for another this soon counts as a failure (§5). */
@@ -708,22 +709,32 @@ export default function VideoPlayerScreen({ route }: Props) {
     // SAVING LOGIC (Defined after hooks to avoid circular dependencies)
     // ========================================================================
 
-    // The play record (docs/ux-overhaul.md §5): a failure to start (below) or a switch within 2
-    // minutes marks this source failed for the title, 5 minutes played marks it worked; the first
-    // outcome of a play counts.
+    // A network video: the sources' background tests wait, so they don't take its bandwidth.
+    useEffect(() => (isNetworkStream ? LinkChecks.hold() : undefined), [isNetworkStream]);
+    // The play record (docs/ux-overhaul.md §5): a minute played marks it worked. A failure to start
+    // (below) or a switch within 2 minutes of playing isn't kept: the link is just tested again the
+    // next time the list shows (free servers come back). The first outcome of a play counts.
     const outcomeNoted = useRef(false);
     const noteOutcome = useCallback((worked: boolean) => {
         if (!addon || isChannel(addon) || outcomeNoted.current) { return; }
         outcomeNoted.current = true;
+        trace('play', `outcome: ${worked ? 'worked' : "didn't work, link will be tested again"} ${short(videoPath)}`);
         const { addonId, bingeGroup, releaseGroup, quality } = addon;
-        PlayRecord.note(`${addon.type}/${addon.metaId}`, { addonId, bingeGroup, releaseGroup, quality }, worked);
-    }, [addon]);
+        if (worked) { PlayRecord.noteWorked(`${addon.type}/${addon.metaId}`, { addonId, bingeGroup, releaseGroup, quality }); } else { forgetLinks([videoPath]); }
+    }, [addon, videoPath]);
 
+    // Where it first played: "worked" is a minute played from there, not a resume point past it.
+    const playedFrom = useRef<number | null>(null);
+    useEffect(() => {
+        if (player.state.isVideoLoaded && playedFrom.current === null) { playedFrom.current = player.currentTimeRef.current; }
+    }, [player.state.isVideoLoaded, player.currentTimeRef]);
     const savePlaybackProgress = useCallback((atExit = false) => {
         if (!videoPath || !videoName) {return;}
-        if (player.currentTimeRef.current >= 300) { noteOutcome(true); }
+        if (playedFrom.current !== null && player.currentTimeRef.current - playedFrom.current >= 60) { noteOutcome(true); }
         // The link's speed, for ranking the next title's sources; a local server's says nothing.
-        if (atExit && addon && player.downloadBpsRef.current > 0 && !/^https?:\/\/(127\.|localhost|\[::1\])/i.test(videoPath)) {
+        // Only from a play that ran a minute: a failed or cancelled start reads a dying server, not the line.
+        const ranAMinute = playedFrom.current !== null && player.currentTimeRef.current - playedFrom.current >= 60;
+        if (atExit && addon && ranAMinute && player.downloadBpsRef.current > 0 && !/^https?:\/\/(127\.|localhost|\[::1\])/i.test(videoPath)) {
             PlayRecord.noteSpeed(player.downloadBpsRef.current, network().kind);
         }
 
@@ -883,8 +894,8 @@ export default function VideoPlayerScreen({ route }: Props) {
     }, [width, height, insets.left, insets.right]);
 
     const shouldShowBuffer = useMemo(() =>
-        player.state.isVideoLoaded && player.state.isBuffering && !player.state.isSeeking,
-        [player.state.isVideoLoaded, player.state.isBuffering, player.state.isSeeking]
+        player.state.isVideoLoaded && player.state.isBuffering && !player.state.isSeeking && !player.state.paused,
+        [player.state.isVideoLoaded, player.state.isBuffering, player.state.isSeeking, player.state.paused]
     );
     // A stream fetches before its first frame too: the seek bar's loading line covers that wait.
     const streamWaiting = isNetworkStream && !player.state.errorText && (!player.state.isVideoLoaded || player.state.isBuffering);
@@ -1192,19 +1203,14 @@ export default function VideoPlayerScreen({ route }: Props) {
     const appNavigation = navigation as unknown as NativeStackNavigationProp<AppStackParamList>;
     const chooseSource = useCallback((videoId: string, notice?: 'notReady' | 'failed') => {
         if (!addon) { return; }
+        trace('play', `back to the source list${notice ? ` (${notice})` : ''}`);
         appNavigation.popTo('Title', { type: addon.type, id: addon.metaId, sheet: { videoId, notice, at: Date.now() } }, { merge: true });
     }, [addon, appNavigation]);
-    // A source that fails to start (docs/ux-overhaul.md §6): an error, not ready, or no first frame in
-    // 15 s. The next ranked source plays from the same
+    // A source that fails to start (docs/ux-overhaul.md §6): an error, not ready, or no data at all for
+    // 15 s (the player's `addon_no_data`; a slow one keeps loading). The next ranked source plays from the same
     // place; with none left, or after MAX_TRIES, the source list. A channel's feed: at any time (8.6).
     const started = player.state.isVideoLoaded;
     const errorText = player.state.errorText;
-    const [late, setLate] = React.useState<FailReason | null>(null);
-    useEffect(() => {
-        if (!addon || started || errorText) { return; }
-        const id = setTimeout(() => setLate('noFrame'), NO_FRAME_MS);
-        return () => clearTimeout(id);
-    }, [addon, started, errorText]);
     const { downloadBpsRef, durationShared } = player;
     // The link's speed, logged only. Never a reason to switch: 10 s in, the reading still carries the
     // connection's setup and reads low while the video plays fine. Only real stalls ask (Keeps buffering).
@@ -1215,18 +1221,28 @@ export default function VideoPlayerScreen({ route }: Props) {
         const check = () => {
             if (!downloadBpsRef.current) { return false; }
             clearInterval(poll);
-            // warn, not log: release builds keep it, so the TV's logcat shows the reading.
-            console.warn(`[Addons] Speed check: ${Math.round(downloadBpsRef.current / 1000)} KB/s read, needs ${addon.bytes && durationShared.value ? Math.round(addon.bytes / durationShared.value * 1.2 / 1000) : '?'} KB/s`);
+            trace('speed', `10s into playing: link reads ${mbps(downloadBpsRef.current)}, the video needs ${addon.bytes && durationShared.value ? mbps((addon.bytes / durationShared.value) * 1.2) : '?'} (with 20% spare)`);
             return true;
         };
         const id = setTimeout(() => { if (!check()) { poll = setInterval(check, 1000); } }, SPEED_CHECK_MS);
         return () => { clearTimeout(id); clearInterval(poll); };
     }, [addon, started, durationShared, downloadBpsRef]);
-    const why: FailReason | null = errorText === 'addon_not_ready' ? 'notReady' : errorText ? 'error' : late;
-    useEffect(() => { if (why) { noteOutcome(false); } }, [why, noteOutcome]);
+    const why: FailReason | null = errorText === 'addon_not_ready' ? 'notReady' : errorText === 'addon_no_data' ? 'noFrame' : errorText ? 'error' : null;
+    useEffect(() => { if (errorText) { trace('play', `player error shown: ${errorText} (${started ? 'mid-film' : 'before it started'})`); } }, [errorText, started]);
+    useEffect(() => {
+        if (started) { trace('play', `STARTED ${short(videoPath)} at ${Math.round(player.currentTimeRef.current)}s after ${Math.round((Date.now() - openedAt.current) / 100) / 10}s`); }
+    }, [started, videoPath, player.currentTimeRef]);
+    useEffect(() => {
+        if (!why) { return; }
+        if (errorText === 'source_no_ranges') { markNoSeek(videoPath); }
+        noteOutcome(false);
+    }, [why, errorText, videoPath, noteOutcome]);
     // Mid-film an error keeps its card: another source could change the audio or subtitles.
     const atStart = !!addon && !!why && (!started || isChannel(addon));
-    const hop = useMemo(() => (atStart && why ? fallbackParams(route.params, why) : null), [atStart, why, route.params]);
+    // Backups as of the failure: the slower addons may have answered since it started.
+    const params = useMemo(() => (why && addon ? withAllBackups(route.params, allAnswers(route.params.videoPath),
+        rankContext({ type: addon.type, id: addon.metaId })) : route.params), [why, addon, route.params]);
+    const hop = useMemo(() => (atStart && why ? fallbackParams(params, why) : null), [atStart, why, params]);
     // Once: this player is on its way out, and callbacks changing meanwhile must not hop twice.
     const hopped = useRef(false);
     const hopTo = useCallback((next: RouteParams) => {
@@ -1255,7 +1271,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         return () => { clearInterval(id); setLeft(null); };
     }, [hop, autoNext]);
     // The error card's "Try instead": the next source left (board page 2).
-    const instead = hop ? undefined : addon?.fallback?.[0];
+    const instead = hop ? undefined : params.addon?.fallback?.[0];
     const switching = hop?.addon?.tries ? switchText(hop.addon, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;
     // Nothing left to try: the list, saying why.
     const tried = (addon?.tries?.n ?? 1) > 1;
@@ -1280,34 +1296,50 @@ export default function VideoPlayerScreen({ route }: Props) {
     useEffect(() => { openedAt.current = Date.now(); }, []);
     const switchSource = useCallback(() => {
         if (!addon) { return; }
-        if (Date.now() - openedAt.current < SWITCHED_MS) { noteOutcome(false); }
+        // Leaving a slow load isn't the source failing: only once it played.
+        if (started && Date.now() - openedAt.current < SWITCHED_MS) { noteOutcome(false); }
+        trace('play', `user chose another source after ${Math.round((Date.now() - openedAt.current) / 1000)}s (${started ? 'playing' : 'still loading'})`);
         chooseSource(addon.videoId);
-    }, [addon, noteOutcome, chooseSource]);
+    }, [addon, started, noteOutcome, chooseSource]);
 
     // Mid-film (§6): after 2 stalls in 5 minutes or one over 10 s, offer a faster source, once a
     // play. Never switches by itself.
     const [bufferAsk, setBufferAsk] = React.useState<'ask' | 'done' | null>(null);
     const stallStarts = useRef<number[]>([]);
-    const { seekSettledUntilRef } = player;
-    const stalled = !!addon && !isChannel(addon) && started && player.state.isBuffering && !player.state.isSeeking && !bufferAsk;
+    const { lastSeekAtRef } = player;
+    // The player re-opening the video (a colour switch on HDR, or one not yet armed): that wait
+    // is the reload's, not the line's, until it plays again.
+    const reopening = useRef(false);
+    const onReopen = useCallback(() => { if (started) { reopening.current = true; } }, [started]);
+    useEffect(() => { if (!player.state.isBuffering) { reopening.current = false; } }, [player.state.isBuffering]);
+    const stalled = !!addon && !isChannel(addon) && started && player.state.isBuffering && !player.state.isSeeking && !player.state.paused && !bufferAsk;
     useEffect(() => {
         if (!stalled) { return; }
         const now = Date.now();
-        if (now < seekSettledUntilRef.current + SEEK_GRACE_MS) { return; }
+        if (now < lastSeekAtRef.current + SEEK_GRACE_MS) { trace('play', 'buffering right after a seek: not a stall'); return; }
+        if (reopening.current) { trace('play', 'buffering while the video re-opens: not a stall'); return; }
         stallStarts.current = [...stallStarts.current, now];
-        if (keepsBuffering(stallStarts.current, now)) { setBufferAsk('ask'); return; }
-        const id = setTimeout(() => setBufferAsk('ask'), LONG_STALL_MS);
-        return () => clearTimeout(id);
-    }, [stalled, seekSettledUntilRef]);
+        trace('play', `STALL mid-film (#${stallStarts.current.length}; ${stallStarts.current.filter(t => now - t < 300_000).length} in 5 min) link reads ${mbps(downloadBpsRef.current)}`);
+        if (keepsBuffering(stallStarts.current, now)) { trace('play', 'two stalls in 5 min: offering a smoother source'); setBufferAsk('ask'); return; }
+        // A seek or double-tap meanwhile: the wait is now the seek's, not this stall's.
+        const seekMark = lastSeekAtRef.current;
+        const t0 = Date.now();
+        const id = setTimeout(() => {
+            if (lastSeekAtRef.current === seekMark) { trace('play', 'stall over 10 s: offering a smoother source'); setBufferAsk('ask'); } else { trace('play', 'stall timer cancelled: user seeked'); }
+        }, LONG_STALL_MS);
+        return () => { clearTimeout(id); if (Date.now() - t0 < LONG_STALL_MS) { trace('play', `stall ended after ${Date.now() - t0}ms`); } };
+    }, [stalled, lastSeekAtRef, downloadBpsRef]);
     // The card names the smoother source it would switch to (board page 2), chosen as it shows.
     const [smoother, setSmoother] = React.useState<typeof route.params | null>(null);
     useEffect(() => {
         if (bufferAsk !== 'ask') { return; }
-        setSmoother(fasterParams(route.params, downloadBpsRef.current, durationShared.value, PlayRecord.speed(network().kind)));
+        // No usual speed yet: a guess would blame the server; fit what this link carries.
+        setSmoother(fasterParams(route.params, downloadBpsRef.current, durationShared.value, PlayRecord.speed(network().kind) ?? 0));
         const id = setTimeout(() => setBufferAsk('done'), BUFFER_PROMPT_MS);
         return () => clearTimeout(id);
     }, [bufferAsk, route.params, downloadBpsRef, durationShared]);
     const switchFaster = useCallback(() => {
+        trace('play', `user pressed Switch${smoother ? '' : ' (nothing smoother: the list)'}`);
         setBufferAsk('done');
         if (!smoother) { switchSource(); return; }
         if (Date.now() - openedAt.current < SWITCHED_MS) { noteOutcome(false); }
@@ -1764,6 +1796,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                         onPaused={player.handlePaused}
                         onStopped={player.handleStopped}
                         onSeek={player.handleSeek}
+                        onLoadStart={onReopen}
                         onCues={handleCues}
                         onCredits={handleCredits}
                     />
@@ -1816,7 +1849,7 @@ export default function VideoPlayerScreen({ route }: Props) {
             {!pipPresentationActive && waitShown && !switching && (
                 <WaitingScreen
                     instant={!!addon}
-                    picture={addon?.background ?? addon?.poster}
+                    picture={addon?.background}
                     title={addon?.title ?? displayTitle.title}
                     source={addon ? sourceLine(addon) : undefined}
                     resuming={!noResume && (resumePosition ?? 0) > 15 ? {
@@ -2025,7 +2058,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                         onBack={openedFromPlayback ? handleBackToPlayback : undefined}
                         tracks={tracksHook.audioTracksForSelector}
                         selectedTrackIndex={tracksHook.selectedAudioTrackId}
-                        onSelectTrack={tracksHook.selectAudioTrack}
+                        onSelectTrack={(id: number | null) => { player.lastSeekAtRef.current = Date.now(); tracksHook.selectAudioTrack(id); }}
                         type="audio"
                         equalizerEnabled={settingsHook.settings.equalizerEnabled}
                         equalizerPreset={settingsHook.settings.equalizerPreset}
@@ -2125,7 +2158,7 @@ export default function VideoPlayerScreen({ route }: Props) {
 
             {!pipPresentationActive && !!switching && hop && (
                 <SwitchingScreen
-                    picture={addon?.background ?? addon?.poster}
+                    picture={addon?.background}
                     title={addon?.title ?? displayTitle.title}
                     heading={switching.title}
                     detail={switching.detail}
@@ -2157,7 +2190,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     onChooseSource={addon ? switchSource : undefined}
                     format={addon?.format}
                     tryInstead={instead ? { ...tryInsteadText(instead), onPlay: () => { const next = insteadParams(route.params); if (next) { hopTo(next); } } } : undefined}
-                    picture={addon?.background ?? addon?.poster}
+                    picture={addon?.background}
                     started={started}
                     position={stoppedAt}
                     onClose={handleGoBack}

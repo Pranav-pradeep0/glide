@@ -289,8 +289,8 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
             sourcesView(answers, null, undefined, tried(c)).testingRows.map(r => `${r.quality}:${r.pick?.stream.url ?? '…'}`);
         expect(sourcesView(answers, null).testingRows.map(r => r.quality)).toEqual(['1080p', '720p', 'SD']);
         expect(rows({ 'https://1': 900 })).toEqual(['1080p:https://1', '720p:…', 'SD:…']);
-        // 720p's only copy tried and too slow to start: its row goes, SD's stays.
-        expect(rows({ 'https://1': 900, 'https://3': 12000 })).toEqual(['1080p:https://1', 'SD:…']);
+        // 720p's only copy tried and slow to start: nothing quicker at 720p, so it is 720p's pick (a slow line).
+        expect(rows({ 'https://1': 900, 'https://3': 12000 })).toEqual(['1080p:https://1', '720p:https://3', 'SD:…']);
     });
 
     it('quality first: a 1080p that starts in 4 s is recommended before an SD that starts in half a second', () => {
@@ -298,9 +298,13 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(v.recommended.map(s => s.stream.url)).toEqual(['https://1', 'https://4']);
     });
 
-    it('too slow to start before the player gives up, no video in time or not tried yet: listed, never recommended', () => {
-        const v = sourcesView(answers, null, undefined, tried({ 'https://1': 12000, 'https://2': undefined, 'https://4': 400 }));
-        expect(v.recommended.map(s => s.stream.url)).toEqual(['https://4']);
+    it('slow to start: recommended only when no copy at its quality is quick (a slow line); untried: never', () => {
+        // 1080p: one slow, one with no video in time; nothing quick, so the slow one (owner, 2026-12-07).
+        const slow = sourcesView(answers, null, undefined, tried({ 'https://1': 12000, 'https://2': undefined, 'https://4': 400 }));
+        expect(slow.recommended.map(s => s.stream.url)).toEqual(['https://1', 'https://4']);
+        // A quick copy at the same quality wins over the slow one.
+        const quick = sourcesView(answers, null, undefined, tried({ 'https://1': 12000, 'https://2': 900, 'https://4': 400 }));
+        expect(quick.recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://4']);
         expect(sourcesView(answers, null).recommended).toEqual([]);
     });
 

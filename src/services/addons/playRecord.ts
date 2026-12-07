@@ -1,4 +1,5 @@
 // The play record and measured speed (docs/ux-overhaul.md §5, §4.2 check 4). Local only.
+import { mbps, trace, traceChange } from '@/utils/trace';
 import { createMMKV } from 'react-native-mmkv';
 import { network, VIDEO_CAPS, type Network } from '@/native/GlideNative';
 import { useAddonStore } from '@/store/addonStore';
@@ -9,6 +10,7 @@ import type { Source } from './streams';
 export interface Outcome extends PlayedSource { at: number; worked: boolean }
 
 const DAYS_30 = 30 * 864e5;
+
 const PER_TITLE = 20;
 const SPEEDS = 5;
 
@@ -22,10 +24,12 @@ export function addOutcome(list: Outcome[], o: Outcome): Outcome[] {
     return [...list.filter(x => o.at - x.at < DAYS_30 && !same(x, o)), o].slice(-PER_TITLE);
 }
 
-/** For [rankSources]: sources that worked and failed here (§5). Pure. */
-export function split(list: Outcome[], now: number): { worked: PlayedSource[]; failed: PlayedSource[] } {
-    const live = list.filter(x => now - x.at < DAYS_30);
-    return { worked: live.filter(x => x.worked), failed: live.filter(x => !x.worked) };
+/**
+ * For [rankSources]: sources that worked here (§5). Pure. Failures aren't kept: free servers drop and
+ * come back, so a failed link is tested again the next time the list shows (owner, 2026-12-07).
+ */
+export function split(list: Outcome[], now: number): { worked: PlayedSource[] } {
+    return { worked: list.filter(x => x.worked && now - x.at < DAYS_30) };
 }
 
 /** The speed to rank by: the average of the last few plays' measured speeds, bytes/s. Pure. */
@@ -42,12 +46,15 @@ const read = <T>(key: string, empty: T): T => {
 
 /** `titleKey`: `${type}/${metaId}` (the whole show for an episode). */
 export const PlayRecord = {
-    note(titleKey: string, source: PlayedSource, worked: boolean, at = Date.now()) {
-        store.set(`t:${titleKey}`, JSON.stringify(addOutcome(read<Outcome[]>(`t:${titleKey}`, []), { ...source, at, worked })));
+    /** It played: the "worked here before" bonus. */
+    noteWorked(titleKey: string, source: PlayedSource, at = Date.now()) {
+        trace('play', `WORKED (played a minute): ${titleKey} ${source.addonId} ${source.bingeGroup ?? `${source.releaseGroup ?? ''} ${source.quality}`}`);
+        store.set(`t:${titleKey}`, JSON.stringify(addOutcome(read<Outcome[]>(`t:${titleKey}`, []), { ...source, at, worked: true })));
     },
     forTitle: (titleKey: string, now = Date.now()) => split(read<Outcome[]>(`t:${titleKey}`, []), now),
     /** Kept apart per kind of connection: Wi-Fi's speed says nothing about mobile data's. */
     noteSpeed(bps: number, kind: Network['kind']) {
+        trace('speed', `saved this play's speed on ${kind}: ${mbps(bps)}`);
         store.set(`speeds:${kind}`, JSON.stringify([...read<number[]>(`speeds:${kind}`, []), bps].slice(-SPEEDS)));
     },
     speed: (kind: Network['kind']) => averageSpeed(read<number[]>(`speeds:${kind}`, [])),
@@ -71,6 +78,22 @@ export const dataSaverStatus = (on: boolean, net: Network): string | undefined =
  * What the ranking needs for one title (§4): this device, this title's record, this connection
  * (`net`: pass [useNetwork]'s so a change re-ranks), the links tried so far.
  */
+/**
+ * The connection's speed: at least the fastest link measured on it just now. Never measured on this
+ * kind of connection: a guess, but on mobile data two links timed replace it (a 1-2 Mbps phone
+ * line read as 8 Mbps put 1080p first).
+ */
+export function connectionSpeed(kind: string, usual: number | undefined, measured: number[]): number {
+    if (usual === undefined && kind === 'mobile' && measured.length >= 2) { return Math.max(...measured); }
+    return Math.max(usual ?? (kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED), ...measured);
+}
+
+const traced = (kind: string, usual: number | undefined, measured: number[]) => {
+    const bps = connectionSpeed(kind, usual, measured);
+    traceChange('rank', 'speed', () => `connection ${kind}: using ${mbps(bps)} (usual from past plays ${mbps(usual)}, ${measured.length} links measured, fastest ${mbps(measured.length ? Math.max(...measured) : undefined)})`);
+    return bps;
+};
+
 export function rankContext(meta: { type: string; id: string; runtime?: string }, net: Network = network()): RankContext {
     const checked = checkedLinks(net.kind);
     return {
@@ -83,8 +106,7 @@ export function rankContext(meta: { type: string; id: string; runtime?: string }
         hdr: VIDEO_CAPS?.hdr,
         // Unknown length: a typical one, so size still says what the connection can carry.
         runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),
-        // The connection is at least as fast as the fastest link measured on it just now.
-        speedBps: Math.max(PlayRecord.speed(net.kind) ?? (net.kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED), ...[...checked.values()].map(c => c.bps ?? 0)),
+        speedBps: traced(net.kind, PlayRecord.speed(net.kind), [...checked.values()].flatMap(c => (c.bps ? [c.bps] : []))),
         saveData: onPaidData(net) && useAddonStore.getState().dataSaver,
         screen: VIDEO_CAPS?.screen,
         network: net.kind,

@@ -37,6 +37,9 @@ internal class ColorEnhancementEffect : GlEffect {
     /** 0..[ColorEnhancement.STRENGTH_MAX]; 1 is the tuned look. */
     @Volatile var strength = 1f
 
+    /** Off while armed: SDR frames pass through unchanged (HDR re-opens to leave the effects path). */
+    @Volatile var on = true
+
     /** EGL attribute/value pairs from [ColorEnhancement.eglHdrMetadata], or null. */
     @Volatile var hdrMetadata: IntArray? = null
 
@@ -140,7 +143,8 @@ internal class ColorEnhancementEffect : GlEffect {
                 main.use()
                 main.setSamplerTexIdUniform("uTex", inputTexId, 0)
                 main.setSamplerTexIdUniform("uState", stateTex[current], 1)
-                main.setFloatUniform("uStrength", strength.coerceIn(0f, ColorEnhancement.STRENGTH_MAX))
+                main.setFloatUniform("uStrength", if (on) strength.coerceIn(0f, ColorEnhancement.STRENGTH_MAX) else 0f)
+                main.setFloatsUniformIfPresent("uOn", floatArrayOf(if (on) 1f else 0f))
                 main.bindAttributesAndUniforms()
                 drawQuad()
 

@@ -74,9 +74,8 @@ function ResumeFinder({ navigation, route }: Props) {
         <View style={styles.screen}>
             <WaitingScreen
                 instant
-                // The player's picture (its episode still, else the backdrop), never the tall poster: last
-                // time's until the details come, so it doesn't change on the way.
-                picture={meta ? video?.thumbnail ?? meta.background ?? a?.background ?? meta.poster : a?.background}
+                // The player's picture (an episode's still, else the title's wide one); last time's until the details come.
+                picture={video?.thumbnail ?? meta?.background ?? a?.background}
                 title={meta?.name ?? preview.name}
                 resuming={{
                     line: [episode !== undefined ? `S${season ?? 1} E${episode}` : undefined, video?.title ?? a?.episodeTitle, at > 0 ? formatTime(at) : undefined]

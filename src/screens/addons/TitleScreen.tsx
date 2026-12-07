@@ -2,10 +2,12 @@
 // seasons and episodes, and the source sheet (S6). A live channel (S5b, 8.6) gets its logo, LIVE,
 // Watch live, its feeds and more channels. TV (S9): the backdrop at the right, the details in a
 // column at the left, episodes under them, and the sheet as a panel at the right edge.
+import { trace } from '@/utils/trace';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, Chip, focusColors, Gradient, IconButton, Touchable } from '@/components/ui';
@@ -16,7 +18,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import {
-    bestSource, credits, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, nextSources, playLine, playName, playerParams, type Answer,
+    bestSource, credits, traceSource, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, nextSources, playLine, playName, playerParams, type Answer,
     savedKey, seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
 import { rankContext } from '@/services/addons/playRecord';
@@ -48,6 +50,13 @@ const LOGO = IS_TV ? 120 : 96;
 /** TV: the backdrop's share of the screen's width, at the right. */
 const TV_BACKDROP = 0.62;
 
+/** The value as it was while [live]; the same one meanwhile. */
+function useHeld<T>(value: T, live: boolean): T {
+    const [held, setHeld] = useState(value);
+    if (live && held !== value) { setHeld(value); }
+    return live ? value : held;
+}
+
 export default function TitleScreen({ navigation, route }: Props) {
     const { type: kind, id, preview, sheet } = route.params;
     const { colors } = useTheme();
@@ -58,7 +67,11 @@ export default function TitleScreen({ navigation, route }: Props) {
     const [more, setMore] = useState(false);
     const [picked, setPicked] = useState<number | null>(null);
     const active = useActiveAddons();
-    const history = useVideoHistoryStore(s => s.history);
+    // Under the player this page isn't frozen (the screen below the top one never is, on the new
+    // architecture) and re-rendered about once a second, re-ranking unseen. What ranking reads is
+    // held as it was until the page shows again.
+    const focused = useIsFocused();
+    const history = useHeld(useVideoHistoryStore(s => s.history), focused);
     const setSaved = useVideoHistoryStore(s => s.setSaved);
 
     // First addon (user order) with an answer wins; none: the row's item stays (5.3).
@@ -97,8 +110,8 @@ export default function TitleScreen({ navigation, route }: Props) {
     // Re-ranked after each play (`history`: the record and speed may have moved), when Data saver
     // is switched, when the connection changes, and as links are tried.
     const dataSaver = useAddonStore(s => s.dataSaver);
-    const net = useNetwork();
-    const checks = useSyncExternalStore(LinkChecks.subscribe, LinkChecks.version);
+    const net = useHeld(useNetwork(), focused);
+    const checks = useHeld(useSyncExternalStore(LinkChecks.subscribe, LinkChecks.version), focused);
     const ranking = useMemo(() => (meta ? rankContext(meta, net) : {}), [meta, history, dataSaver, net, checks]);
     const filmSources = useSources(meta ?? NO_META, meta && film ? filmVideoId(meta) : '', details?.addonId,
         !!meta && film && details?.loading === false, sheet?.at, ranking);
@@ -107,6 +120,7 @@ export default function TitleScreen({ navigation, route }: Props) {
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.
     const play = useCallback((source: Source, video?: Video, answers: Answer[] | null | undefined = filmSources.answers) => {
         if (!meta) { return; }
+        trace('play', `PLAY ${meta.name}${video ? ` S${video.season}E${video.episode}` : ''}: ${traceSource(source, ranking)}`);
         const fallback = isChannel(meta) ? nextFeed(answers ?? [], source) : nextSources(answers ?? [], source, ranking);
         navigation.navigate('VideoPlayer', playerParams(meta, video, source, fallback));
     }, [navigation, meta, filmSources.answers, ranking]);
@@ -121,7 +135,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         [channel, active, channelAddon],
     );
     const addonName = channel ? active?.find(a => a.id === channelAddon)?.manifest.name : undefined;
-    const best = bestSource(filmSources.answers ?? [], ranking);
+    const best = useMemo(() => bestSource(filmSources.answers ?? [], ranking), [filmSources.answers, ranking]);
     // Resume from Recents or Continue watching (and a channel): a "Resuming" screen, then last
     // time's source as soon as its addon answers, like Stremio; no title page or source list flashing
     // by. No such source any more: the list, so the user chooses.
@@ -193,7 +207,8 @@ export default function TitleScreen({ navigation, route }: Props) {
         );
     }
 
-    const picture = meta.background ?? meta.poster;
+    // Every full-screen picture is the title's wide one, never the tall poster: last time's until the details come.
+    const picture = meta.background ?? entries.find(e => e.addon?.metaId === meta.id && e.addon.background)?.addon?.background;
     const logo = meta.poster ?? meta.logo;
     const cast = credits(meta);
     const filmLoading = !filmSources.answers || filmSources.answers.some(a => a.state === 'loading');

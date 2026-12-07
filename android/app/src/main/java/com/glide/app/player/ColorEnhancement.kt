@@ -469,6 +469,7 @@ uniform sampler2D uTex;
 uniform sampler2D uState;
 uniform float uStrength;
 uniform vec2 uDebandStep;
+uniform float uOn;
 in vec2 vTexSamplingCoord;
 out vec4 outColor;
 
@@ -527,7 +528,8 @@ vec3 deband(vec2 uv, vec3 c) {
 
 void main() {
   vec4 src = texture(uTex, vTexSamplingCoord);
-  vec3 c = deband(vTexSamplingCoord, src.rgb);
+  // Off (SDR, effect still armed): the frame as it came, exactly. Off needs no re-open then.
+  vec3 c = uOn > 0.5 ? deband(vTexSamplingCoord, src.rgb) : src.rgb;
   float y = dot(c, LUMA709);
   float key = texture(uState, vec2(0.5)).r;
 
@@ -542,7 +544,7 @@ void main() {
   vec3 rgb = (y + s * (c - y)) * k + pivot * (1.0 - k);
   // Triangular dither of one 8-bit step, so the smoothed gradient survives quantisation.
   float n = ign(gl_FragCoord.xy) + ign(gl_FragCoord.yx + 17.0) - 1.0;
-  outColor = vec4(clamp(rgb + n / 255.0, 0.0, 1.0), src.a);
+  outColor = vec4(clamp(rgb + uOn * n / 255.0, 0.0, 1.0), src.a);
 }
 """
 
