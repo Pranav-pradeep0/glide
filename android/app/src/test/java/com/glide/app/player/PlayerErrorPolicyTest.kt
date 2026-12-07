@@ -4,7 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.HttpDataSource
+import android.net.Uri
 
+@RunWith(RobolectricTestRunner::class)
 class PlayerErrorPolicyTest {
 
     @Test
@@ -82,5 +88,17 @@ class PlayerErrorPolicyTest {
         assertTrue(PlayerErrorPolicy.sourceAppStopped(2002, "http://127.0.0.1:11470/a"))
         assertFalse(PlayerErrorPolicy.sourceAppStopped(2004, "http://127.0.0.1:11470/a"))
         assertFalse(PlayerErrorPolicy.sourceAppStopped(2001, "http://192.168.1.5/a"))
+    }
+
+    private fun http(code: Int) = HttpDataSource.InvalidResponseCodeException(
+        code, null, null, emptyMap(), DataSpec(Uri.EMPTY), ByteArray(0))
+
+    @Test
+    fun `a refused link fails at once, a busy server still retries`() {
+        assertTrue(PlayerErrorPolicy.refused(http(403)))
+        assertTrue(PlayerErrorPolicy.refused(http(400)))
+        assertFalse(PlayerErrorPolicy.refused(http(429)))
+        assertFalse(PlayerErrorPolicy.refused(http(502)))
+        assertFalse(PlayerErrorPolicy.refused(java.io.IOException()))
     }
 }

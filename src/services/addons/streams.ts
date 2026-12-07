@@ -223,11 +223,14 @@ export interface LastUsed {
     addonId: string;
     bingeGroup?: string;
     quality?: string;
+    url?: string;
 }
 
-/** Index of last time's source: same addon and `bingeGroup`, else same addon and quality; -1 if none. */
+/** Index of last time's source: the same link, else same addon and `bingeGroup`, else same addon and quality; -1 if none. */
 export function lastUsedIndex(sources: Source[], last?: LastUsed): number {
     if (!last) { return -1; }
+    const same = last.url ? sources.findIndex(s => s.stream.url === last.url) : -1;
+    if (same >= 0) { return same; }
     const byGroup = last.bingeGroup
         ? sources.findIndex(s => s.addonId === last.addonId && s.stream.bingeGroup === last.bingeGroup)
         : -1;

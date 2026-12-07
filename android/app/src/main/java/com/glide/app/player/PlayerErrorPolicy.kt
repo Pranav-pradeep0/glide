@@ -3,6 +3,9 @@ package com.glide.app.player
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Tracks
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 
 /**
  * What to do with a playback failure. Pure, so the decision can be tested without a player.
@@ -15,6 +18,19 @@ import androidx.media3.common.Tracks
 object PlayerErrorPolicy {
 
     const val MAX_IO_RETRIES = 3
+
+    /**
+     * A server that refused a link (400, 403, 404, 410 ...) says the same a second later: an
+     * expired or bad link. media3 retried it ~4 s before giving up; now it fails at once and the
+     * app moves to the next source. 408 and 429 (busy, try later) still retry.
+     */
+    fun refused(e: Throwable): Boolean =
+        (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode?.let { it in 400..499 && it != 408 && it != 429 } == true
+
+    val loadPolicy: LoadErrorHandlingPolicy = object : DefaultLoadErrorHandlingPolicy() {
+        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+            if (refused(info.exception)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+    }
 
     /** A link to a server on this device (Stremio's `127.0.0.1:11470`): its app, not the network, serves it. */
     fun isLoopback(uri: String?): Boolean {

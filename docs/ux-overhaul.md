@@ -899,6 +899,22 @@ board's strings, then review the full list with the owner before 4.0.0.
     the player re-ranked about once a second: on Fabric the screen right under the top one is
     never frozen; its ranking inputs are held while it isn't focused (`useHeld`). (4) Logged links
     carry a 4-character tag of the whole link (`#xqdb`), the same in JS and native.
+    **Driven test on the phone (2026-12-07, evening):** confirmed in place colour switch, no
+    re-rank under the player, smooth mid-film PixelDrain (35 Mbps), smooth Wi-Fi → mobile switch.
+    Fixed: (1) a refused link (4xx but 408/429) failed after ~4 s of media3 retries, now at once
+    (`PlayerErrorPolicy.loadPolicy`); (2) Last played matched addon + bingeGroup, so a mirror of
+    the same file (HdHub: PixelDrain and R2) played instead; the play now keeps its `url` and the
+    same link wins; (3) a damaged file tail (From S1E1, 23 s before the end, MKV parse error then
+    "stuck") showed "Source not responding" instead of Up next: an error in the last
+    max(60 s, 3%) is the end; (4) the player's line under the title read "file" (the link's
+    folder) for addon videos. Open: links go stale within minutes (R2 403 ~6 min after the
+    check; PixelDrain 403 on the resume range): ask the addon again on a refusal and retry the
+    same file; a series' Play opens the sheet while a film's plays; Discover search with no
+    film-search addon shows TV channels and a failed row, no hint why; the Series chip keeps
+    films in Continue watching; Up next has no picture for addon episodes and no countdown
+    (autoPlayNext is off by default); each addon was asked twice on a Recents resume; on mobile
+    data Play still picks an 8.7 GB 1080p and ~125 links queue for tests. Flix-Streams was down
+    (502), so the range guard is still unseen in a log.
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

@@ -110,6 +110,7 @@ function sourceFields(source: Source): SourceFields {
         releaseGroup: source.releaseGroup,
         subtitles: stream.subtitles.length ? stream.subtitles : undefined,
         filename: stream.filename,
+        url: stream.url,
         videoSize: stream.videoSize,
         videoHash: stream.videoHash,
         bytes: source.bytes,
@@ -128,7 +129,7 @@ const CARRIED = 5;
  * fails to start (docs/ux-overhaul.md §6; a channel's feeds, 8.6).
  */
 const backups = (fallback?: Source[]) => ({
-    fallback: fallback?.slice(0, CARRIED).map((f): FallbackSource => ({ url: f.stream.url!, headers: f.stream.headers, ...sourceFields(f) })),
+    fallback: fallback?.slice(0, CARRIED).map((f): FallbackSource => ({ ...sourceFields(f), url: f.stream.url!, headers: f.stream.headers })),
     tries: fallback?.length ? { n: 1, of: 1 + fallback.length } : undefined,
 });
 
@@ -182,7 +183,7 @@ const latest = (entries: VideoHistoryEntry[]) =>
 /** Last time's source for this title, any episode: its addon, `bingeGroup` and quality (5.5). */
 export function lastUsedFor(entries: VideoHistoryEntry[], meta: AnyMeta): LastUsed | undefined {
     const e = latest(entriesOf(entries, meta).filter(x => x.addon?.addonId));
-    return e?.addon && { addonId: e.addon.addonId, bingeGroup: e.addon.bingeGroup, quality: e.addon.quality };
+    return e?.addon && { addonId: e.addon.addonId, bingeGroup: e.addon.bingeGroup, quality: e.addon.quality, url: e.addon.url };
 }
 
 /** S5's main button: Play (film), Resume S1 E2, or Play the next / first episode. Null: nothing to play. */

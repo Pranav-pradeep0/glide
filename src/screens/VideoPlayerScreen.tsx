@@ -191,9 +191,10 @@ export default function VideoPlayerScreen({ route }: Props) {
     // The parent folder when the caller didn't name one ("Open with"). Not for another app's
     // stream (a server path like Stremio's torrent hash), nor when secure_uri hides the link.
     const albumName = useMemo(
-        () => routeAlbumName || (external && (external.secureUri || NavigationService.isNetworkStream(videoPath))
+        // An addon's link has no folder: its last path part ("file") isn't a name.
+        () => routeAlbumName || (addon || external && (external.secureUri || NavigationService.isNetworkStream(videoPath))
             ? null : DeepLinkService.getFolderNameFromUri(videoPath)),
-        [videoPath, routeAlbumName, external],
+        [videoPath, routeAlbumName, external, addon],
     );
 
     // The opening app's video_list, or else the folder's videos.
@@ -1511,6 +1512,19 @@ export default function VideoPlayerScreen({ route }: Props) {
         setUpNext((current) => current ?? { autoplay: upNextAutoplay });
     }, [player, offerUpNext, upNextAutoplay]);
 
+    // A file that breaks in its last stretch (a damaged tail in the credits) has been watched:
+    // end it like the real end, so the next episode follows instead of an error card.
+    const handleErrorOrEnd = useCallback((e: any) => {
+        const duration = player.state.duration;
+        const left = duration - player.currentTimeRef.current;
+        if (duration > 0 && left < Math.max(60, duration * 0.03)) {
+            trace('play', `error ${Math.round(left)}s before the end: treated as the end`);
+            handleVideoEnd();
+            return;
+        }
+        handlePlayerError(e);
+    }, [player, handleVideoEnd, handlePlayerError]);
+
     // ========================================================================
     // LIFECYCLE EFFECTS
     // ========================================================================
@@ -1790,7 +1804,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                         onLoad={handleLoad}
                         onProgress={handleProgress}
                         onEnd={handleVideoEnd}
-                        onError={handlePlayerError}
+                        onError={handleErrorOrEnd}
                         onBuffering={player.handleBuffering}
                         onPlaying={player.handlePlaying}
                         onPaused={player.handlePaused}

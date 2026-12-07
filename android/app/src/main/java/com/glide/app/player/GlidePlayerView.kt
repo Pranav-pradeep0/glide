@@ -1199,7 +1199,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
         val p = ExoPlayer.Builder(context, renderers)
             // smb:// to the network-share reader, tg:// to Telegram, everything else as before.
-            .setMediaSourceFactory(DefaultMediaSourceFactory(SmbAwareDataSource.Factory(DefaultDataSource.Factory(context, httpSource))))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(SmbAwareDataSource.Factory(DefaultDataSource.Factory(context, httpSource)))
+                .setLoadErrorHandlingPolicy(PlayerErrorPolicy.loadPolicy))
             // The entire audio-focus subsystem of the VLC view is this one argument. With
             // handleAudioFocus = true the app must not request or respond to focus itself;
             // ducking, transient loss and resume-on-gain are the player's business.

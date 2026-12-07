@@ -147,7 +147,7 @@ describe('episodes (S5, 8.2)', () => {
             addon: {
                 addonId: 'a', addonName: 'A', tags: [], type: 'series', metaId: 'tt1', videoId: 'tt1:1:2', title: 'The Show', poster: 'https://p/show.jpg',
                 season: 1, episode: 2, episodeTitle: 'E2', bingeGroup: 'g', quality: '1080p',
-                subtitles: [{ id: 's', url: 'https://x/s.srt', lang: 'eng' }], filename: 'v.mkv', videoSize: 5, videoHash: undefined,
+                subtitles: [{ id: 's', url: 'https://x/s.srt', lang: 'eng' }], filename: 'v.mkv', url: 'https://x/v.mkv', videoSize: 5, videoHash: undefined,
                 releaseGroup: undefined, bytes: 5, format: '1080p', fallback: undefined, tries: undefined,
             },
         });

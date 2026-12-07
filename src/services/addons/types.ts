@@ -135,6 +135,8 @@ export interface AddonPlayContext {
     releaseGroup?: string;
     /** From the source: shown in the player's Addons tab and sent to subtitle addons (8.3). */
     subtitles?: Subtitle[];
+    /** The link played: Last played is this copy, not another of the same group (a mirror). */
+    url?: string;
     filename?: string;
     videoSize?: number;
     videoHash?: string;
@@ -155,7 +157,7 @@ export type FailReason = 'error' | 'notReady' | 'noFrame' | 'slow';
 
 /** Everything in a play that belongs to its source: a fallback replaces all of it. */
 export type SourceFields = Pick<AddonPlayContext,
-    'addonId' | 'addonName' | 'bingeGroup' | 'quality' | 'releaseGroup' | 'subtitles' | 'filename' | 'videoSize' | 'videoHash' | 'bytes' | 'format' | 'tags'>;
+    'addonId' | 'addonName' | 'bingeGroup' | 'quality' | 'releaseGroup' | 'subtitles' | 'filename' | 'url' | 'videoSize' | 'videoHash' | 'bytes' | 'format' | 'tags'>;
 
 export interface FallbackSource extends SourceFields {
     url: string;

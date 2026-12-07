@@ -42,5 +42,7 @@ describe('sources list (5.5)', () => {
         expect(lastUsedIndex(play, { addonId: 'a', bingeGroup: 'gone', quality: '1080p' })).toBe(1);
         expect(lastUsedIndex(play, { addonId: 'b', quality: '4K' })).toBe(-1);
         expect(lastUsedIndex(play, undefined)).toBe(-1);
+        // The same link wins over an earlier mirror in the same group.
+        expect(lastUsedIndex(play, { addonId: 'a', bingeGroup: 'a|4k', url: play[1].stream.url })).toBe(1);
     });
 });
