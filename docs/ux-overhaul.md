@@ -928,6 +928,10 @@ board's strings, then review the full list with the owner before 4.0.0.
     best of that episode's sources, asked for (and link-checked) with the page; an episode row
     still opens its sheet, which shares those sources when it is the same episode. Next episode
     plays by itself only with the setting on (owner: unchanged).
+    **Recommended redesign, decided (owner, 2026-12-07):** data cost doesn't change the pick: Wi-Fi
+    and mobile data are treated the same, link tests included; only Data saver changes it. Speed
+    still does: each connection's usual speed is learned from real plays, and the pick is the best
+    copy that plays smoothly at it (fast 5G may still get the 8.7 GB; weak mobile a smaller one).
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".
