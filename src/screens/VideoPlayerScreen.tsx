@@ -95,8 +95,8 @@ import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
-import { allAnswers } from '@/services/addons/AddonService';
-import { fallbackParams, withAllBackups, fasterParams, historyKey, insteadParams, sourceLine, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
+import { AddonService, allAnswers } from '@/services/addons/AddonService';
+import { fallbackParams, refreshedParams, sameFile, withAllBackups, fasterParams, historyKey, insteadParams, sourceLine, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
 import { forgetLinks, LinkChecks, markNoSeek } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
@@ -158,6 +158,8 @@ const LONG_STALL_MS = 10_000;
 const BUFFER_PROMPT_MS = 20_000;
 /** A source that won't start: seconds the notice shows before the next one plays. */
 const SWITCH_DELAY_S = 5;
+/** Links already asked again after a refusal (this session): a fresh link refused too moves on. */
+const askedAgain = new Set<string>();
 /** Buffering this soon after a seek is the seek's own wait. */
 const SEEK_GRACE_MS = 2_000;
 
@@ -1196,7 +1198,9 @@ export default function VideoPlayerScreen({ route }: Props) {
     // An addon show's next episode (docs/addons.md 8.2) takes the folder's place.
     const addonNext = useAddonNext(addon);
     const hasNext = !!addonNext || (canStep && currentVideoIndex >= 0 && currentVideoIndex < albumVideos.length - 1);
-    const nextItem = addonNext ? { name: addonNext.name, path: addonNext.path } : albumVideos[currentVideoIndex + 1];
+    const nextItem = addonNext
+        ? { name: addonNext.name, path: addonNext.path, image: addonNext.video.thumbnail ?? addonNext.meta.background }
+        : albumVideos[currentVideoIndex + 1];
 
     // Back to the title page with its source sheet open: Choose another source, a source that
     // isn't ready, or a next episode without last time's source. Replaces the player when the
@@ -1243,7 +1247,27 @@ export default function VideoPlayerScreen({ route }: Props) {
     // Backups as of the failure: the slower addons may have answered since it started.
     const params = useMemo(() => (why && addon ? withAllBackups(route.params, allAnswers(route.params.videoPath),
         rankContext({ type: addon.type, id: addon.metaId })) : route.params), [why, addon, route.params]);
-    const hop = useMemo(() => (atStart && why ? fallbackParams(params, why) : null), [atStart, why, params]);
+    // A refused link is often only old (links expire within minutes): ask its addon once more for
+    // the same file before moving on. Once per link, so a fresh link refused too moves on.
+    const refused = atStart && errorText === 'ERROR_CODE_IO_BAD_HTTP_STATUS' && !!addon && !isChannel(addon) && !askedAgain.has(videoPath);
+    const [asking, setAsking] = React.useState(false);
+    const refreshing = refused || asking;
+    // Cancelled only when this player closes: `refused` turns false as soon as the ask starts.
+    const freshAbort = useRef(new AbortController());
+    useEffect(() => () => freshAbort.current.abort(), []);
+    useEffect(() => {
+        if (!refused || !addon) { return; }
+        askedAgain.add(videoPath);
+        setAsking(true);
+        AddonService.fresh(addon.type, addon.videoId, addon.addonId, freshAbort.current.signal).then(streams => {
+            const s = sameFile(streams, addon, videoPath);
+            trace('play', s ? `refused: fresh link from ${addon.addonName} ${short(s.url)}` : `refused: no fresh link from ${addon.addonName}`);
+            if (s) { hopToRef.current(refreshedParams(route.params, s)); } else { setAsking(false); }
+        }, () => setAsking(false));
+        // Once, when the refusal comes.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [refused]);
+    const hop = useMemo(() => (atStart && why && !refreshing ? fallbackParams(params, why) : null), [atStart, why, params, refreshing]);
     // Once: this player is on its way out, and callbacks changing meanwhile must not hop twice.
     const hopped = useRef(false);
     const hopTo = useCallback((next: RouteParams) => {
@@ -1276,13 +1300,13 @@ export default function VideoPlayerScreen({ route }: Props) {
     const switching = hop?.addon?.tries ? switchText(hop.addon, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;
     // Nothing left to try: the list, saying why.
     const tried = (addon?.tries?.n ?? 1) > 1;
-    const giveUp = atStart && !hop && (tried || why === 'notReady');
+    const giveUp = atStart && !hop && !refreshing && (tried || why === 'notReady');
     useEffect(() => {
         if (giveUp && addon) { chooseSource(addon.videoId, tried ? 'failed' : 'notReady'); }
     }, [giveUp, addon, tried, chooseSource]);
     // Never black while it loads (board page 2): the picture, the title and what is loading, after a
     // moment (a local file opens before it would show). After 8 s an addon play offers All sources.
-    const loading = !started && !errorText && !giveUp;
+    const loading = (!started && !errorText && !giveUp) || refreshing;
     // Before the first frame there is nothing to seek, zoom or speed up: swipes would only bring up the controls.
     const noGesture = useMemo(() => Gesture.Tap().enabled(false), []);
     // Where the video was when an error came: "continue watching from 4:53" (the sending app closed).
@@ -1995,6 +2019,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                 <UpNextCard
                     name={nextItem.name}
                     path={nextItem.path}
+                    image={'image' in nextItem ? nextItem.image : undefined}
                     endsAt={upNextEndsAt}
                     inCredits={!player.state.playerStopped}
                     onPlay={ui.state.locked ? undefined : handleNext}
@@ -2194,7 +2219,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            {!pipPresentationActive && !!player.state.errorText && !hop && !giveUp && (
+            {!pipPresentationActive && !!player.state.errorText && !hop && !giveUp && !refreshing && (
                 <PlayerErrorCard
                     code={player.state.errorText}
                     server={/^smb:\/\/([^/]+)/.exec(videoPath)?.[1]}

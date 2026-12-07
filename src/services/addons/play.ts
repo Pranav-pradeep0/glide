@@ -535,6 +535,22 @@ export function fallbackParams<P extends PlayParams>(p: P, why: FailReason): P |
 }
 
 /**
+ * In one addon's fresh answer, the file a refused link pointed at (links expire within minutes):
+ * same file name, else same `bingeGroup`; the same server first; never the refused link itself.
+ */
+export function sameFile(streams: Stream[], was: AddonPlayContext, refused: string): Stream | undefined {
+    const host = (u?: string) => u?.split('/')[2];
+    return streams
+        .filter(s => s.url && s.url !== refused && (was.filename ? s.filename === was.filename : !!was.bingeGroup && s.bingeGroup === was.bingeGroup))
+        .sort((x, y) => +(host(y.url) === host(refused)) - +(host(x.url) === host(refused)))[0];
+}
+
+/** The same play on that fresh link: the try count and backups stay. */
+export function refreshedParams<P extends PlayParams>(p: P, s: Stream): P {
+    return { ...p, videoPath: s.url!, external: s.headers ? { headers: s.headers } : undefined, addon: p.addon && { ...p.addon, url: s.url } };
+}
+
+/**
  * Mid-film "Switch to a faster source" (§6). This link's speed (`bps`) against the usual one
  * (recent plays; none: [ASSUMED_SPEED]) says what is slow:
  * - under half the usual, or unknown: its server. The next ranked source, same size or better.

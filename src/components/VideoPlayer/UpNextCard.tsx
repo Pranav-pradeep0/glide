@@ -23,6 +23,8 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 interface Props {
     name: string;
     path: string;
+    /** An online episode's still (no file to take a frame from). */
+    image?: string;
     /** When autoplay will start it; null = no countdown (autoplay off). */
     endsAt: number | null;
     /** Shown in the credits, not at the end: ✕ means "keep watching them". */
@@ -40,8 +42,9 @@ interface Props {
  * the timer that plays it; the ring around Play drains with it on the UI thread, so nothing
  * re-renders per second.
  */
-export function UpNextCard({ name, path, endsAt, inCredits, onPlay, onDismiss, bottom, right }: Props) {
-    const { thumbnail } = useThumbnail(path);
+export function UpNextCard({ name, path, image, endsAt, inCredits, onPlay, onDismiss, bottom, right }: Props) {
+    const { thumbnail: frame } = useThumbnail(image ? undefined : path);
+    const thumbnail = image ?? frame;
     const progress = useVideoHistoryStore((s) => {
         const entry = s.getVideoHistory(path);
         return progressOf(entry?.duration, entry?.lastPausedPosition);

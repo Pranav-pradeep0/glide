@@ -93,6 +93,8 @@ export default function DiscoverScreen() {
     const chips = useMemo(() => typeChips(rows ?? []), [rows]);
     // A type that's gone (its addon switched off) falls back to All.
     const shownType = chips.some(c => c.key === kind) ? kind : null;
+    // The type chip narrows Continue watching too: Series shows no films.
+    const resumeShown = useMemo(() => resumeItems.filter(i => !shownType || i.type === shownType), [resumeItems, shownType]);
     // Rows that answered with nothing are left out; loading and failed rows stay.
     const shown = useMemo(() => (rows ?? []).filter(r => {
         const l = loaded[rowId(r)];
@@ -154,10 +156,10 @@ export default function DiscoverScreen() {
                     {chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} />)}
                 </ScrollView>
             )}
-            {resumeItems.length > 0 && (
+            {resumeShown.length > 0 && (
                 <View style={styles.row}>
                     <RowHeader title="Continue watching" />
-                    <PosterRow items={resumeItems} shape="poster" onPress={openResume} onFocusItem={onFocusItem} />
+                    <PosterRow items={resumeShown} shape="poster" onPress={openResume} onFocusItem={onFocusItem} />
                 </View>
             )}
         </View>
@@ -167,7 +169,7 @@ export default function DiscoverScreen() {
         <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
             <ListHeader title="Discover" />
             {/* Before the D-pad reaches a poster: the first one, so the band is never empty. */}
-            {IS_TV && !nothing && <Spotlight item={spot ?? resumeItems[0] ?? firstItem} />}
+            {IS_TV && !nothing && <Spotlight item={spot ?? resumeShown[0] ?? firstItem} />}
             {nothing ? (
                 <EmptyState
                     icon="compass"

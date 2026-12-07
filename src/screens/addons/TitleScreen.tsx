@@ -71,6 +71,10 @@ export default function TitleScreen({ navigation, route }: Props) {
     // architecture) and re-rendered about once a second, re-ranking unseen. What ranking reads is
     // held as it was until the page shows again.
     const focused = useIsFocused();
+    // Put under a resumed player, the page waits to be seen before asking for sources: the
+    // resume already asked (each addon was asked twice), and links asked later are fresher.
+    const [seen, setSeen] = React.useState(focused);
+    useEffect(() => { if (focused) { setSeen(true); } }, [focused]);
     const history = useHeld(useVideoHistoryStore(s => s.history), focused);
     const setSaved = useVideoHistoryStore(s => s.setSaved);
 
@@ -114,7 +118,7 @@ export default function TitleScreen({ navigation, route }: Props) {
     const checks = useHeld(useSyncExternalStore(LinkChecks.subscribe, LinkChecks.version), focused);
     const ranking = useMemo(() => (meta ? rankContext(meta, net) : {}), [meta, history, dataSaver, net, checks]);
     const filmSources = useSources(meta ?? NO_META, meta && film ? filmVideoId(meta) : '', details?.addonId,
-        !!meta && film && details?.loading === false, sheet?.at, ranking);
+        !!meta && film && details?.loading === false && seen, sheet?.at, ranking);
     const channel = !!meta && isChannel(meta);
     // The player also gets the next sources, tried when this one fails to start (docs/ux-overhaul.md §6):
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.

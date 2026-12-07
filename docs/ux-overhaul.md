@@ -915,6 +915,15 @@ board's strings, then review the full list with the owner before 4.0.0.
     (autoPlayNext is off by default); each addon was asked twice on a Recents resume; on mobile
     data Play still picks an 8.7 GB 1080p and ~125 links queue for tests. Flix-Streams was down
     (502), so the range guard is still unseen in a log.
+    **Then fixed (same evening):** a refused link (HTTP 4xx/5xx but 408/429/503) first asks its addon
+    again once for the same file (same name, same server first; `sameFile`), the wait screen
+    meanwhile; a fresh link refused too moves on. A read error in a file's last max(60 s, 3%) ends
+    it in native too (no retries, no 10 s "stuck"): every HdHub From file breaks 23 s before its
+    end (MKV "No valid varint length mask"), so it is the files, not damage. Up next shows the
+    episode's still; the Series/Movies chip narrows Continue watching; the film page under a
+    resumed player asks for sources only once seen. Still to design: a series' Play, search with
+    no film-search addon, Recommended on mobile data, slow PixelDrain (3 s per request, 3 requests
+    to open an MKV; 1.4 Mbps once it throttles).
 3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
    stills with the focused episode's description below; picking an episode opens the Sources
    panel / sheet. Phone: one list, season chips beside "Episodes".

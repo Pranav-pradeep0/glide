@@ -20,12 +20,17 @@ object PlayerErrorPolicy {
     const val MAX_IO_RETRIES = 3
 
     /**
-     * A server that refused a link (400, 403, 404, 410 ...) says the same a second later: an
-     * expired or bad link. media3 retried it ~4 s before giving up; now it fails at once and the
-     * app moves to the next source. 408 and 429 (busy, try later) still retry.
+     * A server that refused a link (400, 403, 404, 410 ...) or broke on it (500, 502: Flix-Streams
+     * down all evening) says the same a second later. media3 retried ~4-8 s before giving up; now
+     * it fails at once and the app moves to the next source. 408, 429 and 503 (busy, try later)
+     * still retry.
      */
     fun refused(e: Throwable): Boolean =
-        (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode?.let { it in 400..499 && it != 408 && it != 429 } == true
+        (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode?.let { it in 400..599 && it != 408 && it != 429 && it != 503 } == true
+
+    /** The last max(60 s, 3%) of a file: a read error there ends it (VideoPlayerScreen does the same). */
+    fun brokenTail(positionMs: Long, durationMs: Long): Boolean =
+        durationMs > 0 && durationMs - positionMs < maxOf(60_000L, durationMs * 3 / 100)
 
     val loadPolicy: LoadErrorHandlingPolicy = object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =

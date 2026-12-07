@@ -1659,6 +1659,18 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 return
             }
 
+            // A file that breaks in its last stretch (a damaged tail in the credits) has been
+            // watched: end it like the real end, so Up next follows instead of retries and an error.
+            val q = player
+            if (q != null && !q.isCurrentMediaItemLive && error.errorCode in 2000..2999 &&
+                PlayerErrorPolicy.brokenTail(q.currentPosition, q.duration)
+            ) {
+                t("  -> ${(q.duration - q.currentPosition) / 1000}s before the end: treated as the end")
+                keepScreenOn = false
+                emit(EVENT_END, eventMap().apply { putString("type", "Ended") })
+                return
+            }
+
             if (PlayerErrorPolicy.shouldRetry(error.errorCode, ioRetries)) {
                 ioRetries++
                 Log.w(TAG, "recoverable IO error, retry $ioRetries/${PlayerErrorPolicy.MAX_IO_RETRIES}")

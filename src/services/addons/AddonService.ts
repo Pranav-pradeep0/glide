@@ -209,6 +209,13 @@ export const AddonService = {
                 })));
     },
 
+    /** One addon's sources asked again (a refused link is often only old); [] if it fails. */
+    async fresh(type: string, videoId: string, addonId: string, signal?: AbortSignal): Promise<Stream[]> {
+        let out: Stream[] = [];
+        await AddonService.streams(type, videoId, { only: addonId }, r => { if ('streams' in r) { out = r.streams; } }, signal);
+        return out;
+    },
+
     /**
      * The source to play without showing the list (next episode, 8.2): last time's (same
      * `bingeGroup`, else same addon and quality) as soon as its addon answers, else the only one.

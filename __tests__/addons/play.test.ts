@@ -5,6 +5,7 @@ jest.mock('react-native-mmkv', () => ({
 }));
 
 import {
+    sameFile, refreshedParams,
     autoPick, bestSource, continueWatching, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction,
     features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
@@ -377,5 +378,27 @@ describe("a film's page (S5 with its sources inline)", () => {
         ];
         expect(credits({ ...film, links })).toEqual({ director: 'Matt Reeves', cast: 'A, B, C, D, E, F' });
         expect(credits(film)).toEqual({ director: undefined, cast: undefined });
+    });
+});
+
+describe('a refused link asks its addon again', () => {
+    const was = { addonId: 'a', type: 'movie', metaId: 'tt1', videoId: 'tt1', title: 'F', filename: 'F.mkv', bingeGroup: 'g' };
+    it('finds the same file, same server first, never the refused link', () => {
+        const fresh = [
+            { url: 'https://r2.x/new', filename: 'F.mkv' },
+            { url: 'https://pd.x/old', filename: 'F.mkv' },
+            { url: 'https://pd.x/new', filename: 'F.mkv' },
+            { url: 'https://pd.x/other', filename: 'G.mkv' },
+        ] as any;
+        expect(sameFile(fresh, was, 'https://pd.x/old')?.url).toBe('https://pd.x/new');
+        expect(sameFile([fresh[1]], was, 'https://pd.x/old')).toBeUndefined();
+        expect(sameFile([{ url: 'https://r2.x/n', bingeGroup: 'g' }] as any, { ...was, filename: undefined }, 'https://pd.x/old')?.url).toBe('https://r2.x/n');
+    });
+    it('keeps the try count and backups on the fresh link', () => {
+        const p = { videoPath: 'https://pd.x/old', addon: { ...was, tries: { n: 2, of: 3 }, fallback: [] } } as any;
+        const next = refreshedParams(p, { url: 'https://pd.x/new' } as any);
+        expect(next.videoPath).toBe('https://pd.x/new');
+        expect(next.addon?.tries).toEqual({ n: 2, of: 3 });
+        expect(next.addon?.url).toBe('https://pd.x/new');
     });
 });

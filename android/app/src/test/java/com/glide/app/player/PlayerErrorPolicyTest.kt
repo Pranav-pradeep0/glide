@@ -94,11 +94,20 @@ class PlayerErrorPolicyTest {
         code, null, null, emptyMap(), DataSpec(Uri.EMPTY), ByteArray(0))
 
     @Test
-    fun `a refused link fails at once, a busy server still retries`() {
+    fun `a refused or broken link fails at once, a busy server still retries`() {
         assertTrue(PlayerErrorPolicy.refused(http(403)))
         assertTrue(PlayerErrorPolicy.refused(http(400)))
         assertFalse(PlayerErrorPolicy.refused(http(429)))
-        assertFalse(PlayerErrorPolicy.refused(http(502)))
+        assertTrue(PlayerErrorPolicy.refused(http(502)))
+        assertFalse(PlayerErrorPolicy.refused(http(503)))
         assertFalse(PlayerErrorPolicy.refused(java.io.IOException()))
+    }
+
+    @Test
+    fun `an error in the last minute or 3 percent is the end`() {
+        assertTrue(PlayerErrorPolicy.brokenTail(2_851_000, 2_874_000))   // From S1E1: 23 s left
+        assertTrue(PlayerErrorPolicy.brokenTail(9_800_000, 10_016_000))  // a film: 3% is 300 s
+        assertFalse(PlayerErrorPolicy.brokenTail(1_000_000, 2_874_000))
+        assertFalse(PlayerErrorPolicy.brokenTail(0, 0))                  // length unknown
     }
 }
