@@ -1,6 +1,6 @@
 // Search (docs/addons.md S4c): one row per searchable addon row, then the videos on this device.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, TextInput, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -56,7 +56,10 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
     const rows = useMemo(() => (active ? searchRows(active) : []), [active]);
     // Only TV channels or events searchable (owner's wording, 2026-12-07): say why no film shows up.
     const noFilmSearch = active !== null && !rows.some(r => r.catalog.type === 'movie' || r.catalog.type === 'series');
-    const NO_FILM_SEARCH = 'None of your addons can search films and shows. Add one that can in Settings › Addons.';
+    // Like Discover's empty screen: the line and Manage addons.
+    const noFilmSearchState = (
+        <EmptyState icon="search" text="None of your addons can search films and shows" action="Manage addons" onAction={() => navigation.navigate('Addons')} />
+    );
 
     const onChange = (v: string) => {
         setText(v);
@@ -167,7 +170,7 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
             {!term ? (
                 <EmptyState icon="search" text={IS_TV ? 'Type at least 2 letters to search your addons and this TV' : 'Type at least 2 letters to search your addons and this phone'} />
             ) : settled && items.length === 0 ? (
-                <EmptyState icon="search" text={noFilmSearch ? NO_FILM_SEARCH : `Nothing found for "${term}"`} />
+                noFilmSearch ? noFilmSearchState : <EmptyState icon="search" text={`Nothing found for "${term}"`} />
             ) : (
                 <FlashList
                     data={items}
@@ -179,9 +182,7 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
                     keyboardDismissMode="on-drag"
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
-                    ListFooterComponent={noFilmSearch
-                        ? <Text style={[type.body, styles.hint, { color: colors.textSecondary }]}>{NO_FILM_SEARCH}</Text>
-                        : null}
+                    ListFooterComponent={noFilmSearch ? <View style={styles.hint}>{noFilmSearchState}</View> : null}
                 />
             )}
         </View>
@@ -200,5 +201,5 @@ const styles = StyleSheet.create({
     row: { gap: metrics.space.sm, paddingTop: metrics.space.md },
     local: { paddingHorizontal: metrics.gutter, paddingTop: metrics.space.lg },
     video: { paddingHorizontal: metrics.gutter - metrics.space.sm },
-    hint: { paddingHorizontal: metrics.gutter, paddingTop: metrics.space.xl },
+    hint: { paddingTop: metrics.space.xxl },
 });
