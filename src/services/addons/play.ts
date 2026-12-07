@@ -4,7 +4,7 @@ import { mbps, short, trace, traceChange } from '@/utils/trace';
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { aboveScreen, ASSUMED_SPEED, fileOf, LEVELS, rankSources, startsInTime, withFacts, type RankContext } from './rank';
+import { aboveScreen, ASSUMED_SPEED, fileOf, LEVELS, NO_INDEX, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -400,7 +400,8 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         tab: shownTab,
         groups,
         dim: new Map([
-            ...excluded.map(e => [e.source.stream.url!, e.reason] as const),
+            // Can't seek: greyed out, no words (owner, 2026-12-07).
+            ...excluded.map(e => [e.source.stream.url!, e.reason === NO_INDEX ? '' : e.reason] as const),
             // Tried just now and dead: the board's words for an expired link.
             ...play.filter(s => ctx.checked?.get(s.stream.url!)?.ok === false).map(s => [s.stream.url!, 'Source unavailable'] as const),
         ]),

@@ -883,7 +883,7 @@ board's strings, then review the full list with the owner before 4.0.0.
     **No index** (owner): an MKV whose Cues the player can't find (not in the SeekHead, not before
     the first Cluster) can't seek, so a resume would start over and overwrite the place: read from
     the link check's first 64 KB (`noIndex`), never picked by itself or recommended, dimmed and last
-    in its addon's list. Its dim words are proposed, not yet on the board.
+    in its addon's list. No dim words (owner, 2026-12-07): the row is greyed out and keeps its usual second line.
     **From the first diagnostics log (2026-12-07):** (1) a server that answers a range with the
     whole file (HTTP 200: Flix-Streams' Google landing) made media3 download and discard 391 MB
     to reach a film's index at its end, inside `DefaultHttpDataSource.open()`, nothing on screen.

@@ -214,7 +214,7 @@ describe('fallback order and link checks', () => {
         expect(nextSources(answers, small, ctx)).toBeUndefined();
         const view = sourcesView(answers, null, undefined, ctx);
         expect(view.groups[0].sources.map(s => s.stream.name)).toEqual(['720p one', '1080p one']);
-        expect(view.dim.get(big.stream.url!)).toBe("Can't skip or resume");
+        expect(view.dim.get(big.stream.url!)).toBe(''); // greyed out, no words
         expect(view.recommended.map(s => s.stream.name)).not.toContain('1080p one');
     });
 

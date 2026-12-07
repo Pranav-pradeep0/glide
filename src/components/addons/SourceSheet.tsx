@@ -201,7 +201,7 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                     <Section title="Last played" />
                     <SourceRow
                         source={view.lastPlayed}
-                        second={view.dim.get(view.lastPlayed.stream.url!) ?? joinMeta(view.lastPlayed.addonName, view.lastPlayed.size)}
+                        second={view.dim.get(view.lastPlayed.stream.url!) || joinMeta(view.lastPlayed.addonName, view.lastPlayed.size)}
                         dim={view.dim.has(view.lastPlayed.stream.url!)}
                         preferFocus={view.lastPlayed.stream.url === focusUrl}
                         onPress={() => onPlay(view.lastPlayed!)}
@@ -237,9 +237,9 @@ export function SourceList({ meta, answers, last, ranking, notice, title, subtit
                             <SourceRow
                                 key={s.stream.url}
                                 source={s}
-                                second={dim ?? s.stream.filename ?? s.lines[0] ?? s.addonName}
+                                second={dim || (s.stream.filename ?? s.lines[0] ?? s.addonName)}
                                 right={s.size}
-                                dim={!!dim}
+                                dim={dim !== undefined}
                                 divider={i > 0}
                                 preferFocus={s.stream.url === focusUrl}
                                 onPress={() => onPlay(s)}
