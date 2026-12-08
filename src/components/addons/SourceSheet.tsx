@@ -32,12 +32,28 @@ const videoOf = (meta: Meta | MetaPreview, videoId: string) =>
     'videos' in meta ? meta.videos.find(v => v.id === videoId) : undefined;
 
 /**
+ * A video's last answers, kept as long as link results: reopening its list within 10 minutes asks no
+ * addon again. Each ask hands out new links, all untested, so rows went back to waiting (2026-12-08).
+ * An answer with an addon that failed isn't kept: reopening asks again.
+ */
+const KEEP_ANSWERS_MS = 10 * 60_000;
+const kept = new Map<string, { at: number; answers: Answer[] }>();
+const keptAnswers = (key: string) => {
+    const k = kept.get(key);
+    return k && Date.now() - k.at <= KEEP_ANSWERS_MS ? k.answers : undefined;
+};
+
+/**
  * Asks every addon for this video's sources while `enabled`; again when `round` changes (fresh
  * links: debrid links expire). `answers` is null until the engine names who it asks, [] when no
  * addon offers sources for it. With `ranking`, the top links are tried as they rank (§4).
  */
 export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonId: string | undefined, enabled: boolean, round?: number, ranking?: RankContext) {
-    const [answers, setAnswers] = useState<Answer[] | null>(null);
+    const key = `${meta.type}/${videoId}`;
+    const [answers, setAnswers] = useState<Answer[] | null>(() => keptAnswers(key) ?? null);
+    // Shown from what was kept: the first ask is skipped (a new round still asks).
+    const fromKept = useRef(answers ? key : undefined);
+    const firstRound = useRef(round);
     const abort = useRef<AbortController | null>(null);
     // What the list shows on top and Play plays, per quality: kept while it stays good ([holdPicks]);
     // shared by the title page's Play and the list, and new with each round of answers.
@@ -68,9 +84,14 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     useEffect(() => {
         if (!enabled) { return; }
         abort.current = new AbortController();
-        ask();
+        if (fromKept.current === key && round === firstRound.current) { fromKept.current = undefined; } else { ask(); }
         return () => abort.current?.abort();
-    }, [ask, enabled, round]);
+    }, [ask, enabled, round, key]);
+    useEffect(() => {
+        if (answers?.length && answers.every(a => a.state === 'done') && !kept.get(key)?.answers.includes(answers[0])) {
+            kept.set(key, { at: Date.now(), answers });
+        }
+    }, [answers, key]);
 
     // Every link gets tried, best first, so dead ones and wrong labels show before a tap; each once.
     // Data saver too: testing only 3 left a quality on one slow copy, and 80 tests read ~5 MB.
