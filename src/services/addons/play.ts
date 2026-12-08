@@ -494,16 +494,21 @@ export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: Last
  * Recommended's picks, keeping the one already shown at each quality while it still starts in time
  * and isn't dead: a later test replaces it only when it fails (Dune's Play pick changed 3 times in
  * 7 s, 1080p to 1080p, 2026-12-07). A new, better quality, or one that fits where the held one
- * doesn't, still replaces it. `held` (quality →
- * link shown) is updated with what is returned.
+ * doesn't, still replaces it; so does flipping Data saver. `held` (quality → link shown) is updated
+ * with what is returned.
  */
 export function holdPicks(held: Map<string, string> | undefined, shown: Source[], pool: Source[], ctx: RankContext): Source[] {
+    // Data saver flipped: the user asked for other picks, so nothing is held (2026-12-08).
+    const mode = ctx.saveData ? 'data saver' : 'best';
+    if (held?.get('mode') !== mode) { held?.clear(); held?.set('mode', mode); }
     const out = shown.map(p => {
         const kept = held && pool.find(s => s.stream.url === held.get(p.quality));
         // A held pick the connection can't carry gives way to one it can (Love Actually: a 33 GB
         // Remux tested first and held over a 10 GB copy that fits, 2026-12-08).
+        // Data saver: a smaller copy that starts in time replaces it too (what the user asked for).
+        const size = (s: Source) => ctx.checked?.get(s.stream.url!)?.bytes ?? s.bytes ?? Infinity;
         return kept && kept.quality === p.quality && !untrusted(kept, ctx) && startsInTime(ctx.checked?.get(kept.stream.url!))
-            && fitOf(kept, ctx) <= fitOf(p, ctx) ? kept : p;
+            && fitOf(kept, ctx) <= fitOf(p, ctx) && (!ctx.saveData || size(kept) <= size(p)) ? kept : p;
     });
     out.forEach(p => held?.set(p.quality, p.stream.url!));
     return out;

@@ -411,7 +411,11 @@ backups' real length after an early failure (not reproduced live).
   is dropped and everyone starts off. Caption and notice: "Choose the smallest file at each
   quality." (the "On mobile data," prefix dropped); the "In use now / Not in use on Wi-Fi" status
   line is gone. With it on, only Recommended and Play change (smallest good copy at each quality)
-  and links are tested 3 at a time; the full list keeps its addon groups and order.
+  and the full list keeps its addon groups and order. Every link is tested with it on too: testing
+  only 3 (one per quality) left Love Actually's 1080p on a 10 GB copy when the one small copy tried
+  took 7.6 s; 80 tests read ~5 MB. Flipping it re-picks (nothing held), and while it is on a smaller
+  copy that starts in time replaces the one shown. On the phone over Wi-Fi: 1080p 10.28 GB off,
+  2.86 GB on.
 - **To design (board first, then build):** the heading "Recommended for this device" becomes
   **"Recommended"**. Recommended keeps fixed rows for the device's qualities (phone: 1080p, 720p,
   SD; 4K TV: 4K, 1080p, 720p), each waiting while its tests run; a quality with nothing working

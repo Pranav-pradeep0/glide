@@ -359,6 +359,23 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(at(0.8e6)).toBe('https://1');
     });
 
+    it('flipping Data saver re-picks: the smallest good copy, not the one held', () => {
+        const held = new Map<string, string>();
+        const checked = new Map<string, object>([['https://2', { ok: true, startMs: 900 }], ['https://1', { ok: true, startMs: 900 }]]);
+        const at = (saveData: boolean) => sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps: 2e6, checked, saveData }, held).recommended[0].stream.url;
+        expect(at(false)).toBe('https://2');
+        expect(at(true)).toBe('https://1');
+        expect(at(false)).toBe('https://2');
+    });
+
+    it('Data saver: a smaller copy tested later replaces the held one', () => {
+        const held = new Map<string, string>();
+        const at = (urls: string[]) => sourcesView(answers, null, undefined,
+            { runtimeMin: 120, speedBps: 2e6, saveData: true, checked: new Map<string, object>(urls.map(u => [u, { ok: true, startMs: 900 }])) }, held).recommended[0].stream.url;
+        expect(at(['https://2'])).toBe('https://2');
+        expect(at(['https://2', 'https://1'])).toBe('https://1');
+    });
+
     it("Play plays what the list shows first: last time's link while it can play, else Recommended's first row", () => {
         const held = new Map<string, string>();
         const ctx = tried({ 'https://2': 900, 'https://3': 900 });
