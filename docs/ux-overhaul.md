@@ -427,6 +427,37 @@ backups' real length after an early failure (not reproduced live).
   addons have answered, with its rows waiting only for link tests. Mock up the loading state
   (phone and TV) next to the v2 row before building.
 
+**Recommended v2 built, 2026-12-08** (commits e306118, 75249a5; board row "Recommended v2" approved).
+Heading "Recommended"; fixed rows per device (`ctx.rows`: phone/HD TV 1080p, 720p, SD; 4K TV 4K,
+1080p, 720p); a row waits (grey bars) while addons answer or a copy at its quality is untried, else
+"No working source found" (not focusable). **The owner changed their mind after testing: rows show from
+the start, while addons load** (the board's loading frames were updated to match). Play = last played
+while usable, else first row that works and fits, else first that works, else a tested copy outside
+the rows, else top-ranked. Tested on the phone (The Holiday, Love Actually). TV not tested yet: only
+with the owner there.
+
+**Runtime sweep, 2026-12-08** (owner: "no room for errors"; three reviewers, every finding checked).
+Fixed: HLS/DASH links without .m3u8/.mpd opened as files (test's `stream` → `Source.kind` →
+`AddonPlayContext.kind` → native `source.stream`; native opens an untested addon link as HLS once on
+UnrecognizedInputFormat); player sent Android's default User-Agent, test sent `Glide/<ver> (Android)`
+(native now sends the same for addon links); an HLS first piece that is an error page passed; DV
+profile 5 (no HDR10 base) tagged HDR, now `dvOnly` → DV tag; a 200 with no length and a non-text type
+was read whole for 15 s; home-network servers ignoring Range marked "can't skip" though the player
+allows them; refused-then-fresh-link loop (asked again per file, 10 min); backups known dead or on
+a limited host used a try; "faster source" saw only the first addon's backups; a hop in the credits
+saved the end (next player started at 0); a link failing after a minute counted as not worked; a live
+channel's error read as the end; Next dead after a failed next-episode lookup; Play ignored tested
+copies outside the rows; last played used though it can't skip / isn't ready; a held pick in another
+language kept; TV focus asked twice (Recommended and addon group), now by section, frozen.
+**Open, not fixed (owner to decide):** 10-bit decode support unknown (VideoCaps checks height only;
+H.264 Hi10P is rarely hardware-decoded); HLS tested on its sharpest variant only; expiry formats other
+than X-Amz/`expire=` and single-use links caught only when the player fails; ~30 tests on one slow
+server keep rows waiting a minute+; ResumeFinder with a failed meta lookup saves under the series id;
+Up next and a hop can both call replace (low); every test result re-ranks (TV perf).
+**Asked the owner:** the only working copy at a quality is Last played → its row says "No working
+source found" (rule since 2026-12-06: last played never repeated in Recommended). Recommendation:
+show it in its row too.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
