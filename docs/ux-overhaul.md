@@ -422,6 +422,10 @@ backups' real length after an early failure (not reproduced live).
   says **"No working source found"**. Play plays the first row that works and fits.
   Mocked up on the board, Sources page, row "Recommended v2" (phone while testing, phone with 1080p
   missing, 4K TV with 4K missing and focus on 1080p); waiting for approval before it is built.
+- **Owner, 2026-12-08, to add to the mock-up:** hide Recommended while addons are still loading
+  (rows waiting during "addons loading" read as unclear: what is loading?). Show it once the
+  addons have answered, with its rows waiting only for link tests. Mock up the loading state
+  (phone and TV) next to the v2 row before building.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
