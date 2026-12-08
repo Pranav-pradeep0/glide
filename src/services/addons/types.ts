@@ -121,6 +121,8 @@ export interface AddonPlayContext {
     type: string;
     metaId: string;
     videoId: string;
+    /** The title's length as its addon gives it ("167 min"): ranks backups before the player knows it. */
+    runtime?: string;
     title: string;
     poster?: string;
     /** Behind the player's messages: an episode's own still, else the title's wide picture (never the tall poster). */

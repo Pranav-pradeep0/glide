@@ -1260,7 +1260,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     // Backups as of the failure: the slower addons may have answered since it started.
     // The film's own length when known, so the backups' fit isn't judged at a guessed 120 / 45 min.
     const params = useMemo(() => (why && addon ? withAllBackups(route.params, allAnswers(route.params.videoPath),
-        rankContext({ type: addon.type, id: addon.metaId, runtime: durationShared.value > 0 ? `${Math.round(durationShared.value / 60)} min` : undefined }))
+        rankContext({ type: addon.type, id: addon.metaId, runtime: durationShared.value > 0 ? `${Math.round(durationShared.value / 60)} min` : addon.runtime }))
         : route.params), [why, addon, route.params, durationShared]);
     // A refused link may be old (HdHub hands out links past their expiry): ask its addon once more for
     // the same file before moving on, mid-film too (the next player opens at the place). Once per

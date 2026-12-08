@@ -152,6 +152,7 @@ export function playerParams(meta: AnyMeta, video: Video | undefined, source: So
         metaId: meta.id,
         videoId: videoIdOf(meta, video),
         title: meta.name,
+        runtime: 'runtime' in meta ? meta.runtime : undefined,
         poster: meta.poster ?? meta.background,
         background: video?.thumbnail ?? meta.background,
         season: video?.season,
@@ -395,7 +396,8 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         const rows = recommendedRows(trusted, ctx, true);
         const nl = '\n    ';
         return `LIST ${play.length} sources, ${answers.filter(a => a.state === 'loading').length} addons loading; connection ${ctx.network ?? '?'} ${mbps(ctx.speedBps)}${ctx.saveData ? ' data saver' : ''}`
-            + `${nl}Recommended:${rows.map(r => `${nl}  ${r.quality} = ${r.pick ? traceSource(r.pick, ctx) : 'still testing'}`).join('') || ' none'}`
+            + `${nl}Recommended:${rows.map(r => r.pick ? recommended.find(p => p.quality === r.quality)! : r)
+                .map(r => `${nl}  ${r.quality} = ${'stream' in r ? traceSource(r, ctx) : 'still testing'}`).join('') || ' none'}`
             + `${nl}ranked top:${ranked.slice(0, 8).map((x, i) => `${nl}  ${i + 1}. ${traceSource(x, ctx)}`).join('')}`
             + `${nl}excluded: ${excluded.map(e => `${e.reason}: ${e.source.quality} ${e.source.addonName}`).join('; ') || 'none'}`;
     });

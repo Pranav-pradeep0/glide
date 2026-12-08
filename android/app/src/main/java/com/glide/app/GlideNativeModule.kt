@@ -32,6 +32,9 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
         reactContext.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = emitNetwork()
             override fun onLost(network: Network) = emitNetwork()
+            // Android blocks a backgrounded app's network (activeNetwork reads null: "none"), and
+            // says only this when it lets it back: without it the app stayed on "none" after a switch.
+            override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = emitNetwork()
         })
         reactContext.addActivityEventListener(object : BaseActivityEventListener() {
             override fun onNewIntent(intent: Intent) {

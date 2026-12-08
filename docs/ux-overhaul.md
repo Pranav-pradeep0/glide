@@ -378,6 +378,22 @@ until their signed expiry (up to 7 days).
 native), the "smoother source" card's 20 s rule, the 18 checks never re-run (not reproduced:
 the log ended during a play). Next: step 1 (d), the driven test on the phone.
 
+**Step 1 (d) driven test, 2026-12-08** (owner's phone, bench build, Wi-Fi, Dune: Part Two and From
+S1 E1). Held: Dune's resume started in 3.4 s and counted as worked after a minute; each addon asked
+once per title; R2 links showed their expiry; Recommended held its 1080p row (HdHub 3.67 GB) when an
+equal PenguPlay copy tested; Flix-Streams Free (502 twice) was refused and re-tested 2 min later, on
+time; PixelDrain's `max_concurrent_downloads` 403 (the reinstalled app's old connections) skipped the
+host for 2 min and hopped at once, no countdown, to the same file on PenguPlay; the episode page's
+Play picked its last-played copy. Fixed during the test:
+- The log's Recommended line showed the unheld picks (it read as a flip; the screen had held).
+- An app switch left the connection on "none": Android blocks a backgrounded app's network and
+  says only `onBlockedStatusChanged` when it lets it back. Now heard; back to Wi-Fi on return.
+- Backups ranked before the player knew the length used a 120 min guess (needs 10.4 instead of
+  7.5 Mbps): the player's addon context now carries the title's runtime.
+Seen, not changed: a last-played copy that outgrew the connection (From's 4K, needs 25 Mbps, usual
+19.7) is still Play's pick and the resume (rule: last time's link while it plays); the smoother-source
+card covers it. Not reached: a failed server coming back (reinstalls reset the 2 min skip).
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
