@@ -192,7 +192,7 @@ export function deviceProblem(caps: VideoCaps | null, s: Source): string | undef
     // HEVC, as 10-bit copies almost always are. H.264 High10 left to software stutters or fails.
     const tenBit = s.tags.includes('10-bit') || s.tags.some(t => t === 'HDR' || t === 'HDR10+' || t === 'DV');
     const has10 = codec === 'H.264' ? caps.avc10 : codec === 'AV1' ? undefined : caps.hevc10;
-    return tenBit && has10 !== undefined && has10 < need ? `${s.quality} ${codec ?? 'HEVC'} 10-bit not supported` : undefined;
+    return tenBit && has10 !== undefined && has10 < need ? '10-bit not supported by this device' : undefined;
 }
 
 /**
