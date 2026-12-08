@@ -243,98 +243,108 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
   addon's title `logo` (already parsed), Continue watching as wide cards with logo + progress.
   Not decided.
 
-**Step 1 (a) findings, 2026-12-08 (second, deeper pass)** — data read by script, not by eye:
-the phone log `trace-2026-12-07-auto2.log` (holds the first log too; 34 opens, 7 titles), the
-40-title runs in `research_notes/corpus/` (4 100 links tested and played with ffmpeg on the PC,
-67 with both a speed test and a mid-film read) and the cool-off run (`corpus/cooloff/`, 13 titles).
-Outside facts carry their source.
+**Step 1 (a) findings, 2026-12-08 (third pass, cross-checked).** Three independent checks, each
+scripted: a blind read of the whole phone log (`trace-2026-12-07-auto2.log`, 34 opens, 7 titles),
+an attempt to disprove every claim of the second pass, and a read of the picking code; plus a
+live 25-minute test of HdHub's links (2 titles, 35 links, re-tested at 0-25 min, scripts in the
+session scratchpad). Corpus = `research_notes/corpus/` (PC + ffmpeg, so its start times run high:
+extra request, 2 s of decode, 3 plays at once). Second-pass claims that were wrong are marked.
 
-*What others do*
-- **Everyone sorts by quality first**, then cached/size: Torrentio (quality, then seeders),
-  AIOStreams (cached > resolution > quality > … > size), MediaFusion (cached > resolution >
-  quality > language > size). None picks by speed. Stremio keeps the addon's order and only
-  replays the same `bingeGroup` for the next episode (stremio-core `player.rs`). Sources: each
-  project's code on GitHub (torrentio-scraper `sort.rs`, AIOStreams `userData.tsx`, MediaFusion
-  `user_data.rs`).
-- **Kodi debrid add-ons** fetch the real link only when Play is pressed, play the first that
-  works and walk down the list (Seren `resolver_window.py`, POV `sources.py`). POV's size filter
-  is "connection speed": max size = 0.9 × speed × runtime (default 20 Mbps). Seren caps at 10 GB.
-- **Speed is learned from real downloads and discounted to ~0.7×:** media3's
-  `DefaultBandwidthMeter` (median of a sliding window, a starting guess per network type and
-  country, reset on a network change) and `AdaptiveTrackSelection` (0.7); Jellyfin's test (0.5,
-  then 1, then 3 MB, × 0.7, kept 1 h); Plex keeps the last reading **per server**. Netflix picks
-  the first quality from past throughput, not a fresh probe (Sammy, SIGCOMM 2023), then adapts
-  by buffer (Huang et al., SIGCOMM 2014).
-- **Short probes mislead:** a short test measures TCP's slow start and server-side throttling,
-  not steady speed (arXiv 1905.02334). ndt7 runs a fixed 10 s.
-- **Start time matters most:** each second over ~2 s raises abandonment ~5.8% (Akamai, IMC 2012).
-- **PixelDrain refuses with 403 for many reasons**, each with a code in the body:
-  `max_concurrent_downloads`, `ip_download_limited_captcha_required` (too many downloads from one
-  address in 24 h), `file_rate_limited_captcha_required`, `hotlink_detected`,
-  `transfer_limit_exceeded`, `server_overload_captcha_required`; free use is 5 GB a day, then
-  1 MiB/s (~8 Mbps) (pixeldrain.net/api, /filesystem). A PixelDrain 403 is usually "this host
-  won't serve you now", not "old link".
-- **R2 presigned links** last up to 7 days and are valid until their signature expires
-  (Cloudflare docs); HdHub's carry 3-8 h (`X-Amz-Expires` 10 800-28 800 in the corpus).
+*Outside (sources in the second pass):* every addon and app sorts by quality first, then
+cached/size; none tests speed up front. Players learn speed from real downloads (media3 median,
+Plex per server); Kodi add-ons fetch the link at Play and walk down the list. PixelDrain refuses
+with 403 + a reason code (concurrency, per-address limits, captcha); R2 links are valid exactly
+until their signed expiry (up to 7 days).
 
-*What our data shows*
-1. **Old links come from a 4-hour cache.** HdHub answers with `cacheMaxAge: 14400`, which
-   becomes `Cache-Control: max-age=14400`; React Native's web layer keeps a 10 MB disk cache
-   (`OkHttpClientProvider`) and obeys it. Repeat HdHub answers took 19-45 ms (fresh: 355-1 118 ms).
-   The "ask again" after the 21:11 refusal got the same answer in 37 ms; the 21:41 resume played a
-   link from a 12-minute-old cached answer and was refused at once. The other 9 addons send no
-   cache time. Note: `fetch(..., {cache: 'no-store'})` adds `_=<time>` to the address, so a
-   `Cache-Control: no-cache` request header is the safe way to skip it.
-2. **Refusals ~6 min after a good check** (364-385 s: two R2, one PixelDrain), well inside the
-   links' own lifetimes, while another PixelDrain link played 714 s after its check. So a link's
-   age is a weak signal; what matters is a test just before playing and reading why it was refused.
-   The player logs only the status (403), not PixelDrain's code.
-3. **The 1 MB speed test barely predicts real speed.** Corpus, 67 links: rank agreement between
-   test and mid-film speed 0.20 (1 = perfect); test wrong about "keeps up" on 18 of 67 (8 said
-   fits and didn't, 10 said too slow and did). Real ÷ test ran from 0 to 22×. Phone: PixelDrain
-   tested 61-77 Mbps, played at 1.2-3.7 as often as 45-80; Flix-Streams Free tested 61, played
-   0.2-3.6.
-4. **A play's average speed measures the server, not the line.** Saved speeds on one mobile
-   connection: 55, 3.6, 39.8, 2.2, 57.4 Mbps; Wi-Fi 28.5, 24.2. Bursts in the same plays reached
-   74-109 Mbps on mobile.
-5. **Real starts are 2-4× the link check** (corpus medians, check → real first frame): PixelDrain
-   2.5 → 9.4 s, R2 6.2 → 15.8 s, MovieBox 3.3 → 6.5 s, workers.dev 3.5 → 7.0 s, Google 5.0 →
-   18.2 s. Phone: PixelDrain 1.8-6.5 s calm, 15-24 s busy (2-3.4 s per request, 3-5 requests to
-   open an MKV: start, index at the end, start again, resume point); PenguPlay 4.7-7.4 s (first
-   request 2.9-5.6 s); R2 5.2-10.7 s.
-6. **"Check OK" doesn't mean it plays, by host:** fails after a good check for keeply.top 25/45,
-   shegu.net 53/144, workers.dev 30/121, R2 51/394, PixelDrain 19/319, MovieBox 41/865.
-7. **The pick doesn't sit still.** Dune: Part Two's Play pick changed 12 times in about a minute
-   as tests arrived (Flix-Streams Free 8.12 GB ↔ HdHub 3.6 / 8.72 GB ↔ PenguPlay 8.33 / 8.12 GB).
-8. **Testing doesn't break the pick:** the cool-off run played Recommended's first pick during
-   tests, right after and after 90 s rest: same result all three times on 13 of 13 titles (11
-   played; PenguPlay's 2 failed every time).
-9. **Paused tests never resume:** 60 checks paused while a video played; Recommended rows read
-   "still testing" in 183 list snapshots. Flix-Streams answered 502 all evening.
+*Links*
+1. **An R2 link's own stamp says exactly when it dies** (`X-Amz-Date` + `X-Amz-Expires`):
+   206 up to 5 s before, 403 `ExpiredRequest` from 5 s after (tested at the second); 25 min of
+   re-tests never changed a link's answer. **Wrong before:** "links go stale ~6 min after a
+   check". Only R2 carries a stamp; Google, PixelDrain and PenguPlay links don't.
+2. **HdHub hands out expired R2 links** (Dune's were 2.7 h past expiry), from its own server's
+   store: asking with the phone cache skipped returned the same 35/35 links at 5 min; at 25 min
+   Dune's answer was replaced (new R2 links, ~4.8 h left, all play).
+3. **The phone also keeps HdHub's and Flix-Streams Free's answers** (React Native's 10 MB web
+   cache; HdHub sends `max-age=14400`, 4 h): repeat answers 19-70 ms vs 355-1 118 ms fresh.
+   **Wrong before:** "the other addons send no cache time" (Flix-Streams Free is cached too).
+4. **The 21:11 refusals:** the two R2 ones were most likely expiry (unprovable: the log cuts the
+   link and doesn't keep the refusal's text); the PixelDrain one was not (same file plays today,
+   and it recovered by 21:26). **Wrong before:** "PixelDrain was slow because of its daily
+   cap" (0.87 GB read; the slow plays were below even the capped speed).
+5. **Google links depend on the title:** HdHub's failed every time last night and today, but in
+   the corpus 12 HdHub and 44 of 47 Flix-Streams Google links played.
+6. Dead for good last night: HubCloud gateways (47/47 and 27/27 checks); Flix-Streams Free's
+   own links answered 502 almost all evening (52 times; one played at 21:29). **Wrong before:**
+   it was Flix-Streams *Free*, not Flix-Streams.
 
-**Step 1 (b) proposal (waiting for the owner).** No screen change (Recommended stays one row per
-quality; the loading screen covers a re-check), so no mockups.
-1. **Fresh answers.** Ask addons for sources with `Cache-Control: no-cache`; keep an answer in
-   memory for this page only. "Ask again" after a refusal is then really new.
-2. **Works now.** At Play, a link checked more than 3 min ago is checked again (one request,
-   ~1 s, behind the loading screen). A refusal's reason is read: PixelDrain's limit codes mark
-   that host as out for the session (no re-ask, the next host's copy); anything else asks the
-   addon again for the same file, then the next copy.
-3. **Fits the speed.** Line speed per kind (Wi-Fi / mobile) = median of each of the last 5
-   plays' best 10 s read. Each server's real speed from this session's plays is kept, as Plex
-   does. A copy fits if its bitrate ≤ 0.7 × the lower of the two (unknown server: the line
-   only). The 1 MB test goes.
-4. **Best quality that fits**, up to the screen; Data saver: smallest per quality (as now).
-5. **Starts fast** breaks ties within a quality: this session's real start for that server, else
-   the check's time × 3.
-6. **Played well before** (same link, then same file), then the addon's order.
-7. **Pick holds still.** Once Play's pick and a Recommended row are shown filled, a later test
-   result replaces them only if they fail their test, not because another copy tested faster.
-8. **Slow mid-film** → that server counts as slow for the session (rule 3 uses it); the "smoother
-   source" card only when the play's speed stays under the copy's need for 20 s and a smaller
-   copy fits.
-9. Paused tests resume when the video closes; seeks during a reload are kept; a PixelDrain MKV
-   opens without reading the start twice.
+*Speed*
+7. **The 1 MB test barely predicts real speed** (corpus, 61 files: agreement 0.19 of 1; 46 are
+   PixelDrain; the real read came ~6.6 min after the test). Its "fits at 70%" rule is wrong on 14,
+   "everything fits" on 15, "fits at 100%" on 11. **Wrong before:** 70% is the worst margin tested.
+8. **A server's speed changes within minutes:** the same PixelDrain link read 107 Mbps, then
+   1.9 Mbps after a reopen; starts of 4, 15 and 21 s within 25 s. A play's saved speed (55, 3.6,
+   39.8, 2.2 Mbps on one mobile line) is server + line + opening requests; short reads reached
+   119 Mbps, far above what servers delivered. Neither bursts nor one session's server speed
+   is a safe basis on its own.
+
+*Start*
+9. **The link check doesn't predict the start:** real starts were 2-16× the check on the phone,
+   and the same link's start swings 4→21 s. Test-start is only good as a pass/fail.
+
+*Picking and playing (log + code)*
+10. **Play and Recommended disagree:** Play plays `ranked[0]` (`bestSource`), often an untested
+    copy, while Recommended shows only tested ones (`TitleScreen`, `play.ts`). The Play pick
+    changed 3 times in 7 s on Dune's open and 6 times after the 21:11 re-ask.
+11. **A failure is forgotten at once** (`forgetLinks` on a failed start; owner decision 2026-12-07
+    "failures are not kept, free servers come back"): within 0.1-3 s of three 403s, Play re-picked
+    the same three links; it re-picked a PixelDrain copy that had just failed as slow; a 5xx twice
+    reads as "unknown", so Flix-Streams Free stayed tappable and was used as a fallback 4 times.
+    **Wrong before:** "Play played a dead Google link and Flix-Streams Free": those were taps on
+    the list (a row marked dead, rows marked unknown).
+12. **Resume and Up next skip the checks and the ranking** (`autoPick`: last time's link, then
+    group, then addon + quality, no test): the 21:41 resume picked a link checked DEAD 11 min
+    earlier, its backup a host dead in 47/47 checks; it matched addon + quality, not the link
+    actually played. Their backups are ranked with nothing tested and without the runtime.
+13. **Fallback costs:** a 5.1 s pause before every next try; then three 403s in a row ended in
+    the list, and something played 77 s after the tap. (The ~4 s of retries per 4xx was fixed
+    after this test.)
+14. **Refusal mid-film** (an expiring link, PixelDrain's limits) shows the error card: the
+    "ask the addon again for the same file" path runs only before the picture starts.
+15. **Speed bookkeeping:** the line speed is `max(usual, every 1 MB test)`, so one fast test
+    lifts every untested copy (73.6 Mbps used right after a 2.2 Mbps play); a play's speed is
+    saved under the network it ended on; "worked" fired 14-18 s after a resume open.
+16. **Paused tests:** 60 checks paused by playback, 42 later re-checked, 18 never (**wrong
+    before:** "never resume"); "still testing" in 98 of 142 list snapshots.
+17. Also seen: a resume read an MKV from 0 linearly (197 MB, no seek, no watchdog); each title
+    asked twice within 2-1 000 ms; `fresh()` passes no meta, so the re-ask finds nothing for
+    addons reached through a Kitsu/TMDB bridge; a retried check can run during a video's start
+    (abort listener added after abort). Already fixed after this test, to confirm next time:
+    reopens counted as stalls, episodes' Play picking nothing, the 4xx retries.
+
+**Step 1 (b) proposal, revised (waiting for the owner).** No screen change, so no mockups.
+1. **Drop expired links by their stamp**, with no request (R2/S3 stamps; device clock checked
+   against the addon answer's `Date`). If an addon's links are all expired, ask it again once
+   after a minute.
+2. **Fresh answers:** addon source requests send `Cache-Control: no-cache` (header, not fetch's
+   `cache` option, which edits the address).
+3. **Remember failures for the session** (owner to confirm; changes the 2026-12-07 decision):
+   a link that failed, and a server that answered 5xx twice, rank last until the app restarts;
+   still forgotten for the next session (free servers come back).
+4. **One pick:** Play plays Recommended's first row (tested), not `ranked[0]`; it changes only
+   if a higher quality that fits appears or it fails. Resume and Up next use the same checks:
+   last time's exact link first if not expired/failed, else the ranked list.
+5. **Speed:** the usual speed per network kind = the **median** (not mean, not bursts) of the
+   last 5 real plays' speeds; a copy fits if it needs ≤ that speed (100%: the best margin
+   tested). A server that failed or stalled this session ranks below others; its speed is not
+   used to promote it. The 1 MB test goes (no better than assuming everything fits).
+6. **Start time** stays a pass/fail (started within 10 s in the check), no tie-break.
+7. **Refusal reasons:** native passes the HTTP status and the body's start to JS and the log;
+   PixelDrain's limit codes = that host out for 10 min, no re-ask; others = ask again for the
+   same file, **also mid-film** (keep the position), then the next copy.
+8. **Faster fallback:** no 5.1 s pause before the next try when the failure was a refusal.
+9. Smaller: save a play's speed under the network it played on; "worked" = 1 minute of
+   playing, not of position; `fresh()` passes the meta; checks don't run during a video's start;
+   the 18 never-resumed tests; one ask per title. Then the driven test on the phone.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
