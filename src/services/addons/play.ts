@@ -4,7 +4,7 @@ import { mbps, short, trace, traceChange } from '@/utils/trace';
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { aboveScreen, ASSUMED_SPEED, dead, expiresAt, LEVELS, NO_INDEX, rankSources, startsInTime, withFacts, type RankContext } from './rank';
+import { aboveScreen, ASSUMED_SPEED, dead, expiresAt, fitOf, LEVELS, NO_INDEX, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -307,6 +307,9 @@ function recommendedRows(ranked: Source[], ctx: RankContext, open: boolean): { q
     const pick = new Map<string, Source>();
     const head = new Map<string, Source>();
     const untried = new Set<string>();
+    // Qualities with a copy that fits not tried yet: a too-heavy one waits for it (Love Actually's
+    // Play went 25 GB 4K, then a 33 GB Remux, then 10 GB within 3 s, 2026-12-08).
+    const fitUntried = new Set<string>();
     // A slow line: nothing starts in time anywhere, so the best that answered at all, once every copy
     // at its quality was tried (an untried one could still be quick). Never an empty Recommended
     // when links work, just slowly.
@@ -314,17 +317,19 @@ function recommendedRows(ranked: Source[], ctx: RankContext, open: boolean): { q
     for (const s of ranked) {
         if (other(s)) { continue; }
         const c = ctx.checked?.get(s.stream.url!);
-        if (!pick.has(s.quality) && startsInTime(c)) { pick.set(s.quality, s); }
+        if (!pick.has(s.quality) && startsInTime(c) && (fitOf(s, ctx) < 2 || !fitUntried.has(s.quality))) { pick.set(s.quality, s); }
         if (!late.has(s.quality) && c?.ok === true) { late.set(s.quality, s); }
         if (!c && s.ready !== false) {
             untried.add(s.quality);
+            if (fitOf(s, ctx) < 2) { fitUntried.add(s.quality); }
             if (open && !head.has(s.quality)) { head.set(s.quality, s); }
         }
     }
     for (const [q, s] of late) { if (!pick.has(q) && !untried.has(q)) { pick.set(q, s); } }
     const levels = LEVELS.filter(l => pick.has(l) || head.has(l));
-    const high = (l: string) => aboveScreen((pick.get(l) ?? head.get(l))!, ctx.screen);
-    return [...levels.filter(l => !high(l)), ...levels.filter(high)].slice(0, 3).map(l => ({ quality: l, pick: pick.get(l) }));
+    // Sharper than the screen last; before it, picks the connection can't carry (Play plays the first).
+    const last = (l: string) => (aboveScreen((pick.get(l) ?? head.get(l))!, ctx.screen) ? 2 : 0) + (pick.has(l) && fitOf(pick.get(l)!, ctx) === 2 ? 1 : 0);
+    return [...levels].sort((a, b) => last(a) - last(b)).slice(0, 3).map(l => ({ quality: l, pick: pick.get(l) }));
 }
 
 const PICTURE: [string, string][] = [['DV', 'Dolby Vision'], ['HDR10+', 'HDR10+'], ['HDR', 'HDR']];
@@ -488,13 +493,17 @@ export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: Last
 /**
  * Recommended's picks, keeping the one already shown at each quality while it still starts in time
  * and isn't dead: a later test replaces it only when it fails (Dune's Play pick changed 3 times in
- * 7 s, 1080p to 1080p, 2026-12-07). A new, better quality still comes first. `held` (quality →
+ * 7 s, 1080p to 1080p, 2026-12-07). A new, better quality, or one that fits where the held one
+ * doesn't, still replaces it. `held` (quality →
  * link shown) is updated with what is returned.
  */
 export function holdPicks(held: Map<string, string> | undefined, shown: Source[], pool: Source[], ctx: RankContext): Source[] {
     const out = shown.map(p => {
         const kept = held && pool.find(s => s.stream.url === held.get(p.quality));
-        return kept && kept.quality === p.quality && !untrusted(kept, ctx) && startsInTime(ctx.checked?.get(kept.stream.url!)) ? kept : p;
+        // A held pick the connection can't carry gives way to one it can (Love Actually: a 33 GB
+        // Remux tested first and held over a 10 GB copy that fits, 2026-12-08).
+        return kept && kept.quality === p.quality && !untrusted(kept, ctx) && startsInTime(ctx.checked?.get(kept.stream.url!))
+            && fitOf(kept, ctx) <= fitOf(p, ctx) ? kept : p;
     });
     out.forEach(p => held?.set(p.quality, p.stream.url!));
     return out;

@@ -198,6 +198,22 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
     return undefined;
 }
 
+/**
+ * Fits the usual speed of real plays (0), size unknown (1), too heavy (2). A 1 MB speed test was
+ * dropped: it misjudged as often as "everything fits" (2026-12-08).
+ */
+export function fitOf(s: Source, ctx: RankContext): 0 | 1 | 2 {
+    const n = needBps(s, ctx);
+    return !ctx.runtimeMin || ctx.unknownFits ? 0 : n === undefined ? 1 : n <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
+}
+
+/** What it needs, bytes a second, known (size or playlist) only: a typical rate is a guess. */
+function needBps(s: Source, ctx: RankContext): number | undefined {
+    const check = ctx.checked?.get(s.stream.url!);
+    const bytes = check?.bytes ?? s.bytes;
+    return ctx.runtimeMin && bytes ? bytes / (ctx.runtimeMin * 60) : check?.bitrate ? check.bitrate / 8 : undefined;
+}
+
 /** The ordered checks of §4.2: each one only breaks the previous one's ties. Lower sorts first. */
 function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number, spoken: boolean): number[] {
     const check = ctx.checked?.get(s.stream.url!);
@@ -206,18 +222,11 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number,
     // 10 s isn't ranked: the same link started in 4, 15 and 21 s within 25 s (2026-12-07).
     const late = !!check && check.ok !== false && !startsInTime(check);
     const bytes = check?.bytes ?? s.bytes;
+    const fit = fitOf(s, ctx);
     const worked = !failed && ctx.worked?.some(p => matches(s, p));
     const lang = !ctx.language || (!s.languages.length && !s.multi) || s.multi || s.languages.includes(ctx.language) ? 0 : 1;
     // An upscale says Blu-ray or WEB but is a stretched smaller copy: rank it as unknown.
     const type = s.tags.includes('Upscaled') ? -1 : SOURCE_TYPES.findIndex(t => s.tags.includes(t));
-    // Fits the usual speed of real plays (0), size unknown (1), too heavy (2). A 1 MB speed test
-    // was dropped: it misjudged as often as "everything fits" (2026-12-08).
-    // What it needs, known (size or playlist) only: a typical rate is a guess.
-    const need = ctx.runtimeMin && bytes ? bytes / (ctx.runtimeMin * 60) : check?.bitrate ? check.bitrate / 8 : undefined;
-    const fit = !ctx.runtimeMin ? 0
-        : ctx.unknownFits ? 0
-        : need === undefined ? 1
-        : need <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
     const hdr = s.tags.some(t => t === 'HDR' || t === 'DV' || t === 'HDR10+');
     return [
         // A source whose link is dead now, or one the connection can't carry,
@@ -234,7 +243,7 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number,
         level(s),
         spoken ? 0 : lang,
         // Among those too heavy, the lighter stalls less. Data saver: the smallest at each quality.
-        fit === 2 ? need! : ctx.saveData ? bytes ?? Infinity : 0,
+        fit === 2 ? needBps(s, ctx)! : ctx.saveData ? bytes ?? Infinity : 0,
         worked ? 0 : 1,
         // A debrid copy already on the server starts at once; an unmarked one may still be fetched.
         s.ready === true ? 0 : 1,

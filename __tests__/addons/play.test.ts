@@ -265,11 +265,16 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(v.recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://3', 'https://4']);
     });
 
-    it("a quality whose only quick copy is too heavy for the usual speed still has its row; a copy that fits wins", () => {
+    it("a quality whose only quick copy is too heavy still has its row, after those that fit; a copy that fits wins", () => {
         // 0.5 MB/s usual: 6.2 GB over 2 h needs 0.86 MB/s, 1.4 GB 0.19 MB/s.
         const ok = { ok: true, startMs: 800 };
-        const only = new Map<string, object>([['https://2', ok], ['https://3', ok]]);
-        expect(sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps: 0.5e6, checked: only }).recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://3']);
+        const ctx = (checked: Map<string, object>) => ({ runtimeMin: 120, speedBps: 0.5e6, checked });
+        // https://1 (fits) not tried yet: the heavy one waits for it.
+        const waiting = new Map<string, object>([['https://2', ok], ['https://3', ok]]);
+        expect(sourcesView(answers, null, undefined, ctx(waiting)).recommended.map(s => s.stream.url)).toEqual(['https://3']);
+        // https://1 brought no video: the heavy one has its row, below the 720p that fits (Play plays the first).
+        const only = new Map<string, object>([['https://2', ok], ['https://1', { ok: undefined }], ['https://3', ok]]);
+        expect(sourcesView(answers, null, undefined, ctx(only)).recommended.map(s => s.stream.url)).toEqual(['https://3', 'https://2']);
         const both = new Map<string, object>([['https://2', ok], ['https://1', ok], ['https://3', ok]]);
         expect(sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps: 0.5e6, checked: both }).recommended.map(s => s.stream.url)).toEqual(['https://1', 'https://3']);
     });
@@ -339,6 +344,15 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         // It fails: the next copy takes its place.
         const failed = sourcesView(answers, null, undefined, { checked: new Map<string, object>([['https://1', { ok: false, refused: true }], ['https://2', { ok: true, startMs: 900 }]]) }, held);
         expect(failed.recommended[0].stream.url).toBe('https://2');
+    });
+
+    it("a held pick the connection can't carry gives way to one it can", () => {
+        const held = new Map<string, string>();
+        const checked = new Map<string, object>([['https://2', { ok: true, startMs: 900 }], ['https://1', { ok: true, startMs: 900 }]]);
+        const at = (speedBps: number) => sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps, checked }, held).recommended[0].stream.url;
+        // https://2 (6.2 GB) fits at 0.9 MB/s and is shown; the usual speed drops to 0.8: https://1 fits.
+        expect(at(0.9e6)).toBe('https://2');
+        expect(at(0.8e6)).toBe('https://1');
     });
 
     it("Play plays what the list shows first: last time's link while it can play, else Recommended's first row", () => {
