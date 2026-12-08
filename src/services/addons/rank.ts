@@ -30,6 +30,8 @@ export interface RankContext {
     saveData?: boolean;
     /** The panel's height in pixels: sharper than it (1080p always allowed) goes after the rest. */
     screen?: number;
+    /** Recommended's fixed rows, best first. None: a phone's ([PHONE_ROWS]). */
+    rows?: string[];
     /** The connection's kind (`wifi`, `mobile` …): link checks are kept per kind. */
     network?: string;
     /** Links already tried, by URL ([checkLink]): dead ones go last, real sizes win, quick starts first. */
@@ -155,6 +157,9 @@ export const NO_INDEX = "Can't skip or resume";
 
 /** Quality levels, best first. These are the groups; everything else is a badge. */
 export const LEVELS = ['4K', '1440p', '1080p', '720p', 'SD', 'Source'];
+/** Recommended's fixed rows (owner, 2026-12-08): a phone's or HD TV's, and a 4K TV's. */
+export const PHONE_ROWS = ['1080p', '720p', 'SD'];
+export const UHD_TV_ROWS = ['4K', '1080p', '720p'];
 const level = (s: Source) => LEVELS.indexOf(s.quality);
 
 export const matches = (s: Source, p: PlayedSource) => s.addonId === p.addonId && (

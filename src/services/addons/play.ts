@@ -4,7 +4,7 @@ import { mbps, short, trace, traceChange } from '@/utils/trace';
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { aboveScreen, ASSUMED_SPEED, dead, expiresAt, fitOf, LEVELS, NO_INDEX, rankSources, startsInTime, withFacts, type RankContext } from './rank';
+import { aboveScreen, ASSUMED_SPEED, dead, expiresAt, fitOf, LEVELS, NO_INDEX, PHONE_ROWS, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -258,10 +258,10 @@ export interface SourcesView {
     loading: boolean;
     /** Last time's source, in its own section above Recommended; never in Recommended too. */
     lastPlayed?: Source;
-    /** Up to 3 that were tried and start in seconds, best first ([recommendedPicks]). */
+    /** Recommended's picks, in row order ([recommendedPicks]). */
     recommended: Source[];
-    /** While tests run: Recommended's rows, a quality still being tested without its pick yet. */
-    testingRows: { quality: string; pick?: Source }[];
+    /** Recommended's fixed rows ([recommendedRows]): the pick, else `open` while a copy is untried. */
+    rows: RecommendedRow[];
     /** Quality tabs: All, then each level with sources, with counts; empty unless two levels or more. */
     tabs: { level: string | null; label: string; n: number }[];
     /** The tab in force: null (All) when the chosen level has no sources. */
@@ -284,28 +284,29 @@ export const qualityLabel = (q: string) => (q === 'Source' ? 'Other' : q);
 const twins = (a: Source, b: Source) =>
     a.quality === b.quality && !!a.bytes && !!b.bytes && Math.abs(a.bytes - b.bytes) < a.bytes * 0.02;
 
+/** One Recommended row: its pick; none and `open`: a copy is still untried; neither: "No working source found". */
+export interface RecommendedRow { quality: string; pick?: Source; open: boolean }
+
 /**
- * §3 Recommended for this device (owner, 2026-12-06): one pick per quality, best quality first, up
- * to 3 (1080p, 720p, SD), so the rows are a real choice and stay put while speeds change. Each is the
+ * §3 Recommended v2 (owner, 2026-12-08): a fixed row for each quality this device plays
+ * ([PHONE_ROWS], [UHD_TV_ROWS]), best first, so the rows never move while tests run. Each is the
  * best-ranked copy at its quality that was tried and brought its video in time ([START_LIMIT_MS]):
  * one that fits the connection first (its speed test, else its size), one measured too slow only
- * when no other copy at that quality starts; the player's messages move on if it fails. Sharper than the screen comes last; with a Recommended language,
+ * when no other copy at that quality starts; the player's messages move on if it fails. With a Recommended language,
  * copies known to be in another one are left out. Untried: never recommended.
  */
 function recommendedPicks(ranked: Source[], ctx: RankContext): Source[] {
-    return recommendedRows(ranked, ctx, false).map(r => r.pick!);
+    return recommendedRows(ranked, ctx).flatMap(r => r.pick ?? []);
 }
 
 /**
- * Recommended's rows, with `open` the qualities still being tested too: a copy at that quality not
- * tried yet could still be its pick. Their rows show the quality and wait (the board's "Recommended
- * while tests run"), so the picks fill in where they will stay.
+ * Recommended's rows, `open` where a copy at that quality not tried yet could still be its pick:
+ * the row waits for it (the board's "Recommended v2").
  */
-function recommendedRows(ranked: Source[], ctx: RankContext, open: boolean): { quality: string; pick?: Source }[] {
+function recommendedRows(ranked: Source[], ctx: RankContext): RecommendedRow[] {
     const spoken = !!ctx.language && ranked.some(s => s.languages.includes(ctx.language!));
     const other = (s: Source) => spoken && !s.multi && s.languages.length > 0 && !s.languages.includes(ctx.language!);
     const pick = new Map<string, Source>();
-    const head = new Map<string, Source>();
     const untried = new Set<string>();
     // Qualities with a copy that fits not tried yet: a too-heavy one waits for it (Love Actually's
     // Play went 25 GB 4K, then a 33 GB Remux, then 10 GB within 3 s, 2026-12-08).
@@ -322,14 +323,10 @@ function recommendedRows(ranked: Source[], ctx: RankContext, open: boolean): { q
         if (!c && s.ready !== false) {
             untried.add(s.quality);
             if (fitOf(s, ctx) < 2) { fitUntried.add(s.quality); }
-            if (open && !head.has(s.quality)) { head.set(s.quality, s); }
         }
     }
     for (const [q, s] of late) { if (!pick.has(q) && !untried.has(q)) { pick.set(q, s); } }
-    const levels = LEVELS.filter(l => pick.has(l) || head.has(l));
-    // Sharper than the screen last; before it, picks the connection can't carry (Play plays the first).
-    const last = (l: string) => (aboveScreen((pick.get(l) ?? head.get(l))!, ctx.screen) ? 2 : 0) + (pick.has(l) && fitOf(pick.get(l)!, ctx) === 2 ? 1 : 0);
-    return [...levels].sort((a, b) => last(a) - last(b)).slice(0, 3).map(l => ({ quality: l, pick: pick.get(l) }));
+    return (ctx.rows ?? PHONE_ROWS).map(q => ({ quality: q, pick: pick.get(q), open: !pick.has(q) && untried.has(q) }));
 }
 
 const PICTURE: [string, string][] = [['DV', 'Dolby Vision'], ['HDR10+', 'HDR10+'], ['HDR', 'HDR']];
@@ -398,11 +395,11 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
             .sort((x, y) => +noIndex(x, ctx) - +noIndex(y, ctx)) }))
         .filter(g => g.sources.length > 0);
     traceChange('rank', 'sourcesView', () => {
-        const rows = recommendedRows(trusted, ctx, true);
+        const rows = recommendedRows(trusted, ctx);
         const nl = '\n    ';
         return `LIST ${play.length} sources, ${answers.filter(a => a.state === 'loading').length} addons loading; connection ${ctx.network ?? '?'} ${mbps(ctx.speedBps)}${ctx.saveData ? ' data saver' : ''}`
             + `${nl}Recommended:${rows.map(r => r.pick ? recommended.find(p => p.quality === r.quality)! : r)
-                .map(r => `${nl}  ${r.quality} = ${'stream' in r ? traceSource(r, ctx) : 'still testing'}`).join('') || ' none'}`
+                .map(r => `${nl}  ${r.quality} = ${'stream' in r ? traceSource(r, ctx) : r.open ? 'still testing' : 'none works'}`).join('') || ' none'}`
             + `${nl}ranked top:${ranked.slice(0, 8).map((x, i) => `${nl}  ${i + 1}. ${traceSource(x, ctx)}`).join('')}`
             + `${nl}excluded: ${excluded.map(e => `${e.reason}: ${e.source.quality} ${e.source.addonName}`).join('; ') || 'none'}`;
     });
@@ -413,8 +410,8 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         loading,
         lastPlayed,
         recommended,
-        // Rows still testing keep the held pick where one is shown.
-        testingRows: recommendedRows(trusted, ctx, true).map(r => ({ ...r, pick: recommended.find(p => p.quality === r.quality) ?? r.pick })),
+        // Each row shows the held pick where one is ([holdPicks]).
+        rows: recommendedRows(trusted, ctx).map(r => ({ ...r, pick: recommended.find(p => p.quality === r.quality) ?? r.pick })),
         tabs,
         tab: shownTab,
         groups,
@@ -484,7 +481,8 @@ export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string
 export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: LastUsed, held?: Map<string, string>): Source | null {
     const { play, ranked, lastPlayed, recommended } = picks(answers, last, ctx, held);
     const usable = lastPlayed && !untrusted(lastPlayed, ctx) ? lastPlayed : undefined;
-    const best = usable ?? recommended[0] ?? ranked[0];
+    // The first row that works and fits (owner, 2026-12-08); none fits: the first that works.
+    const best = usable ?? recommended.find(p => fitOf(p, ctx) < 2) ?? recommended[0] ?? ranked[0];
     const out = best ?? play.find(s => !noIndex(s, ctx)) ?? play[0] ?? null;
     traceChange('play', 'best', () => `Play picks ${out ? traceSource(out, ctx) : 'nothing'} (${usable ? 'last played' : recommended[0] ? 'Recommended' : best ? 'nothing tested yet: top ranked' : 'every source ruled out: the first listed'})`);
     return out;

@@ -10,6 +10,7 @@ import {
     features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
+import { UHD_TV_ROWS } from '../../src/services/addons/rank';
 import { describe as describeSource } from '../../src/services/addons/streams';
 
 /** These links were tried and brought video in a second. */
@@ -265,16 +266,17 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(v.recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://3', 'https://4']);
     });
 
-    it("a quality whose only quick copy is too heavy still has its row, after those that fit; a copy that fits wins", () => {
+    it("a quality whose only quick copy is too heavy keeps its row in place; Play plays the first row that fits; a copy that fits wins", () => {
         // 0.5 MB/s usual: 6.2 GB over 2 h needs 0.86 MB/s, 1.4 GB 0.19 MB/s.
         const ok = { ok: true, startMs: 800 };
         const ctx = (checked: Map<string, object>) => ({ runtimeMin: 120, speedBps: 0.5e6, checked });
         // https://1 (fits) not tried yet: the heavy one waits for it.
         const waiting = new Map<string, object>([['https://2', ok], ['https://3', ok]]);
         expect(sourcesView(answers, null, undefined, ctx(waiting)).recommended.map(s => s.stream.url)).toEqual(['https://3']);
-        // https://1 brought no video: the heavy one has its row, below the 720p that fits (Play plays the first).
+        // https://1 brought no video: the heavy one has its 1080p row; Play plays the 720p that fits.
         const only = new Map<string, object>([['https://2', ok], ['https://1', { ok: undefined }], ['https://3', ok]]);
-        expect(sourcesView(answers, null, undefined, ctx(only)).recommended.map(s => s.stream.url)).toEqual(['https://3', 'https://2']);
+        expect(sourcesView(answers, null, undefined, ctx(only)).recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://3']);
+        expect(bestSource(answers, ctx(only))?.stream.url).toBe('https://3');
         const both = new Map<string, object>([['https://2', ok], ['https://1', ok], ['https://3', ok]]);
         expect(sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps: 0.5e6, checked: both }).recommended.map(s => s.stream.url)).toEqual(['https://1', 'https://3']);
     });
@@ -290,13 +292,21 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(lang.recommended.map(s => s.stream.url)).toEqual(['https://9']);
     });
 
-    it('while tests run, a quality with a copy not tried yet keeps its row in place; tried out, its row goes', () => {
-        const rows = (c: Record<string, number | undefined>) =>
-            sourcesView(answers, null, undefined, tried(c)).testingRows.map(r => `${r.quality}:${r.pick?.stream.url ?? '…'}`);
-        expect(sourcesView(answers, null).testingRows.map(r => r.quality)).toEqual(['1080p', '720p', 'SD']);
+    it('fixed rows per device: each waits while a copy is untried, then its pick or "No working source found"', () => {
+        const rows = (c: Record<string, number | undefined>, more = {}) =>
+            sourcesView(answers, null, undefined, { ...tried(c), ...more }).rows.map(r => `${r.quality}:${r.pick?.stream.url ?? (r.open ? '…' : 'none')}`);
+        expect(rows({})).toEqual(['1080p:…', '720p:…', 'SD:…']);
         expect(rows({ 'https://1': 900 })).toEqual(['1080p:https://1', '720p:…', 'SD:…']);
         // 720p's only copy tried and slow to start: nothing quicker at 720p, so it is 720p's pick (a slow line).
         expect(rows({ 'https://1': 900, 'https://3': 12000 })).toEqual(['1080p:https://1', '720p:https://3', 'SD:…']);
+        // SD's only copy dead: its row stays, with nothing in it.
+        const dead = { ...tried({ 'https://1': 900, 'https://3': 900 }) };
+        dead.checked.set('https://4', { ok: false } as never);
+        expect(sourcesView(answers, null, undefined, dead).rows.map(r => `${r.quality}:${r.pick?.stream.url ?? (r.open ? '…' : 'none')}`))
+            .toEqual(['1080p:https://1', '720p:https://3', 'SD:none']);
+        // A 4K TV: 4K, 1080p, 720p; no 4K copy listed, so 4K says none and Play plays 1080p.
+        expect(rows({ 'https://1': 900, 'https://3': 900 }, { rows: UHD_TV_ROWS })).toEqual(['4K:none', '1080p:https://1', '720p:https://3']);
+        expect(bestSource(answers, { ...tried({ 'https://1': 900, 'https://3': 900 }), rows: UHD_TV_ROWS })?.stream.url).toBe('https://1');
     });
 
     it('quality first: a 1080p that starts in 4 s is recommended before an SD that starts in half a second', () => {

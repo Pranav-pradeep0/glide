@@ -3,8 +3,9 @@ import { mbps, trace, traceChange } from '@/utils/trace';
 import { createMMKV } from 'react-native-mmkv';
 import { network, VIDEO_CAPS, type Network } from '@/native/GlideNative';
 import { useAddonStore } from '@/store/addonStore';
+import { IS_TV } from '@/utils/tv';
 import { checkedLinks } from './linkCheck';
-import { ASSUMED_MOBILE_SPEED, ASSUMED_SPEED, deviceProblem, type PlayedSource, type RankContext } from './rank';
+import { ASSUMED_MOBILE_SPEED, ASSUMED_SPEED, deviceProblem, PHONE_ROWS, UHD_TV_ROWS, type PlayedSource, type RankContext } from './rank';
 import type { Source } from './streams';
 
 export interface Outcome extends PlayedSource { at: number; worked: boolean }
@@ -105,6 +106,8 @@ export function rankContext(meta: { type: string; id: string; runtime?: string }
         // The same on Wi-Fi and mobile data (owner, 2026-12-08): a switch that did nothing on Wi-Fi misled.
         saveData: useAddonStore.getState().dataSaver,
         screen: VIDEO_CAPS?.screen,
+        // Recommended's rows: 4K, 1080p, 720p on a 4K TV; 1080p, 720p, SD elsewhere (owner, 2026-12-08).
+        rows: IS_TV && (VIDEO_CAPS?.screen ?? 0) >= 2160 ? UHD_TV_ROWS : PHONE_ROWS,
         network: net.kind,
         checked,
     };

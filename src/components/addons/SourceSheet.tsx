@@ -4,7 +4,7 @@
 // sheet is the "Choose a source" panel at the right, for films too.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeOut, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, focusColors, ListGroup, ListRow, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
@@ -20,7 +20,7 @@ import {
 import type { RankContext } from '@/services/addons/rank';
 import type { LastUsed, Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Video } from '@/services/addons/types';
-import { metrics, motion, TV_SCALE, type } from '@/theme/theme';
+import { metrics, TV_SCALE, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
@@ -111,18 +111,6 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
 export type Sources = ReturnType<typeof useSources>;
 
 
-/** True once `on` has held for `ms`: placeholders only for waits long enough to notice. */
-function useAfter(on: boolean, ms: number) {
-    const [late, setLate] = useState(false);
-    useEffect(() => {
-        setLate(false);
-        if (!on) { return; }
-        const t = setTimeout(() => setLate(true), ms);
-        return () => clearTimeout(t);
-    }, [on, ms]);
-    return on && late;
-}
-
 interface ListProps {
     meta: Meta | MetaPreview;
     answers: Answer[] | null;
@@ -157,12 +145,14 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
     const waiting = !answers || view.loading;
     // Recommended waits for link and speed tests too, which run on after the addons answer.
     const testing = useSyncExternalStore(LinkChecks.subscribe, LinkChecks.busy);
-    // While tests run, a row per quality still being tested waits in place for its pick (board,
-    // "Recommended while tests run"); before the addons answer, plain placeholders.
-    const rows = testing ? view.testingRows : view.recommended.map(s => ({ quality: s.quality, pick: s as Source | undefined }));
-    const labelled = rows.length > 0 && (!waiting || rows.some(r => r.pick));
-    const bones = useAfter(!labelled && (waiting || testing), 300);
-    const focusUrl = focusFirst ? (view.recommended[0]?.stream.url ?? view.lastPlayed?.stream.url ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
+    // Recommended v2 (board, 2026-12-08): hidden until every addon has answered (or Stop), then a
+    // fixed row per quality; a row waits while its copies are tested, else "No working source found".
+    const recommended = !live && !waiting && view.total > 0;
+    // TV: the first source to focus, kept: Recommended appearing above must not move the focus.
+    const [firstFocus, setFirstFocus] = useState<string>();
+    const focusNow = focusFirst ? (view.recommended[0]?.stream.url ?? view.lastPlayed?.stream.url ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
+    if (!firstFocus && focusNow) { setFirstFocus(focusNow); }
+    const focusUrl = firstFocus ?? focusNow;
     const openOutside = (s: Source) => {
         const link = externalLink(s.stream, IS_TV);
         if (link) { Linking.openURL(link).catch(() => showSnackbar({ text: "Couldn't open the app", tone: 'reject' })); }
@@ -217,11 +207,11 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                     />
                 </View>
             )}
-            {!live && (labelled || bones) && (
+            {recommended && (
                 <View>
-                    <Section title="Recommended for this device" />
-                    {labelled ? rows.map(({ quality, pick: s }, i) => (
-                        <Animated.View key={quality} exiting={FadeOut.duration(motion.fadeOut)}>
+                    <Section title="Recommended" />
+                    {view.rows.map(({ quality, pick: s, open }, i) => (
+                        <View key={quality}>
                             {s ? (
                                 <SourceRow
                                     source={s}
@@ -231,9 +221,9 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                                     preferFocus={s.stream.url === focusUrl}
                                     onPress={() => onPlay(s)}
                                 />
-                            ) : <WaitingRow quality={quality} divider={i > 0} />}
-                        </Animated.View>
-                    )) : <Bones />}
+                            ) : open && testing ? <WaitingRow quality={quality} divider={i > 0} /> : <NoneRow quality={quality} divider={i > 0} />}
+                        </View>
+                    ))}
                 </View>
             )}
             {!live && view.tabs.length > 0 && <Tabs tabs={view.tabs} tab={view.tab} onTab={setTab} />}
@@ -470,23 +460,17 @@ function Tabs({ tabs, tab, onTab }: { tabs: SourcesView['tabs']; tab: string | n
     );
 }
 
-/** Two placeholder rows shaped like SourceRow. */
-function Bones() {
+/** A Recommended row with nothing working at its quality: dimmed, not focusable (the TV remote skips it). */
+function NoneRow({ quality, divider }: { quality: string; divider: boolean }) {
     const { colors } = useTheme();
-    const pulse = usePulseStyle();
-    const bone = { backgroundColor: colors.fillStrong };
     return (
-        <Animated.View style={pulse} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
-            {[0, 1].map(i => (
-                <View key={i} style={[styles.row, styles.rowInner]}>
-                    <View style={[styles.boneQ, bone]} />
-                    <View style={[styles.mid, styles.boneLines]}>
-                        <View style={[styles.boneF, bone]} />
-                        <View style={[styles.boneS, bone]} />
-                    </View>
-                </View>
-            ))}
-        </Animated.View>
+        <View style={styles.row} accessible accessibilityLabel={`${qualityLabel(quality)}, No working source found`}>
+            {divider && <View style={[styles.divider, { backgroundColor: colors.border }]} />}
+            <View style={styles.rowInner}>
+                <Text style={[styles.quality, { color: colors.textSecondary }]} numberOfLines={1}>{qualityLabel(quality)}</Text>
+                <Text style={[type.row, styles.mid, { color: colors.textSecondary }]} numberOfLines={1}>No working source found</Text>
+            </View>
+        </View>
     );
 }
 
@@ -612,7 +596,6 @@ const styles = StyleSheet.create({
     tabCount: { fontWeight: '500' },
     tabLine: { position: 'absolute', left: IS_TV ? 10 : 0, right: IS_TV ? 10 : 0, bottom: 0, height: 2, borderRadius: 1 },
     bold: { fontWeight: '700' },
-    boneQ: { width: 44, height: 16, borderRadius: metrics.radius.xs },
     boneLines: { gap: 8 },
     boneF: { width: 150, height: 12, borderRadius: metrics.radius.xs },
     boneS: { width: 110, height: 10, borderRadius: metrics.radius.xs },
