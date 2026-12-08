@@ -420,6 +420,8 @@ backups' real length after an early failure (not reproduced live).
   **"Recommended"**. Recommended keeps fixed rows for the device's qualities (phone: 1080p, 720p,
   SD; 4K TV: 4K, 1080p, 720p), each waiting while its tests run; a quality with nothing working
   says **"No working source found"**. Play plays the first row that works and fits.
+  Mocked up on the board, Sources page, row "Recommended v2" (phone while testing, phone with 1080p
+  missing, 4K TV with 4K missing and focus on 1080p); waiting for approval before it is built.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
