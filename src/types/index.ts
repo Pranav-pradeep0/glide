@@ -221,7 +221,7 @@ export type RootStackParamList = {
         type: string;
         id: string;
         preview?: MetaPreview;
-        sheet?: { videoId: string; auto?: boolean; notice?: 'notReady' | 'failed'; at: number };
+        sheet?: { videoId: string; auto?: boolean; notice?: 'notReady' | 'failed'; at: number; page?: boolean };
     };
 };
 

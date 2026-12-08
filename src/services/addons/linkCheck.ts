@@ -24,6 +24,9 @@ const RETRY_MS = 2000;
 // ponytail: fixed floor; a short or very compressed episode under this would read as dead.
 const PLACEHOLDER_BYTES = 20e6;
 const KEEP_MS = 10 * 60_000;
+// Past KEEP_MS a result is still shown, marked stale, while it is tested again (back from a long
+// watch, every row went back to testing at once, 2026-12-08); dropped after this.
+const STALE_MS = 60 * 60_000;
 
 type Link = { url: string; headers?: Record<string, string> };
 type Job = Link & { key: string };
@@ -213,9 +216,11 @@ const isBlocked = (url: string, now: number) => now - (blocked.get(hostOf(url)) 
 export function checkedLinks(net: string, now = Date.now()): ReadonlyMap<string, LinkCheck> {
     const out = new Map<string, LinkCheck>();
     for (const [key, c] of results) {
-        if (now - c.at > (c.refused ? FAIL_MS : KEEP_MS)) { results.delete(key); } else if (key.startsWith(net + ' ')) {
+        const age = now - c.at;
+        if (age > (c.refused ? FAIL_MS : STALE_MS)) { results.delete(key); } else if (key.startsWith(net + ' ')) {
             const url = key.slice(net.length + 1);
-            out.set(url, isBlocked(url, now) || (c.media && isBlocked(c.media, now)) ? { ...c, ok: false, refused: true } : c);
+            const shown = age > KEEP_MS ? { ...c, stale: true } : c;
+            out.set(url, isBlocked(url, now) || (c.media && isBlocked(c.media, now)) ? { ...shown, ok: false, refused: true } : shown);
         }
     }
     for (const url of noSeek) { out.set(url, { ...out.get(url), noIndex: true }); }
@@ -259,7 +264,8 @@ export function markNoSeek(url: string) {
 export function checkLinks(links: Link[], net: string) {
     for (const link of links) {
         const key = keyOf(net, link.url);
-        if (results.has(key) || pending.has(key)) { continue; }
+        const had = results.get(key);
+        if ((had && Date.now() - had.at <= (had.refused ? FAIL_MS : KEEP_MS)) || pending.has(key)) { continue; }
         pending.add(key);
         queue.push({ ...link, key });
     }

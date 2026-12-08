@@ -75,6 +75,8 @@ export interface LinkCheck extends FileFacts {
     stream?: 'hls' | 'dash';
     /** Dead for now, not for good: refused (403/429/5xx twice) or failed to play. Tested again after [FAIL_MS]. */
     refused?: boolean;
+    /** Older than its keep time: still shown while it is tested again. */
+    stale?: boolean;
     /** The host refused for a limit of its own (PixelDrain): all its links wait [FAIL_MS]. */
     limited?: string;
 }

@@ -107,7 +107,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         && !targets(active, 'stream', meta.type, filmVideoId(meta), meta).length
         && !('videos' in meta && meta.videos.find(v => v.id === filmVideoId(meta))?.streams?.length);
 
-    const openSheet = useCallback((videoId: string) => navigation.setParams({ sheet: { videoId, at: Date.now() } }), [navigation]);
+    const openSheet = useCallback((videoId: string) => navigation.setParams({ sheet: { videoId, at: Date.now(), page: true } }), [navigation]);
     const closeSheet = useCallback(() => navigation.setParams({ sheet: undefined }), [navigation]);
     // A film's sources sit under Play (S5): asked once the details are in, and again when the
     // player sends us back for another source (`sheet.at`: fresh links).
@@ -120,8 +120,12 @@ export default function TitleScreen({ navigation, route }: Props) {
     // A film's sources, or a series' next episode's: Play plays the best of them in both (owner,
     // 2026-12-07: a series' Play no longer opens the list).
     const mainVideoId = !meta ? '' : film ? filmVideoId(meta) : main?.videoId ?? '';
+    // A new round only when the player (or Resume) sends us back for fresh links: not when this page
+    // opens or closes a list (closing a series' list asked every addon again, 2026-12-08).
+    const [round, setRound] = useState<number>();
+    if (sheet && !sheet.page && sheet.at !== round && (film || sheet.videoId === mainVideoId)) { setRound(sheet.at); }
     const filmSources = useSources(meta ?? NO_META, mainVideoId, details?.addonId,
-        !!mainVideoId && details?.loading === false && seen, film || sheet?.videoId === mainVideoId ? sheet?.at : undefined, ranking);
+        !!mainVideoId && details?.loading === false && seen, round, ranking);
     const channel = !!meta && isChannel(meta);
     // The player also gets the next sources, tried when this one fails to start (docs/ux-overhaul.md §6):
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.

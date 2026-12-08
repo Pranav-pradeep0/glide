@@ -492,7 +492,7 @@ export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string
     const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
     // Past its own expiry: no request needed to know.
     const order = headsFirst(ranked.filter(s => !dead(s, ctx)), ctx.screen)
-        .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!));
+        .filter(s => s.ready !== false && (!ctx.checked?.has(s.stream.url!) || ctx.checked.get(s.stream.url!)!.stale));
     // Recommended's rows still without a copy that works and fits go first, one copy per row in turn,
     // so each row fills in within a few tests, not after a slow server's whole list (Love Actually's
     // 720p row waited over a minute behind 28 tests, 2026-12-08).

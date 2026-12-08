@@ -255,6 +255,19 @@ describe('a failed play (owner, 2026-12-08): skipped for 2 minutes, then tested 
         expect(checkedLinks('home', now + 1000).get('https://lim/f/A')).toMatchObject({ ok: false, refused: true });
         expect(checkedLinks('home', now + FAIL_MS + 1000).get('https://lim/f/A')?.ok).toBe(true);
     });
+
+    it('an old result stays shown, marked stale, and is tested again', async () => {
+        const file = { status: 206, headers: { 'content-type': 'video/x-matroska', 'content-range': 'bytes 0-65535/3000000000' } };
+        serve({ 'https://old/1': file });
+        const once = () => new Promise<void>(done => {
+            const off = LinkChecks.subscribe(() => { off(); done(); });
+            checkLinks([{ url: 'https://old/1' }], 'stale');
+        });
+        await once();
+        const now = Date.now();
+        expect(checkedLinks('stale', now + 11 * 60_000).get('https://old/1')).toMatchObject({ ok: true, stale: true });
+        expect(checkedLinks('stale', now + 61 * 60_000).has('https://old/1')).toBe(false);
+    });
 });
 
 describe('a video playing holds the tests', () => {
