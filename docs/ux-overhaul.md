@@ -405,6 +405,18 @@ lets a recovered server back. Code-read and tests only: an expired last-played l
 played (test added); refusal mid-film hops at once (the check has no "started" condition);
 backups' real length after an early failure (not reproduced live).
 
+**Owner decisions, 2026-12-08 (after the test):**
+- **Data saver works the same on Wi-Fi and mobile data, and starts off.** Built: `saveData` is the
+  setting alone; it is stored as `saveData`, so the old `dataSaver` (on by default, mobile only)
+  is dropped and everyone starts off. Caption and notice: "Choose the smallest file at each
+  quality." (the "On mobile data," prefix dropped); the "In use now / Not in use on Wi-Fi" status
+  line is gone. With it on, only Recommended and Play change (smallest good copy at each quality)
+  and links are tested 3 at a time; the full list keeps its addon groups and order.
+- **To design (board first, then build):** the heading "Recommended for this device" becomes
+  **"Recommended"**. Recommended keeps fixed rows for the device's qualities (phone: 1080p, 720p,
+  SD; 4K TV: 4K, 1080p, 720p), each waiting while its tests run; a quality with nothing working
+  says **"No working source found"**. Play plays the first row that works and fits.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its

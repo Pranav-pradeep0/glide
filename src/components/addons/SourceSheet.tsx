@@ -72,7 +72,7 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     }, [ask, enabled, round]);
 
     // Every link gets tried, best first, so dead ones and wrong labels show before a tap; each once.
-    // Data saver on mobile data: the top 3 only (64 KB each).
+    // Data saver: the top 3 only (64 KB each).
     useEffect(() => {
         if (answers && ranking && !isChannel(meta)) {
             checkLinks(linksToCheck(answers, ranking, ranking.saveData ? 3 : Infinity), ranking.network ?? '');
@@ -343,7 +343,7 @@ function DataSaverSwitch() {
         setOn(!on);
         showSnackbar({
             text: on ? 'Data saver off' : 'Data saver on',
-            detail: 'On mobile data, choose the smallest file at each quality.',
+            detail: 'Choose the smallest file at each quality.',
             icon: <DataIcon size={20} color="#FFFFFF" off={on} />,
         });
     };

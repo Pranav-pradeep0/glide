@@ -75,13 +75,6 @@ export function runtimeMinutes(runtime?: string): number | undefined {
     return h * 60 + m || undefined;
 }
 
-/** Mobile data, or anything Android says is paid for (a phone's hotspot over Wi-Fi). */
-export const onPaidData = (net: Network = network()) => net.kind === 'mobile' || net.metered;
-
-/** Under the Data saver setting: whether it is saving data now (board, Sources page). Pure. */
-export const dataSaverStatus = (on: boolean, net: Network): string | undefined =>
-    !on ? undefined : onPaidData(net) ? 'In use now: mobile data' : net.kind === 'wifi' ? 'Not in use on Wi-Fi' : undefined;
-
 /** The connection's speed to rank by: real plays' usual speed on it, else a guess for its kind. Pure. */
 export const connectionSpeed = (kind: string, usual: number | undefined) =>
     usual ?? (kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED);
@@ -109,7 +102,8 @@ export function rankContext(meta: { type: string; id: string; runtime?: string }
         // Unknown length: a typical one, so size still says what the connection can carry.
         runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),
         speedBps: traced(net.kind, PlayRecord.speed(net.kind)),
-        saveData: onPaidData(net) && useAddonStore.getState().dataSaver,
+        // The same on Wi-Fi and mobile data (owner, 2026-12-08): a switch that did nothing on Wi-Fi misled.
+        saveData: useAddonStore.getState().dataSaver,
         screen: VIDEO_CAPS?.screen,
         network: net.kind,
         checked,

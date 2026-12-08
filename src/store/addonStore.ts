@@ -45,13 +45,13 @@ function load(): Saved {
         if (raw) {
             const saved = JSON.parse(raw);
             if (Array.isArray(saved?.addons)) {
-                return { addons: saved.addons, allowAdult: saved.allowAdult === true, autoNextSource: saved.autoNextSource !== false, dataSaver: saved.dataSaver !== false, recommendLanguage: typeof saved.recommendLanguage === 'string' ? saved.recommendLanguage : null };
+                return { addons: saved.addons, allowAdult: saved.allowAdult === true, autoNextSource: saved.autoNextSource !== false, dataSaver: saved.saveData === true, recommendLanguage: typeof saved.recommendLanguage === 'string' ? saved.recommendLanguage : null };
             }
         }
     } catch {
         keepCorrupt(mmkv, KEY);
     }
-    return { addons: [], allowAdult: false, autoNextSource: true, dataSaver: true, recommendLanguage: null };
+    return { addons: [], allowAdult: false, autoNextSource: true, dataSaver: false, recommendLanguage: null };
 }
 
 interface AddonState extends Saved {
@@ -80,7 +80,8 @@ export const useAddonStore = create<AddonState>((set, get) => {
     const save = (patch: Partial<Saved>) => {
         set(patch);
         const { addons, allowAdult, autoNextSource, dataSaver, recommendLanguage } = get();
-        mmkv.set(KEY, JSON.stringify({ addons, allowAdult, autoNextSource, dataSaver, recommendLanguage }));
+        // Stored as saveData: the old dataSaver (on by default, mobile data only) is dropped, so it starts off.
+        mmkv.set(KEY, JSON.stringify({ addons, allowAdult, autoNextSource, saveData: dataSaver, recommendLanguage }));
     };
     const patchAddon = (id: string, patch: Partial<InstalledAddon>) =>
         save({ addons: get().addons.map(a => (a.id === id ? { ...a, ...patch } : a)) });
