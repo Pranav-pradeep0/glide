@@ -12,7 +12,8 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { checkLinks, forgetLinks } from '@/services/addons/linkCheck';
+import { checkedLinks, checkLinks, forgetLinks } from '@/services/addons/linkCheck';
+import { useIsFocused } from '@react-navigation/native';
 import { useAddonStore } from '@/store/addonStore';
 import {
     autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
@@ -78,6 +79,19 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
             checkLinks(linksToCheck(answers, ranking), ranking.network ?? '');
         }
     }, [answers, ranking, meta]);
+    // Left open: results past their keep time are tested again, checked each minute while the page
+    // shows (owner, 2026-12-08: a page left open showed links that may have stopped working).
+    const focused = useIsFocused();
+    useEffect(() => {
+        if (!focused || !answers || !ranking || isChannel(meta)) { return; }
+        const t = setInterval(() => {
+            const checked = checkedLinks(ranking.network ?? '');
+            if ([...checked.values()].some(c => c.stale)) {
+                checkLinks(linksToCheck(answers, { ...ranking, checked }), ranking.network ?? '');
+            }
+        }, 60_000);
+        return () => clearInterval(t);
+    }, [focused, answers, ranking, meta]);
 
     // After Stop the controller is spent: a Retry gets a new one.
     const fresh = () => {
