@@ -396,7 +396,7 @@ function picks(answers: Answer[], last: LastUsed | undefined, ctx: RankContext, 
 }
 
 export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}, held?: Map<string, string>): SourcesView {
-    const { play, external, ranked, excluded, lastPlayed, trusted, recommended } = picks(answers, last, ctx, held);
+    const { play, external, ranked, excluded, lastPlayed, usable, trusted, recommended } = picks(answers, last, ctx, held);
     const loading = answers.some(a => a.state === 'loading');
     const levels = LEVELS.filter(l => play.some(s => s.quality === l));
     const tabs = levels.length < 2 ? [] : [
@@ -425,8 +425,14 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         loading,
         lastPlayed,
         recommended,
-        // Each row shows the held pick where one is ([holdPicks]).
-        rows: recommendedRows(trusted, ctx).map(r => ({ ...r, pick: recommended.find(p => p.quality === r.quality) ?? r.pick })),
+        // Each row shows the held pick where one is ([holdPicks]). Nothing else works at its quality but
+        // last time's copy (shown above, in Last played): the row shows it too, not "No working source
+        // found" (owner, 2026-12-08).
+        rows: recommendedRows(trusted, ctx).map(r => ({
+            ...r,
+            pick: recommended.find(p => p.quality === r.quality) ?? r.pick
+                ?? (!r.open && usable?.quality === r.quality ? usable : undefined),
+        })),
         tabs,
         tab: shownTab,
         groups,
@@ -484,9 +490,17 @@ export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string
     // addon's sources without sizes rank below the first one's, are never checked, and stay there.
     const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
     // Past its own expiry: no request needed to know.
-    return headsFirst(ranked.filter(s => !dead(s, ctx)), ctx.screen)
-        .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!))
-        .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
+    const order = headsFirst(ranked.filter(s => !dead(s, ctx)), ctx.screen)
+        .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!));
+    // Recommended's rows still without a copy that works and fits go first, one copy per row in turn,
+    // so each row fills in within a few tests, not after a slow server's whole list (Love Actually's
+    // 720p row waited over a minute behind 28 tests, 2026-12-08).
+    const works = (s: Source) => startsInTime(ctx.checked?.get(s.stream.url!)) && fitOf(s, ctx) < 2;
+    const lanes = (ctx.rows ?? PHONE_ROWS).filter(q => !ranked.some(s => s.quality === q && works(s)))
+        .map(q => order.filter(s => s.quality === q));
+    const first: Source[] = [];
+    for (let i = 0; lanes.some(l => i < l.length); i++) { for (const l of lanes) { if (l[i]) { first.push(l[i]); } } }
+    return [...first, ...order.filter(s => !first.includes(s))].map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 
 /**

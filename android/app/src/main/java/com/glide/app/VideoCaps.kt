@@ -18,10 +18,13 @@ object VideoCaps {
     fun read(context: Context): Map<String, Any> {
         val decoders = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }.getOrDefault(emptyArray())
             .filter { !it.isEncoder && hardware(it) }
-        fun tallest(mime: String) = HEIGHTS.firstOrNull { h ->
+        // `profiles`: only decoders that list one of these (10-bit: HEVC Main10, H.264 High10).
+        fun tallest(mime: String, profiles: IntArray? = null) = HEIGHTS.firstOrNull { h ->
             decoders.any { c ->
                 c.supportedTypes.any { it.equals(mime, true) } && runCatching {
-                    c.getCapabilitiesForType(mime).videoCapabilities?.areSizeAndRateSupported(h * 16 / 9, h, 24.0) == true
+                    val caps = c.getCapabilitiesForType(mime)
+                    (profiles == null || caps.profileLevels.any { it.profile in profiles }) &&
+                        caps.videoCapabilities?.areSizeAndRateSupported(h * 16 / 9, h, 24.0) == true
                 }.getOrDefault(false)
             }
         } ?: 0
@@ -30,6 +33,13 @@ object VideoCaps {
         return mapOf(
             "avc" to tallest("video/avc"),
             "hevc" to tallest("video/hevc"),
+            // 10-bit (x265 "10-bit" and every HDR10 copy): many phones decode it, H.264's High10 almost none.
+            "hevc10" to tallest("video/hevc", intArrayOf(
+                MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10,
+                MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10,
+                MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus,
+            )),
+            "avc10" to tallest("video/avc", intArrayOf(MediaCodecInfo.CodecProfileLevel.AVCProfileHigh10)),
             "vp9" to tallest("video/x-vnd.on2.vp9"),
             "av1" to tallest("video/av01"),
             "dv" to (tallest("video/dolby-vision") > 0),

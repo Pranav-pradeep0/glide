@@ -301,6 +301,26 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(bestSource(all, noSeek, { addonId: 'a', url: 'https://1' } as never)?.stream.url).toBe('https://5');
     });
 
+    it('tests: rows still empty first, one copy per row in turn; a row that works waits behind them', () => {
+        const a720 = src('https://6', '720p', 'Film.720p.WEB 💾 700 MB');
+        const list = [done('a', [best.stream, big.stream, small.stream, a720.stream, sd.stream].map(st => ({ ...st })))];
+        // Nothing tested: 1080p, 720p, SD heads, then each row's next copy.
+        expect(linksToCheck(list, {}).map(l => l.url)).toEqual(['https://2', 'https://3', 'https://4', 'https://1', 'https://6']);
+        // 1080p works: 720p's copies come before 1080p's spare one.
+        expect(linksToCheck(list, tried({ 'https://1': 900, 'https://4': 900 })).map(l => l.url)).toEqual(['https://3', 'https://6', 'https://2']);
+    });
+
+    it("only last time's copy works at a quality: its row shows it, not \"No working source found\"", () => {
+        const c = { ...tried({ 'https://1': 900, 'https://3': 900 }) };
+        c.checked.set('https://4', { ok: false } as never);
+        const sd2 = src('https://7', 'SD', 'Film.480p.DVD 💾 400 MB');
+        const list = [done('a', [best.stream, small.stream, sd.stream, sd2.stream].map(st => ({ ...st })))];
+        c.checked.set('https://7', { ok: true, startMs: 900 } as never);
+        const v = sourcesView(list, null, { addonId: 'a', url: 'https://7' } as never, c);
+        expect(v.lastPlayed?.stream.url).toBe('https://7');
+        expect(v.rows.map(r => `${r.quality}:${r.pick?.stream.url ?? 'none'}`)).toEqual(['1080p:https://1', '720p:https://3', 'SD:https://7']);
+    });
+
     it('fixed rows per device: each waits while a copy is untried, then its pick or "No working source found"', () => {
         const rows = (c: Record<string, number | undefined>, more = {}) =>
             sourcesView(answers, null, undefined, { ...tried(c), ...more }).rows.map(r => `${r.quality}:${r.pick?.stream.url ?? (r.open ? '…' : 'none')}`);

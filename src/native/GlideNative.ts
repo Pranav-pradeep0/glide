@@ -55,7 +55,11 @@ export const LOW_MEMORY: boolean = native?.lowMemory ?? false;
  * What the device plays well: per codec the tallest picture its hardware decodes (0: none), a Dolby
  * Vision decoder, an HDR screen. Null on an APK too old to say.
  */
-export interface VideoCaps { avc: number; hevc: number; vp9: number; av1: number; dv: boolean; hdr: boolean; /** Panel height, pixels (0 or missing: unknown). */ screen?: number }
+export interface VideoCaps {
+    avc: number; hevc: number; vp9: number; av1: number; dv: boolean; hdr: boolean;
+    /** Panel height, pixels (0 or missing: unknown). */ screen?: number;
+    /** Tallest 10-bit picture (HEVC Main10, H.264 High10) in hardware; missing on an APK too old to say. */ hevc10?: number; avc10?: number;
+}
 export const VIDEO_CAPS: VideoCaps | null = native?.videoCaps ?? null;
 
 /** The connection now; `metered`: Android counts it as paid-for data (mobile data, a hotspot). */

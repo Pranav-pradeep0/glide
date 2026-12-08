@@ -454,7 +454,13 @@ H.264 Hi10P is rarely hardware-decoded); HLS tested on its sharpest variant only
 than X-Amz/`expire=` and single-use links caught only when the player fails; ~30 tests on one slow
 server keep rows waiting a minute+; ResumeFinder with a failed meta lookup saves under the series id;
 Up next and a hop can both call replace (low); every test result re-ranks (TV perf).
-**Asked the owner:** the only working copy at a quality is Last played → its row says "No working
+**Gaps filled, 2026-12-08 (owner):** 10-bit check (VideoCaps `hevc10`/`avc10` from decoder profile
+lists; a 10-bit or HDR copy above them is ruled out as "1080p HEVC 10-bit not supported": new dim
+words following the existing pattern, not yet on the board's list); tests go row-first (each empty
+row's best untried copy in turn, then the rest) and the waiting queue is re-ordered on every call,
+so new results re-prioritise (The Holiday: rows filled 2-9 s after addons answered); Last played
+shows in its quality's row when nothing else works there (owner agreed).
+**Was asked:** the only working copy at a quality is Last played → its row says "No working
 source found" (rule since 2026-12-06: last played never repeated in Recommended). Recommendation:
 show it in its row too.
 

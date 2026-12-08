@@ -263,6 +263,11 @@ export function checkLinks(links: Link[], net: string) {
         pending.add(key);
         queue.push({ ...link, key });
     }
+    // The newest order wins (it knows the latest results): those still waiting move to it; others
+    // (another title, another connection) keep their order after them.
+    const pos = new Map(links.map((l, i) => [keyOf(net, l.url), i]));
+    const front = queue.filter(j => pos.has(j.key)).sort((a, b) => pos.get(a.key)! - pos.get(b.key)!);
+    queue.splice(0, queue.length, ...front, ...queue.filter(j => !pos.has(j.key)));
     next();
 }
 

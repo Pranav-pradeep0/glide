@@ -185,7 +185,12 @@ export function deviceProblem(caps: VideoCaps | null, s: Source): string | undef
     if (!need) { return undefined; }
     const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
     const has = codec === 'AV1' ? Math.max(caps.av1, 1080) : codec === 'HEVC' ? caps.hevc : codec === 'H.264' ? caps.avc : Math.max(caps.hevc, caps.avc);
-    return has < need ? `${s.quality}${codec ? ` ${codec}` : ''} not supported` : undefined;
+    if (has < need) { return `${s.quality}${codec ? ` ${codec}` : ''} not supported`; }
+    // 10-bit (labelled, or HDR, which is 10-bit): only decoders listing that profile. Unknown codec:
+    // HEVC, as 10-bit copies almost always are. H.264 High10 left to software stutters or fails.
+    const tenBit = s.tags.includes('10-bit') || s.tags.some(t => t === 'HDR' || t === 'HDR10+' || t === 'DV');
+    const has10 = codec === 'H.264' ? caps.avc10 : codec === 'AV1' ? undefined : caps.hevc10;
+    return tenBit && has10 !== undefined && has10 < need ? `${s.quality} ${codec ?? 'HEVC'} 10-bit not supported` : undefined;
 }
 
 /**

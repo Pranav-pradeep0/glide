@@ -168,6 +168,17 @@ describe('device check (§4.1)', () => {
         ['Film.WEB-DL', undefined],
     ])('%s → %s', (title, want) => { expect(check(title)).toBe(want); });
 
+    it('10-bit: only where a hardware decoder lists the profile; an APK too old to say rules nothing out', () => {
+        const box = { ...tv, hevc10: 0, avc10: 0 };
+        const at = (caps: object, title: string) => deviceProblem(caps as never, one({ name: 'A', title }));
+        expect(at(box, 'Film.1080p.BluRay.10bit.x265')).toBe('1080p HEVC 10-bit not supported');
+        expect(at(box, 'Film.1080p.Hi10P.10-bit.H264')).toBe('1080p H.264 10-bit not supported');
+        expect(at(box, 'Film.1080p.WEB-DL.HDR')).toBe('1080p HEVC 10-bit not supported');
+        expect(at(box, 'Film.1080p.BluRay.x265')).toBeUndefined();
+        expect(at({ ...tv, hevc10: 1080, avc10: 0 }, 'Film.1080p.10bit.x265')).toBeUndefined();
+        expect(at(tv, 'Film.1080p.10bit.x265')).toBeUndefined();
+    });
+
     it('sharper than the screen: ranked after the rest (1080p always allowed), never dimmed', () => {
         expect(aboveScreen(one({ name: 'A', title: 'Film.2160p.WEB-DL' }), 720)).toBe(true);
         expect(aboveScreen(one({ name: 'A', title: 'Film.1440p.WEB-DL' }), 1080)).toBe(true);
