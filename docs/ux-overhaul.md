@@ -463,6 +463,20 @@ shows in its quality's row when nothing else works there (owner agreed).
 **Was asked:** the only working copy at a quality is Last played → its row says "No working
 source found" (rule since 2026-12-06: last played never repeated in Recommended). Recommendation:
 show it in its row too.
+**Answered and built:** yes (209d121).
+**Owner's phone check, later 2026-12-08: Recommended "refreshed" on back from the player.** Fixed:
+- The played copy moved to Last played and left its row testing; now held picks may include last
+  played, so its row keeps it until the page is opened again (08badfc).
+- Results older than KEEP_MS (10 min) were deleted, so after a real watch every row went back to
+  testing; now they stay, marked `stale`, while re-tested (dropped after 1 h); closing a series'
+  list (`openSheet`/`closeSheet` changed `round`) asked every addon again; now only the player or
+  Resume (sheet without `page`) starts a new round (8bf2f1f).
+- A page left open never re-tested; now once a minute, while focused, stale results are re-queued
+  (69e001f). Not yet seen on the phone: the owner should leave a film page open ~11 min.
+Rule kept: a row's copy stays while it works (no jumping); a better copy found later shows on the
+next visit. Next: owner's phone check of these three, approve the words "1080p HEVC 10-bit not
+supported" (not on the board's list), the TV test of Recommended v2 (only with the owner there),
+then step 2 of the plan above (board parts 3, 5-9; the two design topics first).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
