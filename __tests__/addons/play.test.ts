@@ -321,6 +321,22 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(v.rows.map(r => `${r.quality}:${r.pick?.stream.url ?? 'none'}`)).toEqual(['1080p:https://1', '720p:https://3', 'SD:https://7']);
     });
 
+    it('back from the player: the copy just played stays in its row while the page is open', () => {
+        const other = src('https://8', '1080p', 'Film.1080p.WEB-DL 💾 2 GB');
+        const list = [done('a', [best.stream, other.stream, small.stream].map(st => ({ ...st })))];
+        const c = tried({ 'https://1': 900 });
+        const held = new Map<string, string>();
+        const row = (last?: string, h = held) => sourcesView(list, null, last ? { addonId: 'a', url: last } as never : undefined, c, h).rows[0];
+        expect(row()?.pick?.stream.url).toBe('https://1');
+        // Played: now Last played; 1080p's other copy is still untried, yet the row keeps it.
+        expect(row('https://1')?.pick?.stream.url).toBe('https://1');
+        // The other copy passes later: the row still keeps it.
+        c.checked.set('https://8', { ok: true, startMs: 900 } as never);
+        expect(row('https://1')?.pick?.stream.url).toBe('https://1');
+        // A new visit (nothing held): the row shows the other tested copy.
+        expect(row('https://1', new Map())?.pick?.stream.url).toBe('https://8');
+    });
+
     it('fixed rows per device: each waits while a copy is untried, then its pick or "No working source found"', () => {
         const rows = (c: Record<string, number | undefined>, more = {}) =>
             sourcesView(answers, null, undefined, { ...tried(c), ...more }).rows.map(r => `${r.quality}:${r.pick?.stream.url ?? (r.open ? '…' : 'none')}`);

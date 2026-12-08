@@ -391,7 +391,8 @@ function picks(answers: Answer[], last: LastUsed | undefined, ctx: RankContext, 
     const other = otherLanguage(trusted, ctx);
     return {
         play, external, ranked, excluded, lastPlayed, usable, trusted,
-        recommended: holdPicks(held, recommendedPicks(trusted, ctx), trusted.filter(s => !other(s)), ctx),
+        // Last played can stay held: back from the player, its row keeps it (2026-12-08).
+        recommended: holdPicks(held, recommendedPicks(trusted, ctx), [...(usable ? [usable] : []), ...trusted.filter(s => !other(s))], ctx),
     };
 }
 
@@ -431,7 +432,7 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         rows: recommendedRows(trusted, ctx).map(r => ({
             ...r,
             pick: recommended.find(p => p.quality === r.quality) ?? r.pick
-                ?? (!r.open && usable?.quality === r.quality ? usable : undefined),
+                ?? (usable?.quality === r.quality && (!r.open || held?.get(r.quality) === usable.stream.url) ? usable : undefined),
         })),
         tabs,
         tab: shownTab,
