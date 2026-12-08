@@ -93,6 +93,17 @@ class PlayerErrorPolicyTest {
     private fun http(code: Int) = HttpDataSource.InvalidResponseCodeException(
         code, null, null, emptyMap(), DataSpec(Uri.EMPTY), ByteArray(0))
 
+    private fun refusal(code: Int, body: String, url: String = "https://pixeldrain.dev/api/file/abc") =
+        HttpDataSource.InvalidResponseCodeException(code, null, null, emptyMap(), DataSpec(Uri.parse(url)), body.toByteArray())
+
+    @Test
+    fun `a server's own limit names its host, an ordinary refusal does not`() {
+        assertEquals("pixeldrain.dev", PlayerErrorPolicy.limitedHost(refusal(403, """{"success":false,"value":"max_concurrent_downloads"}""")))
+        assertEquals("pixeldrain.dev", PlayerErrorPolicy.limitedHost(refusal(403, """{"value":"ip_download_limited_captcha_required"}""")))
+        assertEquals(null, PlayerErrorPolicy.limitedHost(refusal(403, "<Error><Code>ExpiredRequest</Code></Error>", "https://x.r2.cloudflarestorage.com/a")))
+        assertEquals(null, PlayerErrorPolicy.limitedHost(refusal(404, """{"value":"not_found"}""")))
+    }
+
     @Test
     fun `a refused or broken link fails at once, a busy server still retries`() {
         assertTrue(PlayerErrorPolicy.refused(http(403)))

@@ -51,7 +51,7 @@ function ResumeFinder({ navigation, route }: Props) {
             setFound({ meta: m, addonId: r?.addonId });
             const v = r?.meta.videos?.find(x => x.id === videoId);
             const entries = [...useVideoHistoryStore.getState().history.values()];
-            const picked = await AddonService.pick(m, v, lastUsedFor(entries, m), r?.addonId, abort.signal);
+            const picked = await AddonService.pick(m, v, lastUsedFor(entries, m), r?.addonId, abort.signal, rankContext(m));
             if (abort.signal.aborted) { return; }
             if (!picked) { list(); return; }
             // Turns this route into the player; its Resuming screen is drawn the same, at once.

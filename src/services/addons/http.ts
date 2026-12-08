@@ -29,6 +29,11 @@ interface Options {
     /** For logs only: the part of the URL that holds the user's settings stays out. */
     base?: string;
     maxBytes?: number;
+    /**
+     * Ask the addon, not the phone's web cache (React Native keeps answers as long as the addon's
+     * `max-age`). A header: fetch's `cache` option adds `_=<time>` to the address.
+     */
+    fresh?: boolean;
 }
 
 const wait = (ms: number, signal?: AbortSignal) =>
@@ -41,7 +46,7 @@ async function attempt(url: string, o: Options): Promise<unknown> {
     let res: Response;
     try {
         res = await fetchWithTimeout(url, {
-            headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+            headers: { 'User-Agent': USER_AGENT, Accept: 'application/json', ...(o.fresh ? { 'Cache-Control': 'no-cache' } : {}) },
             signal: o.signal,
         }, o.timeoutMs);
     } catch (e) {

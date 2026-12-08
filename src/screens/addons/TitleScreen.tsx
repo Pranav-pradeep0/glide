@@ -142,7 +142,10 @@ export default function TitleScreen({ navigation, route }: Props) {
         [channel, active, channelAddon],
     );
     const addonName = channel ? active?.find(a => a.id === channelAddon)?.manifest.name : undefined;
-    const best = useMemo(() => bestSource(filmSources.answers ?? [], ranking), [filmSources.answers, ranking]);
+    // `last` is a new object each render: its fields decide.
+    const best = useMemo(() => bestSource(filmSources.answers ?? [], ranking, last, filmSources.held),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [filmSources.answers, ranking, last?.url, last?.addonId, last?.bingeGroup, last?.quality, filmSources.held]);
     // Resume from Recents or Continue watching (and a channel): a "Resuming" screen, then last
     // time's source as soon as its addon answers, like Stremio; no title page or source list flashing
     // by. No such source any more: the list, so the user chooses.
@@ -158,7 +161,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         if (!meta || !resuming || !sheet || details?.loading) { return; }
         const video = 'videos' in meta ? meta.videos.find(v => v.id === sheet.videoId) : undefined;
         const abort = new AbortController();
-        AddonService.pick(meta, video, lastRef.current, details?.addonId, abort.signal).then(r => {
+        AddonService.pick(meta, video, lastRef.current, details?.addonId, abort.signal, ranking).then(r => {
             if (abort.signal.aborted) { return; }
             setResumed(sheet.at);
             if (r) {
@@ -360,6 +363,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                         <SourceList
                             meta={meta}
                             answers={filmSources.answers}
+                            held={filmSources.held}
                             last={last}
                             ranking={ranking}
                             notice={sheet?.notice}

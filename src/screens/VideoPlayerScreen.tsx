@@ -97,7 +97,7 @@ import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
 import { AddonService, allAnswers } from '@/services/addons/AddonService';
 import { fallbackParams, refreshedParams, sameFile, withAllBackups, fasterParams, historyKey, insteadParams, sourceLine, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
-import { forgetLinks, LinkChecks, markNoSeek } from '@/services/addons/linkCheck';
+import { LinkChecks, markFailed, markNoSeek } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
 import { PlayRecord, rankContext } from '@/services/addons/playRecord';
@@ -158,6 +158,8 @@ const LONG_STALL_MS = 10_000;
 const BUFFER_PROMPT_MS = 20_000;
 /** A source that won't start: seconds the notice shows before the next one plays. */
 const SWITCH_DELAY_S = 5;
+/** Native's error for a server past its own limit (PixelDrain's 403 codes), then `@host`. */
+const HOST_LIMITED = 'source_host_limited@';
 /** Links already asked again after a refusal (this session): a fresh link refused too moves on. */
 const askedAgain = new Set<string>();
 /** Buffering this soon after a seek is the seek's own wait. */
@@ -715,30 +717,40 @@ export default function VideoPlayerScreen({ route }: Props) {
     // A network video: the sources' background tests wait, so they don't take its bandwidth.
     useEffect(() => (isNetworkStream ? LinkChecks.hold() : undefined), [isNetworkStream]);
     // The play record (docs/ux-overhaul.md §5): a minute played marks it worked. A failure to start
-    // (below) or a switch within 2 minutes of playing isn't kept: the link is just tested again the
-    // next time the list shows (free servers come back). The first outcome of a play counts.
+    // (below) or a switch within 2 minutes of playing skips the link for 2 minutes, then it is tested
+    // again before it can be picked (owner, 2026-12-08: free servers come back, but it was re-picked
+    // within seconds). The first outcome of a play counts. `host`: refused for its server's own limit.
     const outcomeNoted = useRef(false);
-    const noteOutcome = useCallback((worked: boolean) => {
+    const noteOutcome = useCallback((worked: boolean, host?: string) => {
         if (!addon || isChannel(addon) || outcomeNoted.current) { return; }
         outcomeNoted.current = true;
-        trace('play', `outcome: ${worked ? 'worked' : "didn't work, link will be tested again"} ${short(videoPath)}`);
+        trace('play', `outcome: ${worked ? 'worked' : "didn't work, skipped for 2 min"} ${short(videoPath)}`);
         const { addonId, bingeGroup, releaseGroup, quality } = addon;
-        if (worked) { PlayRecord.noteWorked(`${addon.type}/${addon.metaId}`, { addonId, bingeGroup, releaseGroup, quality }); } else { forgetLinks([videoPath]); }
+        if (worked) { PlayRecord.noteWorked(`${addon.type}/${addon.metaId}`, { addonId, bingeGroup, releaseGroup, quality }); } else { markFailed(videoPath, network().kind, host); }
     }, [addon, videoPath]);
 
-    // Where it first played: "worked" is a minute played from there, not a resume point past it.
+    // Where and when it first played: "worked" is a minute played from there, not a resume point past
+    // it, and a minute of time too (a seek ahead read as a minute after 14 s, 2026-12-07).
     const playedFrom = useRef<number | null>(null);
+    const playedAt = useRef(0);
+    // The connection it opened on: a play that moved (Wi-Fi to mobile) says nothing about either.
+    const netAtOpen = useRef(network().kind);
     useEffect(() => {
-        if (player.state.isVideoLoaded && playedFrom.current === null) { playedFrom.current = player.currentTimeRef.current; }
+        if (player.state.isVideoLoaded && playedFrom.current === null) {
+            playedFrom.current = player.currentTimeRef.current;
+            playedAt.current = Date.now();
+        }
     }, [player.state.isVideoLoaded, player.currentTimeRef]);
     const savePlaybackProgress = useCallback((atExit = false) => {
         if (!videoPath || !videoName) {return;}
-        if (playedFrom.current !== null && player.currentTimeRef.current - playedFrom.current >= 60) { noteOutcome(true); }
+        const ranAMinute = playedFrom.current !== null && player.currentTimeRef.current - playedFrom.current >= 60
+            && Date.now() - playedAt.current >= 60_000;
+        if (ranAMinute) { noteOutcome(true); }
         // The link's speed, for ranking the next title's sources; a local server's says nothing.
         // Only from a play that ran a minute: a failed or cancelled start reads a dying server, not the line.
-        const ranAMinute = playedFrom.current !== null && player.currentTimeRef.current - playedFrom.current >= 60;
-        if (atExit && addon && ranAMinute && player.downloadBpsRef.current > 0 && !/^https?:\/\/(127\.|localhost|\[::1\])/i.test(videoPath)) {
-            PlayRecord.noteSpeed(player.downloadBpsRef.current, network().kind);
+        const kind = network().kind;
+        if (atExit && addon && ranAMinute && kind === netAtOpen.current && player.downloadBpsRef.current > 0 && !/^https?:\/\/(127\.|localhost|\[::1\])/i.test(videoPath)) {
+            PlayRecord.noteSpeed(player.downloadBpsRef.current, kind);
         }
 
         // Before the stream check: Stremio's videos are streams, and it keeps their progress.
@@ -1240,16 +1252,20 @@ export default function VideoPlayerScreen({ route }: Props) {
     useEffect(() => {
         if (!why) { return; }
         if (errorText === 'source_no_ranges') { markNoSeek(videoPath); }
-        noteOutcome(false);
+        // PixelDrain-style limits (native `source_host_limited@host`): every link on that server waits.
+        noteOutcome(false, errorText?.startsWith(HOST_LIMITED) ? errorText.slice(HOST_LIMITED.length) : undefined);
     }, [why, errorText, videoPath, noteOutcome]);
     // Mid-film an error keeps its card: another source could change the audio or subtitles.
     const atStart = !!addon && !!why && (!started || isChannel(addon));
     // Backups as of the failure: the slower addons may have answered since it started.
+    // The film's own length when known, so the backups' fit isn't judged at a guessed 120 / 45 min.
     const params = useMemo(() => (why && addon ? withAllBackups(route.params, allAnswers(route.params.videoPath),
-        rankContext({ type: addon.type, id: addon.metaId })) : route.params), [why, addon, route.params]);
-    // A refused link is often only old (links expire within minutes): ask its addon once more for
-    // the same file before moving on. Once per link, so a fresh link refused too moves on.
-    const refused = atStart && errorText === 'ERROR_CODE_IO_BAD_HTTP_STATUS' && !!addon && !isChannel(addon) && !askedAgain.has(videoPath);
+        rankContext({ type: addon.type, id: addon.metaId, runtime: durationShared.value > 0 ? `${Math.round(durationShared.value / 60)} min` : undefined }))
+        : route.params), [why, addon, route.params, durationShared]);
+    // A refused link may be old (HdHub hands out links past their expiry): ask its addon once more for
+    // the same file before moving on, mid-film too (the next player opens at the place). Once per
+    // link, so a fresh link refused too moves on. Not for a server's own limit: asking again won't help.
+    const refused = !!why && errorText === 'ERROR_CODE_IO_BAD_HTTP_STATUS' && !!addon && !isChannel(addon) && !askedAgain.has(videoPath);
     const [asking, setAsking] = React.useState(false);
     const refreshing = refused || asking;
     // Cancelled only when this player closes: `refused` turns false as soon as the ask starts.
@@ -1259,7 +1275,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         if (!refused || !addon) { return; }
         askedAgain.add(videoPath);
         setAsking(true);
-        AddonService.fresh(addon.type, addon.videoId, addon.addonId, freshAbort.current.signal).then(streams => {
+        AddonService.fresh(addon.type, addon.metaId, addon.videoId, addon.addonId, freshAbort.current.signal).then(streams => {
             const s = sameFile(streams, addon, videoPath);
             trace('play', s ? `refused: fresh link from ${addon.addonName} ${short(s.url)}` : `refused: no fresh link from ${addon.addonName}`);
             if (s) { hopToRef.current(refreshedParams(route.params, s)); } else { setAsking(false); }
@@ -1282,10 +1298,14 @@ export default function VideoPlayerScreen({ route }: Props) {
     const hopToRef = useRef(hopTo);
     useEffect(() => { hopToRef.current = hopTo; }, [hopTo]);
     const [left, setLeft] = React.useState<number | null>(null);
+    const instant = errorText === 'ERROR_CODE_IO_BAD_HTTP_STATUS' || !!errorText?.startsWith(HOST_LIMITED);
     useEffect(() => {
         if (!hop) { return; }
         if (__DEV__) { console.log(`[Addons] Source failed (${hop.addon?.tries?.why}), next: try ${hop.addon?.tries?.n} of ${hop.addon?.tries?.of}`); }
         if (!autoNext) { return; }
+        // Refused (an HTTP error, a server's limit): nothing to read in a countdown, the next goes now.
+        // Three refusals in a row took 77 s to play anything (2026-12-07).
+        if (instant) { hopToRef.current(hop); return; }
         let n = SWITCH_DELAY_S;
         const id = setInterval(() => {
             n -= 1;
@@ -1294,7 +1314,7 @@ export default function VideoPlayerScreen({ route }: Props) {
             hopToRef.current(hop);
         }, 1000);
         return () => { clearInterval(id); setLeft(null); };
-    }, [hop, autoNext]);
+    }, [hop, autoNext, instant]);
     // The error card's "Try instead": the next source left (board page 2).
     const instead = hop ? undefined : params.addon?.fallback?.[0];
     const switching = hop?.addon?.tries ? switchText(hop.addon, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;

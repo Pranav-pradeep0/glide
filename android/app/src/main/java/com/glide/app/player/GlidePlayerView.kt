@@ -52,6 +52,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import com.glide.app.smb.SmbAwareDataSource
@@ -1588,6 +1589,9 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "player error ${error.errorCodeName}", error)
             t("ERROR ${error.errorCodeName} (${error.errorCode}): ${generateSequence<Throwable>(error) { it.cause }.joinToString(" <- ") { "${it.javaClass.simpleName}: ${it.message?.take(120)}" }} retries=$ioRetries offline=${offline()} ${where()}")
+            val refusal = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+            val limitedHost = refusal?.let { PlayerErrorPolicy.limitedHost(it) }
+            refusal?.let { t("  refused ${it.responseCode} by ${it.dataSpec.uri.host}: ${String(it.responseBody, Charsets.UTF_8).take(200).replace('\n', ' ')}") }
 
             // An addon's "still downloading" clip: no retry brings the file sooner. JS offers
             // another source.
@@ -1697,6 +1701,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 putString("error", when {
                     denied -> "LOCAL_NETWORK_DENIED"
                     PlayerErrorPolicy.sourceAppStopped(error.errorCode, sourceUri) -> "SOURCE_APP_STOPPED"
+                    // The server's own limit: JS skips its links for a while instead of asking again.
+                    limitedHost != null -> "source_host_limited@$limitedHost"
                     else -> error.errorCodeName
                 })
             })

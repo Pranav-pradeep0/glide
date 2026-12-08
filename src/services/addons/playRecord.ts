@@ -32,8 +32,16 @@ export function split(list: Outcome[], now: number): { worked: PlayedSource[] } 
     return { worked: list.filter(x => x.worked && now - x.at < DAYS_30) };
 }
 
-/** The speed to rank by: the average of the last few plays' measured speeds, bytes/s. Pure. */
-export const averageSpeed = (speeds: number[]) => (speeds.length ? speeds.reduce((a, b) => a + b, 0) / speeds.length : undefined);
+/**
+ * The speed to rank by: the middle of the last few plays' speeds, bytes/s. Pure. Not the average: one
+ * slow server (2.2 Mbps among 40-55 on one line, 2026-12-07) dragged it down for every title.
+ */
+export function usualSpeed(speeds: number[]): number | undefined {
+    if (!speeds.length) { return undefined; }
+    const s = [...speeds].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
 
 export const playedSource = (s: Source): PlayedSource =>
     ({ addonId: s.addonId, bingeGroup: s.stream.bingeGroup, releaseGroup: s.releaseGroup, quality: s.quality });
@@ -57,7 +65,7 @@ export const PlayRecord = {
         trace('speed', `saved this play's speed on ${kind}: ${mbps(bps)}`);
         store.set(`speeds:${kind}`, JSON.stringify([...read<number[]>(`speeds:${kind}`, []), bps].slice(-SPEEDS)));
     },
-    speed: (kind: Network['kind']) => averageSpeed(read<number[]>(`speeds:${kind}`, [])),
+    speed: (kind: Network['kind']) => usualSpeed(read<number[]>(`speeds:${kind}`, [])),
 };
 
 /** "148 min", "2h 28min", "45" → minutes; undefined when it doesn't say. Pure. */
@@ -74,26 +82,20 @@ export const onPaidData = (net: Network = network()) => net.kind === 'mobile' ||
 export const dataSaverStatus = (on: boolean, net: Network): string | undefined =>
     !on ? undefined : onPaidData(net) ? 'In use now: mobile data' : net.kind === 'wifi' ? 'Not in use on Wi-Fi' : undefined;
 
+/** The connection's speed to rank by: real plays' usual speed on it, else a guess for its kind. Pure. */
+export const connectionSpeed = (kind: string, usual: number | undefined) =>
+    usual ?? (kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED);
+
+const traced = (kind: string, usual: number | undefined) => {
+    const bps = connectionSpeed(kind, usual);
+    traceChange('rank', 'speed', () => `connection ${kind}: using ${mbps(bps)} (${usual ? 'usual of past plays' : 'no plays yet: a guess'})`);
+    return bps;
+};
+
 /**
  * What the ranking needs for one title (§4): this device, this title's record, this connection
  * (`net`: pass [useNetwork]'s so a change re-ranks), the links tried so far.
  */
-/**
- * The connection's speed: at least the fastest link measured on it just now. Never measured on this
- * kind of connection: a guess, but on mobile data two links timed replace it (a 1-2 Mbps phone
- * line read as 8 Mbps put 1080p first).
- */
-export function connectionSpeed(kind: string, usual: number | undefined, measured: number[]): number {
-    if (usual === undefined && kind === 'mobile' && measured.length >= 2) { return Math.max(...measured); }
-    return Math.max(usual ?? (kind === 'mobile' ? ASSUMED_MOBILE_SPEED : ASSUMED_SPEED), ...measured);
-}
-
-const traced = (kind: string, usual: number | undefined, measured: number[]) => {
-    const bps = connectionSpeed(kind, usual, measured);
-    traceChange('rank', 'speed', () => `connection ${kind}: using ${mbps(bps)} (usual from past plays ${mbps(usual)}, ${measured.length} links measured, fastest ${mbps(measured.length ? Math.max(...measured) : undefined)})`);
-    return bps;
-};
-
 export function rankContext(meta: { type: string; id: string; runtime?: string }, net: Network = network()): RankContext {
     const checked = checkedLinks(net.kind);
     return {
@@ -106,7 +108,7 @@ export function rankContext(meta: { type: string; id: string; runtime?: string }
         hdr: VIDEO_CAPS?.hdr,
         // Unknown length: a typical one, so size still says what the connection can carry.
         runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),
-        speedBps: traced(net.kind, PlayRecord.speed(net.kind), [...checked.values()].flatMap(c => (c.bps ? [c.bps] : []))),
+        speedBps: traced(net.kind, PlayRecord.speed(net.kind)),
         saveData: onPaidData(net) && useAddonStore.getState().dataSaver,
         screen: VIDEO_CAPS?.screen,
         network: net.kind,

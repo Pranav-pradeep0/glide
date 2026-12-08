@@ -24,7 +24,7 @@ export interface RankContext {
     hdr?: boolean;
     /** Film or episode length, minutes; with `speedBps` turns size into a bitrate check. None: no check. */
     runtimeMin?: number;
-    /** Measured download speed on this kind of connection, bytes per second. None: [ASSUMED_SPEED]. */
+    /** The usual speed of real plays on this kind of connection, bytes per second. None: [ASSUMED_SPEED]. */
     speedBps?: number;
     /** Data saver on mobile data: the smallest file first at each quality. Nothing is hidden. */
     saveData?: boolean;
@@ -50,10 +50,11 @@ export const ASSUMED_SPEED = 25e6 / 8;
 /** Mobile data until one is measured: 8 Mbps, a cautious 4G figure. */
 export const ASSUMED_MOBILE_SPEED = 8e6 / 8;
 /**
- * A source fits when the video needs at most this share of the connection's speed: the rest is
- * room for the speed to dip and for seeking. At 80% a source played fine on paper and stalled.
+ * A source fits when the video needs at most this share of the usual speed of real plays. Against
+ * mid-film reads of 61 files (2026-12-08), 1.0 misjudged fewest (11; 0.7: 14; 0.5: 19): the usual
+ * speed is already what servers deliver, dips included.
  */
-export const HEADROOM = 0.5;
+export const HEADROOM = 1;
 
 /**
  * A link tried ([checkLink]): it answered with video (unknown: no answer in time), the file's real
@@ -64,21 +65,45 @@ export interface LinkCheck extends FileFacts {
     bytes?: number;
     /** Milliseconds until the first video arrived: how soon the picture can start. */
     startMs?: number;
-    /** The video's own link (after redirects; a stream's first piece): what a speed test reads. */
+    /** The video's own link (after redirects; a stream's first piece). */
     media?: string;
     /** A stream's bitrate from its playlist, bits per second. */
     bitrate?: number;
-    /** The link's measured speed, bytes per second ([measureSpeed]); 0: too slow to measure. */
-    bps?: number;
-    /** Its speed test ran, even if it couldn't measure (`bps` then unknown, not slow): not run again. */
-    timed?: boolean;
+    /** Dead for now, not for good: refused (403/429/5xx twice) or failed to play. Tested again after [FAIL_MS]. */
+    refused?: boolean;
+    /** The host refused for a limit of its own (PixelDrain): all its links wait [FAIL_MS]. */
+    limited?: string;
+}
+
+/** A refused or failed link (and a host past its limit) ranks last this long, then is tested again (owner, 2026-12-08). */
+export const FAIL_MS = 2 * 60_000;
+
+/**
+ * When a signed link stops working, epoch ms: S3/R2's `X-Amz-Date` + `X-Amz-Expires` (refused from
+ * the second it passes, tested 2026-12-08), Google's `expire=`. Undefined: the link doesn't say. Pure.
+ */
+export function expiresAt(url?: string): number | undefined {
+    if (!url) { return undefined; }
+    const d = /[?&]X-Amz-Date=(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/i.exec(url);
+    const e = /[?&]X-Amz-Expires=(\d+)/i.exec(url);
+    if (d && e) { return Date.UTC(+d[1], +d[2] - 1, +d[3], +d[4], +d[5], +d[6]) + Number(e[1]) * 1000; }
+    const g = /[?&]expire=(\d{10})(?:&|$)/.exec(url);
+    return g ? Number(g[1]) * 1000 : undefined;
+}
+
+// ponytail: the device's clock; phones and TVs set theirs from the network. A clock hours off would
+// call live links expired: compare with an addon answer's Date header if that is ever seen.
+const expired = (url: string | undefined, now: number) => (expiresAt(url) ?? Infinity) <= now;
+
+/** Won't play now: its link is past its own expiry, or tried and dead (for now or for good). */
+export function dead(s: Source, ctx: RankContext, now = Date.now()): boolean {
+    const c = ctx.checked?.get(s.stream.url!);
+    return c?.ok === false || expired(s.stream.url, now) || expired(c?.media, now);
 }
 
 /** The file a video link reads: the same file whatever its query (`?download`, a signature). */
 export const fileOf = (media: string) => media.split(/[?#]/)[0];
 
-/** Media3 plays a stream whose bitrate is at most this share of the measured speed. */
-export const MEASURED_HEADROOM = 0.7;
 /** A typical bitrate, bits per second, when neither size nor playlist says (a stream, a sizeless file). */
 const TYPICAL_BITRATE: Record<string, number> = { '4K': 25e6, '1440p': 14e6, '1080p': 8e6, '720p': 4e6, SD: 1.5e6 };
 
@@ -89,12 +114,6 @@ export function rateOf(s: Source, check: LinkCheck | undefined, runtimeMin?: num
     if (check?.bitrate) { return check.bitrate / 8; }
     return TYPICAL_BITRATE[s.quality] ? TYPICAL_BITRATE[s.quality] / 8 : undefined;
 }
-
-/** Measured fast enough to play it through: a speed test against what the video needs. */
-export const carries = (s: Source, check: LinkCheck | undefined, runtimeMin?: number) => {
-    const rate = rateOf(s, check, runtimeMin);
-    return !!check?.bps && rate !== undefined && rate <= check.bps * MEASURED_HEADROOM;
-};
 
 /**
  * The player gives up on a source with no picture after 15 s and needs about 1 s of video to start
@@ -182,22 +201,20 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
 /** The ordered checks of §4.2: each one only breaks the previous one's ties. Lower sorts first. */
 function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number, spoken: boolean): number[] {
     const check = ctx.checked?.get(s.stream.url!);
-    const failed = check?.ok === false;
-    // Tried and no video in time: it won't start before the player gives up.
+    const failed = dead(s, ctx);
+    // Tried and no video in time: it won't start before the player gives up. How much sooner than
+    // 10 s isn't ranked: the same link started in 4, 15 and 21 s within 25 s (2026-12-07).
     const late = !!check && check.ok !== false && !startsInTime(check);
-    // Within a quality, the sooner it starts the better, in steps (a few hundred ms is noise); not tried yet: between.
-    const start = !check || check.startMs === undefined ? 2 : check.startMs <= 1500 ? 0 : check.startMs <= 4000 ? 1 : 3;
     const bytes = check?.bytes ?? s.bytes;
     const worked = !failed && ctx.worked?.some(p => matches(s, p));
     const lang = !ctx.language || (!s.languages.length && !s.multi) || s.multi || s.languages.includes(ctx.language) ? 0 : 1;
     // An upscale says Blu-ray or WEB but is a stretched smaller copy: rank it as unknown.
     const type = s.tags.includes('Upscaled') ? -1 : SOURCE_TYPES.findIndex(t => s.tags.includes(t));
-    // Fits with room to spare (0), size unknown (1), too heavy (2): against the link's own measured
-    // speed when tested (servers differ more than connections), else the connection's.
-    // What it needs, known (size or playlist) only: a typical rate is a guess, for the speed test.
+    // Fits the usual speed of real plays (0), size unknown (1), too heavy (2). A 1 MB speed test
+    // was dropped: it misjudged as often as "everything fits" (2026-12-08).
+    // What it needs, known (size or playlist) only: a typical rate is a guess.
     const need = ctx.runtimeMin && bytes ? bytes / (ctx.runtimeMin * 60) : check?.bitrate ? check.bitrate / 8 : undefined;
     const fit = !ctx.runtimeMin ? 0
-        : check?.bps !== undefined ? (carries(s, check, ctx.runtimeMin) ? 0 : 2)
         : ctx.unknownFits ? 0
         : need === undefined ? 1
         : need <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
@@ -216,7 +233,6 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number,
         // out what can't play, and breaks ties within a quality.
         level(s),
         spoken ? 0 : lang,
-        start,
         // Among those too heavy, the lighter stalls less. Data saver: the smallest at each quality.
         fit === 2 ? need! : ctx.saveData ? bytes ?? Infinity : 0,
         worked ? 0 : 1,

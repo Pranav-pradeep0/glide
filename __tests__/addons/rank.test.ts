@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { parseStreams } from '../../src/services/addons/parse';
 import { buildSources, describe as describeSource } from '../../src/services/addons/streams';
 import { aboveScreen, deviceProblem, rankSources } from '../../src/services/addons/rank';
-import { bestSource, linksToCheck, linksToMeasure, nextSources, playerParams, sourcesView, withAllBackups } from '../../src/services/addons/play';
+import { bestSource, linksToCheck, nextSources, playerParams, sourcesView, withAllBackups } from '../../src/services/addons/play';
 
 const one = (s: object) => describeSource('a', 'A', parseStreams({ streams: [{ url: 'https://x/1', ...s }] })[0]);
 let n = 0;
@@ -79,8 +79,8 @@ describe('ranking (§4.1–4.2)', () => {
     it('puts a dead link, or one the connection cannot carry, below every level', () => {
         const f = [src('a', '4k', '', { bingeGroup: 'g1' }), src('a', '1080p')];
         expect(order(f, { checked: new Map([[f[0].streams[0].url, { ok: false }]]) })).toEqual(['1080p', '4k']);
-        // 2 h on 25 Mbps, half of it usable: 15 GB needs ~17 Mbps (too much), 8 GB ~9, 4 GB ~4.4.
-        expect(order([src('a', '4k', '💾 15 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['1080p', '4k']);
+        // 2 h on 25 Mbps (all of it, 2026-12-08): 30 GB needs ~33 Mbps (too much), 15 GB ~17, 4 GB ~4.4.
+        expect(order([src('a', '4k', '💾 30 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['1080p', '4k']);
         expect(order([src('a', '4k', '💾 8 GB'), src('a', '1080p', '💾 4 GB')], { runtimeMin: 120 })).toEqual(['4k', '1080p']);
         // Unknown size is a guess: after one known to fit, before one known not to.
         expect(order([src('a', '4k'), src('a', '1080p', '💾 4 GB'), src('a', '4k big', '💾 60 GB')], { runtimeMin: 120 }))
@@ -132,9 +132,9 @@ describe('ranking (§4.1–4.2)', () => {
 
     it("prefers the better source type, then the addon's own order, never the bigger file", () => {
         expect(order([src('a', '1080p WEBRip'), src('a', '1080p Remux'), src('a', '1080p WEB-DL')])).toEqual(['1080p Remux', '1080p WEB-DL', '1080p WEBRip']);
-        // 120 min at 1 MB/s, half usable: only 1 GB (~0.14 MB/s) fits; 4 GB needs ~0.56 MB/s.
+        // 120 min at 1 MB/s: 4 GB (~0.56 MB/s) and 1 GB fit, in the addon's order; 20 GB (~2.8 MB/s) doesn't.
         expect(order([src('a', '1080p big', '💾 20 GB'), src('a', '1080p small', '💾 4 GB'), src('a', '1080p tiny', '💾 1 GB')], { runtimeMin: 120, speedBps: 1e6 }))
-            .toEqual(['1080p tiny', '1080p small', '1080p big']);
+            .toEqual(['1080p small', '1080p tiny', '1080p big']);
         // The connection beats the source type: a Remux it can't carry goes below a WEB-DL it can.
         expect(order([src('a', '1080p Remux', '💾 40 GB'), src('a', '1080p WEB-DL', '💾 8 GB')], { runtimeMin: 120 }))
             .toEqual(['1080p WEB-DL', '1080p Remux']);
@@ -224,19 +224,6 @@ describe('fallback order and link checks', () => {
         const ctx = { runtimeMin: 120, checked: new Map(buildSources([first]).play.map(s => [s.stream.url!, { ok: true }])) };
         expect(linksToCheck([first, later], ctx).map(l => l.url)).toEqual([buildSources([later]).play[0].stream.url]);
     });
-
-    it("speed-tests each quality's pick, one file once (Everything Everywhere: 4 of 8 tests on one file)", () => {
-        const answers = [answer('a', ['1080p same', '💾 9 GB']), answer('b', ['1080p same again', '💾 9 GB'], ['720p other', '💾 1 GB'], ['720p more', '💾 1 GB'])];
-        const [a, b, other, more] = buildSources(answers).play.map(s => s.stream.url!);
-        const checked = new Map<string, object>([
-            [a, { ok: true, startMs: 900, media: 'https://pd/file/X?download', bps: 0, timed: true }],
-            [b, { ok: true, startMs: 900, media: 'https://pd/file/X' }],
-            [other, { ok: true, startMs: 900, media: 'https://pd/file/Y' }],
-            [more, { ok: true, startMs: 900, media: 'https://pd/file/Z' }],
-        ]);
-        // 1080p: its file was measured (as another link), so it is not tested again; 720p: its best copy only.
-        expect(linksToMeasure(answers, { runtimeMin: 120, checked: checked as never })).toEqual([{ url: other, headers: undefined }]);
-    });
 });
 
 describe('Data saver shows where it applies', () => {
@@ -247,7 +234,7 @@ describe('Data saver shows where it applies', () => {
     const answers = [answer(['1080p big', '💾 4 GB'], ['1080p small', '💾 1 GB'], ['720p', '💾 600 MB'], ['SD', '💾 300 MB'])];
 
     it('Data saver puts the smaller copy first at its quality', () => {
-        const checked = new Map(buildSources(answers).play.map(s => [s.stream.url!, { ok: true, startMs: 800, bps: 1e8 }]));
+        const checked = new Map(buildSources(answers).play.map(s => [s.stream.url!, { ok: true, startMs: 800 }]));
         expect(sourcesView(answers, null, undefined, { saveData: true, checked }).recommended[0].stream.name).toBe('1080p small');
         expect(sourcesView(answers, null, undefined, { checked }).recommended[0].stream.name).toBe('1080p big');
     });

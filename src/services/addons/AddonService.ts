@@ -5,6 +5,7 @@ import { AddonError, getJson, TIMEOUTS } from './http';
 import { cacheMs, parseManifest, parseMeta, parseMetas, parseStreams, parseSubtitles } from './parse';
 import { discoverRows, handles, needsSetup, nextSkip, searchRows, takePage, targets } from './route';
 import { autoPick, type Answer } from './play';
+import type { RankContext } from './rank';
 import type { LastUsed, Source } from './streams';
 import type { ActiveAddon, Manifest, Meta, MetaPreview, Row, Stream, Subtitle, Video } from './types';
 import { baseOf, hostOf, normalizeLink, resourceUrl } from './url';
@@ -196,7 +197,8 @@ export const AddonService = {
         const t0 = Date.now();
         trace('addons', `asking ${asked.map(a => a.addon.manifest.name).join(', ')} for ${type} ${videoId}`);
         await Promise.all(asked.map(({ addon, id }) =>
-            getJson(resourceUrl(addon.base, 'stream', type, id), { timeoutMs: TIMEOUTS.stream, signal, base: addon.base }).then(
+            // Never from the phone's web cache: HdHub allows 4 h, and its links expire sooner (2026-12-08).
+            getJson(resourceUrl(addon.base, 'stream', type, id), { timeoutMs: TIMEOUTS.stream, signal, base: addon.base, fresh: true }).then(
                 json => {
                     const streams = parseStreams(json);
                     trace('addons', `${addon.manifest.name} answered ${streams.length} sources in ${Date.now() - t0}ms`);
@@ -210,9 +212,13 @@ export const AddonService = {
     },
 
     /** One addon's sources asked again (a refused link is often only old); [] if it fails. */
-    async fresh(type: string, videoId: string, addonId: string, signal?: AbortSignal): Promise<Stream[]> {
+    async fresh(type: string, metaId: string, videoId: string, addonId: string, signal?: AbortSignal): Promise<Stream[]> {
         let out: Stream[] = [];
-        await AddonService.streams(type, videoId, { only: addonId }, r => { if ('streams' in r) { out = r.streams; } }, signal);
+        // The title's details (kept in memory): an addon reached through an IMDb bridge (Kitsu, TMDB
+        // ids) is asked by the bridged id, as the first time.
+        const found = await AddonService.meta(type, metaId, signal).catch(() => null);
+        const video = found?.meta.videos?.find(v => v.id === videoId);
+        await AddonService.streams(type, videoId, { only: addonId, meta: found?.meta, video, metaAddonId: found?.addonId }, r => { if ('streams' in r) { out = r.streams; } }, signal);
         return out;
     },
 
@@ -221,7 +227,7 @@ export const AddonService = {
      * `bingeGroup`, else same addon and quality) as soon as its addon answers, else the only one.
      * Null: let the user choose.
      */
-    pick(meta: Meta | MetaPreview, video: Video | undefined, last: LastUsed | undefined, metaAddonId?: string, signal?: AbortSignal): Promise<Picked | null> {
+    pick(meta: Meta | MetaPreview, video: Video | undefined, last: LastUsed | undefined, metaAddonId?: string, signal?: AbortSignal, ctx?: RankContext): Promise<Picked | null> {
         let answers: Answer[] = [];
         let picked: Source | undefined;
         // Leaving once it has picked doesn't stop the slower addons: their sources are the backups.
@@ -233,13 +239,13 @@ export const AddonService = {
                 onStart: asked => { answers = asked.map(a => ({ ...a, state: 'loading' })); },
             }, r => {
                 answers = answers.map(a => (a.addonId !== r.addonId ? a : 'error' in r ? { ...r, state: 'error' } : { ...r, state: 'done' }));
-                const p = picked ?? autoPick(answers, last, true);
+                const p = picked ?? autoPick(answers, last, true, ctx);
                 if (p && !picked) {
                     trace('play', `resume pick: ${p.addonName} ${p.quality} ${short(p.stream.url)} (last time: ${last?.addonId ?? '-'} ${last?.bingeGroup ?? last?.quality ?? ''}); ${answers.filter(a => a.state === 'loading').length} addons still answering`);
                     picked = p; resolve({ source: p, answers });
                 }
             }, own.signal).then(() => {
-                const p = picked ?? autoPick(answers, last, true);
+                const p = picked ?? autoPick(answers, last, true, ctx);
                 if (p) { late = { url: p.stream.url!, answers }; trace('play', `all addons answered for the pick: ${answers.map(a => `${a.addonName}=${a.state}`).join(' ')}`); }
                 if (!p) { trace('play', 'resume pick: last source not found, showing the list'); }
                 resolve(p && { source: p, answers });

@@ -12,10 +12,10 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { LinkChecks, checkLinks, forgetLinks, measureLinks } from '@/services/addons/linkCheck';
+import { LinkChecks, checkLinks, forgetLinks } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import {
-    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, linksToMeasure, qualityLabel, sourcesView, type Answer, type SourcesView,
+    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
 } from '@/services/addons/play';
 import type { RankContext } from '@/services/addons/rank';
 import type { LastUsed, Source } from '@/services/addons/streams';
@@ -38,22 +38,31 @@ const videoOf = (meta: Meta | MetaPreview, videoId: string) =>
 export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonId: string | undefined, enabled: boolean, round?: number, ranking?: RankContext) {
     const [answers, setAnswers] = useState<Answer[] | null>(null);
     const abort = useRef<AbortController | null>(null);
+    // What the list shows on top and Play plays, per quality: kept while it stays good ([holdPicks]);
+    // shared by the title page's Play and the list, and new with each round of answers.
+    const [held] = useState(() => new Map<string, string>());
+    // The meta by reference: a new copy of the same title (its details arriving) asked every addon a
+    // second time, 300 ms after the first (2026-12-07).
+    const metaRef = useRef(meta);
+    useEffect(() => { metaRef.current = meta; }, [meta]);
     const video = videoOf(meta, videoId);
 
     // Answers land in the slot `onStart` made for their addon, so the order is the user's.
     const ask = useCallback((only?: string) => {
         const signal = abort.current?.signal;
+        const m = metaRef.current;
         const answer = (a: Answer) => setAnswers(list => list?.map(x => (x.addonId === a.addonId ? a : x)) ?? null);
-        AddonService.streams(meta.type, videoId, {
-            meta,
-            video,
+        if (!only) { held.clear(); }
+        AddonService.streams(m.type, videoId, {
+            meta: m,
+            video: videoOf(m, videoId),
             metaAddonId,
             only,
             onStart: asked => setAnswers(list => (only ? list : asked.map(a => ({ ...a, state: 'loading' })))),
         }, r => answer('error' in r ? { ...r, state: 'error' } : { ...r, state: 'done' }), signal).catch(e => {
             if (!isAbortError(e) && !signal?.aborted) { console.warn('[Addons] Sources failed:', e); }
         });
-    }, [videoId, meta, video, metaAddonId]);
+    }, [videoId, metaAddonId, held]);
 
     useEffect(() => {
         if (!enabled) { return; }
@@ -67,8 +76,6 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     useEffect(() => {
         if (answers && ranking && !isChannel(meta)) {
             checkLinks(linksToCheck(answers, ranking, ranking.saveData ? 3 : Infinity), ranking.network ?? '');
-            // The best that started in time get a 1 MB speed test (Data saver on mobile data: fewer).
-            measureLinks(linksToMeasure(answers, ranking, 3, ranking.saveData ? 3 : 8), ranking.network ?? '');
         }
     }, [answers, ranking, meta]);
 
@@ -98,7 +105,7 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         setAnswers(list => list?.map(x => (x.state === 'loading' ? { addonId: x.addonId, addonName: x.addonName, state: 'error' } : x)) ?? null);
     }, []);
 
-    return { answers, video, retry, tryAgain, refresh, stop };
+    return { answers, video, retry, tryAgain, refresh, stop, held };
 }
 
 export type Sources = ReturnType<typeof useSources>;
@@ -119,6 +126,8 @@ function useAfter(on: boolean, ms: number) {
 interface ListProps {
     meta: Meta | MetaPreview;
     answers: Answer[] | null;
+    /** Picks already shown, kept while good ([useSources]'s `held`). */
+    held?: Map<string, string>;
     last?: LastUsed;
     /** The ranking's inputs (§4): what dims and what's recommended. */
     ranking?: RankContext;
@@ -139,10 +148,10 @@ interface ListProps {
 }
 
 /** The sources themselves, with every state; the caller scrolls. */
-export function SourceList({ meta, answers, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onRefresh, onStop, onManage, focusFirst }: ListProps) {
+export function SourceList({ meta, answers, held, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onRefresh, onStop, onManage, focusFirst }: ListProps) {
     const { colors } = useTheme();
     const [tab, setTab] = useState<string | null>(null);
-    const view = sourcesView(answers ?? [], tab, last, ranking);
+    const view = sourcesView(answers ?? [], tab, last, ranking, held);
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
@@ -530,18 +539,18 @@ export function SourceSheet({ request, ...rest }: SheetProps) {
 
 function SheetBody({ request, meta, metaAddonId, last, ranking, sources, onPlay, onManage }: Omit<SheetProps, 'request' | 'onClose'> & { request: SheetRequest }) {
     const own = useSources(meta, request.videoId, metaAddonId, !sources, undefined, ranking);
-    const { answers, video, retry, tryAgain, refresh, stop } = sources ?? own;
+    const { answers, video, retry, tryAgain, refresh, stop, held } = sources ?? own;
     const played = useRef(false);
 
     // Plays without asking: the only source, or last time's on resume / next episode.
     useEffect(() => {
         if (played.current || sources) { return; }
-        const pick = autoPick(answers ?? [], last, !!request.auto && !request.notice);
+        const pick = autoPick(answers ?? [], last, !!request.auto && !request.notice, ranking);
         if (pick) {
             played.current = true;
             onPlay(pick, video, answers);
         }
-    }, [answers, last, request, onPlay, video, sources]);
+    }, [answers, last, request, onPlay, video, sources, ranking]);
 
     const what = isFilm(meta) ? '' : joinMeta(video && episodeLabel(video), video?.title !== meta.name && video?.title);
     return (
@@ -549,6 +558,7 @@ function SheetBody({ request, meta, metaAddonId, last, ranking, sources, onPlay,
             <SourceList
                 meta={meta}
                 answers={answers}
+                held={held}
                 last={last}
                 ranking={ranking}
                 notice={request.notice}

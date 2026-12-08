@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AddonService, type Picked } from '@/services/addons/AddonService';
 import { historyKey, nextVideo, playName } from '@/services/addons/play';
+import { rankContext } from '@/services/addons/playRecord';
 import type { AddonPlayContext, Meta, Video } from '@/services/addons/types';
 
 export interface AddonNext {
@@ -38,7 +39,7 @@ export function useAddonNext(addon: AddonPlayContext | undefined): AddonNext | n
     const find = useCallback(() => {
         if (!found || !addon) { return Promise.resolve(null); }
         const last = { addonId: addon.addonId, bingeGroup: addon.bingeGroup, quality: addon.quality };
-        pending.current ??= AddonService.pick(found.meta, found.video, last, found.addonId, abort.current.signal);
+        pending.current ??= AddonService.pick(found.meta, found.video, last, found.addonId, abort.current.signal, rankContext(found.meta));
         return pending.current;
     }, [found, addon]);
 

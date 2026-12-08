@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { addOutcome, averageSpeed, connectionSpeed, dataSaverStatus, runtimeMinutes, split, type Outcome } from '../../src/services/addons/playRecord';
+import { addOutcome, connectionSpeed, usualSpeed, dataSaverStatus, runtimeMinutes, split, type Outcome } from '../../src/services/addons/playRecord';
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }));
 jest.mock('../../src/native/GlideNative', () => ({ VIDEO_CAPS: null }));
 
@@ -28,17 +28,17 @@ describe('play record (§5)', () => {
         expect(list[0].bingeGroup).toBe('g5');
     });
 
-    it('averages the measured speeds; none measured says nothing', () => {
-        expect(averageSpeed([])).toBeUndefined();
-        expect(averageSpeed([1e6, 3e6])).toBe(2e6);
+    it('the usual speed is the middle of the last plays, so one slow server does not drag it down; none says nothing', () => {
+        expect(usualSpeed([])).toBeUndefined();
+        // One mobile line, 2026-12-07: 55, 3.6, 39.8, 2.2, 57.4 Mbps (bytes/s below).
+        expect(usualSpeed([6.9e6, 0.45e6, 4.98e6, 0.28e6, 7.2e6])).toBe(4.98e6);
+        expect(usualSpeed([1e6, 3e6])).toBe(2e6);
     });
 
-    it('first time on mobile data: two links timed replace the 8 Mbps guess; Wi-Fi and a known speed keep theirs', () => {
-        expect(connectionSpeed('mobile', undefined, [])).toBe(1e6);
-        expect(connectionSpeed('mobile', undefined, [2e5])).toBe(1e6);
-        expect(connectionSpeed('mobile', undefined, [2e5, 1.5e5])).toBe(2e5);
-        expect(connectionSpeed('mobile', 5e5, [2e5, 1.5e5])).toBe(5e5);
-        expect(connectionSpeed('wifi', undefined, [2e5, 1.5e5])).toBe(25e6 / 8);
+    it('the connection is ranked by its usual speed; never played on it: a guess for its kind', () => {
+        expect(connectionSpeed('mobile', undefined)).toBe(1e6);
+        expect(connectionSpeed('wifi', undefined)).toBe(25e6 / 8);
+        expect(connectionSpeed('mobile', 5e5)).toBe(5e5);
     });
 
     it.each([['148 min', 148], ['2h 28min', 148], ['1h 30m', 90], ['2h', 120], ['45', 45], [undefined, undefined], ['N/A', undefined]])(

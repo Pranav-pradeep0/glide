@@ -1,5 +1,6 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { LinkChecks, checkLink, checkLinks, checkedLinks, forgetLinks, measureLinks, measureSpeed } from '../../src/services/addons/linkCheck';
+import { LinkChecks, checkLink, checkLinks, checkedLinks, forgetLinks, markFailed } from '../../src/services/addons/linkCheck';
+import { FAIL_MS } from '../../src/services/addons/rank';
 import { qualityOfSize, readFacts, readMkv } from '../../src/services/addons/mkv';
 
 // A tiny Matroska file: header, then a Segment holding Tracks (and a Cluster after, like real files).
@@ -64,7 +65,7 @@ function serve(routes: Record<string, Reply | Reply[]>) {
         const reply = Array.isArray(r) ? r.shift() : r;
         if (!reply) { throw new Error('offline'); }
         const body = typeof reply.body === 'string' ? new TextEncoder().encode(reply.body) : reply.body ?? new Uint8Array(1);
-        return { status: reply.status, url, headers: { get: (k: string) => reply.headers?.[k.toLowerCase()] ?? null }, arrayBuffer: async () => body.buffer };
+        return { status: reply.status, url, headers: { get: (k: string) => reply.headers?.[k.toLowerCase()] ?? null }, arrayBuffer: async () => body.buffer, text: async () => new TextDecoder().decode(body) };
     }) as never;
     return asked;
 }
@@ -99,8 +100,9 @@ describe('checkLink (§4): tried the way the player plays it', () => {
     it('a refusal is asked once more: a server turning away a crowd is not a dead link', async () => {
         serve({ 'https://x/1': [{ status: 429 }, { status: 206, headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-65535/4200000000' } }] });
         expect((await checkLink('https://x/1')).ok).toBe(true);
+        // Refused twice: dead for now (tested again after FAIL_MS), not unknown (2026-12-08).
         serve({ 'https://x/2': [{ status: 503 }, { status: 503 }] });
-        expect(await checkLink('https://x/2')).toEqual({});
+        expect(await checkLink('https://x/2')).toEqual({ ok: false, refused: true });
     }, 10_000);
 
     it('a web page, a short placeholder clip or a missing file is dead', async () => {
@@ -134,14 +136,20 @@ describe('checkLink (§4): tried the way the player plays it', () => {
     });
 });
 
-describe('measureSpeed (§4): 1 MB of the video, timed from its first byte', () => {
-    it('bytes per second from a full read; a server that ignores Range is not read', async () => {
-        serve({ 'https://x/v': { status: 206, headers: {}, body: new Uint8Array(1 << 20) } });
-        expect(await measureSpeed('https://x/v')).toBeGreaterThan(0);
-        serve({ 'https://x/v': { status: 200, headers: { 'content-length': '4200000000' } } });
-        expect(await measureSpeed('https://x/v')).toBeUndefined();
-        serve({ 'https://x/v': { status: 403 } });
-        expect(await measureSpeed('https://x/v')).toBeUndefined();
+describe('refusals (2026-12-08): dead for now, not for good', () => {
+    it("a server's own limit (PixelDrain's codes) names its host at once, without asking again", async () => {
+        const asked = serve({ 'https://pd/f/X': { status: 403, headers: { 'content-type': 'application/json' }, body: '{"success":false,"value":"max_concurrent_downloads"}' } });
+        expect(await checkLink('https://pd/f/X')).toEqual({ ok: false, refused: true, limited: 'pd' });
+        expect(asked.length).toBe(1);
+    });
+
+    it('a 502 twice is refused (tested again later), not unknown', async () => {
+        jest.useFakeTimers();
+        serve({ 'https://x/1': [{ status: 502 }, { status: 502 }] });
+        const c = checkLink('https://x/1');
+        await jest.advanceTimersByTimeAsync(2500);
+        expect(await c).toEqual({ ok: false, refused: true });
+        jest.useRealTimers();
     });
 });
 
@@ -196,20 +204,29 @@ describe('Refresh', () => {
     });
 });
 
-describe('one file, one speed test', () => {
-    it('links to the same file share its measured speed', async () => {
+describe('a failed play (owner, 2026-12-08): skipped for 2 minutes, then tested again', () => {
+    it('reads dead at once on this connection, and is forgotten (so tested again) after FAIL_MS', () => {
+        const now = Date.now();
+        markFailed('https://f/1', 'cell');
+        expect(checkedLinks('cell', now + 1000).get('https://f/1')).toMatchObject({ ok: false, refused: true });
+        expect(checkedLinks('cell', now + FAIL_MS + 1000).has('https://f/1')).toBe(false);
+    });
+
+    it("a server past its limit: every link on it that was tested reads dead until its wait ends", async () => {
         const file = { status: 206, headers: { 'content-type': 'video/x-matroska', 'content-range': 'bytes 0-65535/3000000000' } };
-        serve({ 'https://pd/f/X?download': file, 'https://pd/f/X': [file, { status: 206, headers: {}, body: new Uint8Array(1 << 20) }] });
-        let left = 2;
-        await new Promise<void>(done => {
-            const off = LinkChecks.subscribe(() => { if (--left === 0) { off(); done(); } });
-            checkLinks([{ url: 'https://pd/f/X?download' }, { url: 'https://pd/f/X' }], 'lan');
-        });
+        serve({ 'https://lim/f/A': file });
         await new Promise<void>(done => {
             const off = LinkChecks.subscribe(() => { off(); done(); });
-            measureLinks([{ url: 'https://pd/f/X' }], 'lan');
+            checkLinks([{ url: 'https://lim/f/A' }], 'home');
         });
-        expect(checkedLinks('lan').get('https://pd/f/X?download')?.bps).toBeGreaterThan(0);
+        expect(checkedLinks('home').get('https://lim/f/A')?.ok).toBe(true);
+        const now = Date.now();
+        jest.useFakeTimers({ doNotFake: ['Date'] });
+        markFailed('https://lim/f/B', 'home', 'lim');
+        jest.clearAllTimers();
+        jest.useRealTimers();
+        expect(checkedLinks('home', now + 1000).get('https://lim/f/A')).toMatchObject({ ok: false, refused: true });
+        expect(checkedLinks('home', now + FAIL_MS + 1000).get('https://lim/f/A')?.ok).toBe(true);
     });
 });
 

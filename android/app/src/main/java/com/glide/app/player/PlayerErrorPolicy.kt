@@ -28,6 +28,17 @@ object PlayerErrorPolicy {
     fun refused(e: Throwable): Boolean =
         (e as? HttpDataSource.InvalidResponseCodeException)?.responseCode?.let { it in 400..599 && it != 408 && it != 429 && it != 503 } == true
 
+    /**
+     * PixelDrain's refusals for its own limits (pixeldrain.net/api): too many downloads at once or from
+     * this address, a captcha wanted, a transfer cap, hotlinking. The server, not the link, says no:
+     * none of its links will play for a while.
+     */
+    private val LIMITS = Regex("captcha_required|max_concurrent_downloads|download_limited|transfer_limit_exceeded|download_limit_exceeded|hotlink_detected")
+
+    /** The host that refused for a limit of its own, or null. */
+    fun limitedHost(e: HttpDataSource.InvalidResponseCodeException): String? =
+        e.dataSpec.uri.host?.takeIf { e.responseCode == 403 && LIMITS.containsMatchIn(String(e.responseBody, Charsets.UTF_8)) }
+
     /** The last max(60 s, 3%) of a file: a read error there ends it (VideoPlayerScreen does the same). */
     fun brokenTail(positionMs: Long, durationMs: Long): Boolean =
         durationMs > 0 && durationMs - positionMs < maxOf(60_000L, durationMs * 3 / 100)

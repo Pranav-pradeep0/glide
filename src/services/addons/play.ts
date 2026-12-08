@@ -4,7 +4,7 @@ import { mbps, short, trace, traceChange } from '@/utils/trace';
 import type { VideoHistoryEntry } from '@/types';
 import { formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished } from '@/utils/playbackResume';
-import { aboveScreen, ASSUMED_SPEED, fileOf, LEVELS, NO_INDEX, rankSources, startsInTime, withFacts, type RankContext } from './rank';
+import { aboveScreen, ASSUMED_SPEED, dead, expiresAt, LEVELS, NO_INDEX, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -341,9 +341,8 @@ export function features(s: Source): string {
 export const playLine = (s: Source) =>
     [qualityLabel(s.quality), first(s, PICTURE), first(s, SOUND), s.addonName, s.size].filter(Boolean).join(' · ');
 
-/** Its link was tried just now and is dead. */
-const untrusted = (s: Source, ctx: RankContext) =>
-    ctx.checked?.get(s.stream.url!)?.ok === false;
+/** Its link won't play now: past its own expiry, or tried and dead ([dead]). */
+const untrusted = (s: Source, ctx: RankContext) => dead(s, ctx);
 
 /** No index: it can't seek, so it's never picked by itself and goes last in its addon. */
 const noIndex = (s: Source, ctx: RankContext) => !!ctx.checked?.get(s.stream.url!)?.noIndex;
@@ -357,15 +356,29 @@ function playable(answers: Answer[], ctx: RankContext) {
 /** One source for the diagnostics log: what it is and what its link test said. */
 export function traceSource(s: Source, ctx: RankContext): string {
     const c = ctx.checked?.get(s.stream.url!);
-    const test = !c ? 'untested' : c.ok === false ? 'DEAD' : c.ok === undefined ? 'unknown'
-        : `start ${c.startMs}ms${c.bps !== undefined ? ` speed ${mbps(c.bps)}` : c.timed ? ' speed ?' : ''}${c.noIndex ? ' NO INDEX' : ''}`;
+    const ends = expiresAt(c?.media ?? s.stream.url);
+    const test = (!c ? 'untested' : c.ok === false ? (c.refused ? 'REFUSED' : 'DEAD') : c.ok === undefined ? 'unknown'
+        : `start ${c.startMs}ms${c.noIndex ? ' NO INDEX' : ''}`)
+        + (ends === undefined ? '' : ends <= Date.now() ? ' EXPIRED' : ` expires in ${Math.round((ends - Date.now()) / 60_000)} min`);
     const need = ctx.runtimeMin && s.bytes ? ` needs ${mbps(s.bytes / (ctx.runtimeMin * 60))}` : '';
     return `${s.quality} ${s.addonName} ${s.size ?? '?'}${need} [${s.tags.join(',')}] ${test} ${short(s.stream.url)}`;
 }
 
-export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}): SourcesView {
+/**
+ * What the list shows on top and Play plays, from one place so they agree: last time's link while it
+ * can play (its own section), then Recommended's picks, held while they stay good ([holdPicks]).
+ */
+function picks(answers: Answer[], last: LastUsed | undefined, ctx: RankContext, held?: Map<string, string>) {
     const { play, external } = playable(answers, ctx);
     const { ranked, excluded } = rankSources(play, ctx);
+    const i = lastUsedIndex(play, last);
+    const lastPlayed = i >= 0 ? play[i] : undefined;
+    const trusted = ranked.filter(s => s.stream.url !== lastPlayed?.stream.url && !untrusted(s, ctx));
+    return { play, external, ranked, excluded, lastPlayed, trusted, recommended: holdPicks(held, recommendedPicks(trusted, ctx), trusted, ctx) };
+}
+
+export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}, held?: Map<string, string>): SourcesView {
+    const { play, external, ranked, excluded, lastPlayed, trusted, recommended } = picks(answers, last, ctx, held);
     const loading = answers.some(a => a.state === 'loading');
     const levels = LEVELS.filter(l => play.some(s => s.quality === l));
     const tabs = levels.length < 2 ? [] : [
@@ -378,9 +391,6 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
             // No index: listed, but last in its addon.
             .sort((x, y) => +noIndex(x, ctx) - +noIndex(y, ctx)) }))
         .filter(g => g.sources.length > 0);
-    const i = lastUsedIndex(play, last);
-    const lastPlayed = i >= 0 ? play[i] : undefined;
-    const trusted = ranked.filter(s => s.stream.url !== lastPlayed?.stream.url && !untrusted(s, ctx));
     traceChange('rank', 'sourcesView', () => {
         const rows = recommendedRows(trusted, ctx, true);
         const nl = '\n    ';
@@ -395,8 +405,9 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         asked: answers.length,
         loading,
         lastPlayed,
-        recommended: recommendedPicks(trusted, ctx),
-        testingRows: recommendedRows(trusted, ctx, true),
+        recommended,
+        // Rows still testing keep the held pick where one is shown.
+        testingRows: recommendedRows(trusted, ctx, true).map(r => ({ ...r, pick: recommended.find(p => p.quality === r.quality) ?? r.pick })),
         tabs,
         tab: shownTab,
         groups,
@@ -404,7 +415,7 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
             // Can't seek: greyed out, no words (owner, 2026-12-07).
             ...excluded.map(e => [e.source.stream.url!, e.reason === NO_INDEX ? '' : e.reason] as const),
             // Tried just now and dead: the board's words for an expired link.
-            ...play.filter(s => ctx.checked?.get(s.stream.url!)?.ok === false).map(s => [s.stream.url!, 'Source unavailable'] as const),
+            ...play.filter(s => untrusted(s, ctx)).map(s => [s.stream.url!, 'Source unavailable'] as const),
         ]),
         failed: answers.filter(a => a.state === 'error'),
         external,
@@ -414,15 +425,17 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
 
 /**
  * The source to play without asking, or null to show the list:
- * - `auto` (resume, next episode): last time's source once its addon answers (same `bingeGroup`,
- *   else same addon and quality);
+ * - `auto` (resume, next episode): last time's source once its addon answers (the same link, else
+ *   same `bingeGroup`, else same addon and quality), never one known not to play now ([dead]: a
+ *   resume played a link checked dead 11 min before, 2026-12-07);
  * - always: the only playable source, once every addon answered (S6).
  */
-export function autoPick(answers: Answer[], last: LastUsed | undefined, auto: boolean): Source | null {
+export function autoPick(answers: Answer[], last: LastUsed | undefined, auto: boolean, ctx: RankContext = {}): Source | null {
     const { play, external } = buildSources(done(answers));
     if (auto) {
-        const i = lastUsedIndex(play, last);
-        if (i >= 0) { return play[i]; }
+        const live = play.filter(s => !dead(s, ctx));
+        const i = lastUsedIndex(live, last);
+        if (i >= 0) { return live[i]; }
     }
     const settled = answers.length > 0 && answers.every(a => a.state !== 'loading');
     return settled && play.length === 1 && external.length === 0 ? play[0] : null;
@@ -449,39 +462,39 @@ export function linksToCheck(answers: Answer[], ctx: RankContext, n = 3): { url:
     // Unknown sizes count as fitting here: a check is what learns their size. Otherwise a later
     // addon's sources without sizes rank below the first one's, are never checked, and stay there.
     const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
-    return headsFirst(ranked, ctx.screen).slice(0, n)
+    // Past its own expiry: no request needed to know.
+    return headsFirst(ranked.filter(s => !dead(s, ctx)), ctx.screen).slice(0, n)
         .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!))
         .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 
 /**
- * §4: links to speed-test ([measureLinks]): Recommended's picks as they would be if every untested
- * link were fast enough, not measured yet; one measured too slow drops away for the next copy at
- * its quality. At most `cap` per title: each costs 1 MB. One file, one test ([fileOf]; its copies
- * share the result, [checkedLinks]): addons often list the same file, which took 4 of Dune's 8.
+ * A film's Play (S5), once one addon has answered: what the list shows first ([picks]): last time's
+ * link while it can play, else Recommended's first row (tested, held while it stays good). Until
+ * one is tested: the top-ranked, as the user pressed Play. Every source ruled out (all not ready,
+ * all too heavy): the addons' first one. `held`: the list's, shared ([useSources]).
  */
-export function linksToMeasure(answers: Answer[], ctx: RankContext, n = 3, cap = 8): { url: string; headers?: Record<string, string> }[] {
-    const fast = { ...ctx, unknownFits: true };
-    const { ranked } = rankSources(playable(answers, ctx).play, fast);
-    const check = (s: Source) => ctx.checked?.get(s.stream.url!);
-    const file = (s: Source) => fileOf(check(s)?.media ?? s.stream.url!);
-    const measured = new Set(ranked.filter(s => check(s)?.timed).map(file));
-    if (measured.size >= cap) { return []; }
-    return recommendedPicks(ranked.filter(s => !untrusted(s, ctx)), fast).slice(0, n)
-        .filter(s => !measured.has(file(s)))
-        .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
+export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: LastUsed, held?: Map<string, string>): Source | null {
+    const { play, ranked, lastPlayed, recommended } = picks(answers, last, ctx, held);
+    const usable = lastPlayed && !untrusted(lastPlayed, ctx) ? lastPlayed : undefined;
+    const best = usable ?? recommended[0] ?? ranked[0];
+    const out = best ?? play.find(s => !noIndex(s, ctx)) ?? play[0] ?? null;
+    traceChange('play', 'best', () => `Play picks ${out ? traceSource(out, ctx) : 'nothing'} (${usable ? 'last played' : recommended[0] ? 'Recommended' : best ? 'nothing tested yet: top ranked' : 'every source ruled out: the first listed'})`);
+    return out;
 }
 
 /**
- * A film's Play (S5), once one addon has answered: the top-ranked source (docs/ux-overhaul.md §4:
- * "worked here before" replaces plain "last used"). If the checks rule every source out (all not
- * ready, all too heavy), the addons' first one: the user pressed Play.
+ * Recommended's picks, keeping the one already shown at each quality while it still starts in time
+ * and isn't dead: a later test replaces it only when it fails (Dune's Play pick changed 3 times in
+ * 7 s, 1080p to 1080p, 2026-12-07). A new, better quality still comes first. `held` (quality →
+ * link shown) is updated with what is returned.
  */
-export function bestSource(answers: Answer[], ctx: RankContext = {}): Source | null {
-    const { play } = playable(answers, ctx);
-    const best = rankSources(play, ctx).ranked[0];
-    const out = best ?? play.find(s => !noIndex(s, ctx)) ?? play[0] ?? null;
-    trace('play', `Play picks ${out ? traceSource(out, ctx) : 'nothing'}${best ? '' : ' (every source ruled out: the first listed)'}`);
+export function holdPicks(held: Map<string, string> | undefined, shown: Source[], pool: Source[], ctx: RankContext): Source[] {
+    const out = shown.map(p => {
+        const kept = held && pool.find(s => s.stream.url === held.get(p.quality));
+        return kept && kept.quality === p.quality && !untrusted(kept, ctx) && startsInTime(ctx.checked?.get(kept.stream.url!)) ? kept : p;
+    });
+    out.forEach(p => held?.set(p.quality, p.stream.url!));
     return out;
 }
 

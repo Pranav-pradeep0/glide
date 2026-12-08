@@ -6,14 +6,14 @@ jest.mock('react-native-mmkv', () => ({
 
 import {
     sameFile, refreshedParams,
-    autoPick, bestSource, continueWatching, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction,
+    autoPick, bestSource, continueWatching, linksToCheck, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction,
     features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
 import { describe as describeSource } from '../../src/services/addons/streams';
 
 /** These links were tried and brought video in a second. */
-const quick = (...urls: string[]) => ({ checked: new Map(urls.map(u => [u, { ok: true, startMs: 1000, bps: 1e8 }])) });
+const quick = (...urls: string[]) => ({ checked: new Map(urls.map(u => [u, { ok: true, startMs: 1000 }])) });
 import type { AddonPlayContext, Meta, Stream, Video } from '../../src/services/addons/types';
 import { isReplayable, useVideoHistoryStore } from '../../src/store/videoHistoryStore';
 import type { VideoHistoryEntry } from '../../src/types';
@@ -257,7 +257,7 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
 
     const answers = [done('a', [best.stream, big.stream, small.stream, sd.stream].map(st => ({ ...st })))];
     const tried = (startMs: Record<string, number | undefined>) =>
-        ({ checked: new Map(Object.entries(startMs).map(([u, ms]) => [u, ms === undefined ? {} : { ok: true, startMs: ms, bps: 1e8 }])) });
+        ({ checked: new Map(Object.entries(startMs).map(([u, ms]) => [u, ms === undefined ? {} : { ok: true, startMs: ms }])) });
 
     it('one pick per quality, best quality first, up to 3: tried and quick to bring their video; no reason labels', () => {
         const v = sourcesView(answers, null, undefined, tried({ 'https://1': 900, 'https://2': 1200, 'https://3': 700, 'https://4': 400 }));
@@ -265,13 +265,13 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(v.recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://3', 'https://4']);
     });
 
-    it('a quality whose only quick copy measured too slow still has its row; a copy that carries it wins', () => {
-        const slow = { ok: true, startMs: 800, bps: 0.2e6 }; // 6.2 GB over 2 h needs 0.86 MB/s
-        const fast = { ok: true, startMs: 900, bps: 3e6 };
-        const only = new Map<string, object>([['https://2', slow], ['https://3', fast]]);
-        expect(sourcesView(answers, null, undefined, { runtimeMin: 120, checked: only }).recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://3']);
-        const both = new Map<string, object>([['https://2', slow], ['https://1', fast], ['https://3', fast]]);
-        expect(sourcesView(answers, null, undefined, { runtimeMin: 120, checked: both }).recommended.map(s => s.stream.url)).toEqual(['https://1', 'https://3']);
+    it("a quality whose only quick copy is too heavy for the usual speed still has its row; a copy that fits wins", () => {
+        // 0.5 MB/s usual: 6.2 GB over 2 h needs 0.86 MB/s, 1.4 GB 0.19 MB/s.
+        const ok = { ok: true, startMs: 800 };
+        const only = new Map<string, object>([['https://2', ok], ['https://3', ok]]);
+        expect(sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps: 0.5e6, checked: only }).recommended.map(s => s.stream.url)).toEqual(['https://2', 'https://3']);
+        const both = new Map<string, object>([['https://2', ok], ['https://1', ok], ['https://3', ok]]);
+        expect(sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps: 0.5e6, checked: both }).recommended.map(s => s.stream.url)).toEqual(['https://1', 'https://3']);
     });
 
     it('sharper than the screen comes after the rest; a Recommended language leaves out copies known to be in another', () => {
@@ -309,18 +309,45 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(sourcesView(answers, null).recommended).toEqual([]);
     });
 
-    it('measured too slow to carry it: the next copy at its quality that can carry it is recommended instead', () => {
-        const checked = new Map<string, object>([
-            ['https://2', { ok: true, startMs: 800, bps: 0.2e6 }], // 6.2 GB over 2 h needs 0.86 MB/s
-            ['https://1', { ok: true, startMs: 900, bps: 3e6 }],
-        ]);
-        expect(sourcesView(answers, null, undefined, { runtimeMin: 120, checked }).recommended.map(s => s.stream.url)).toEqual(['https://1']);
+    it('fits at the usual speed itself (100%): a 6.2 GB film over 2 h fits 0.9 MB/s, not 0.8 MB/s', () => {
+        const checked = new Map<string, object>([['https://2', { ok: true, startMs: 800 }], ['https://1', { ok: true, startMs: 900 }]]);
+        const at = (speedBps: number) => sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps, checked }).recommended[0].stream.url;
+        expect(at(0.9e6)).toBe('https://2');
+        expect(at(0.8e6)).toBe('https://1');
     });
 
-    it('a guessed slow mobile speed does not sink a 1080p that measured fast', () => {
-        const checked = new Map<string, object>([['https://2', { ok: true, startMs: 800, bps: 5e6 }], ['https://4', { ok: true, startMs: 300, bps: 5e6 }]]);
-        const v = sourcesView(answers, null, undefined, { runtimeMin: 120, speedBps: 1e6, checked });
-        expect(v.recommended[0].stream.url).toBe('https://2');
+    it('a link past its own expiry is never recommended, nor tested (no request needed to know)', () => {
+        const past = '20261201T000000Z';
+        const r2 = (u: string) => `${u}?X-Amz-Date=${past}&X-Amz-Expires=18000&X-Amz-Signature=x`;
+        const expired = src(r2('https://r2/a'), '1080p', 'Film.1080p.WEB-DL 💾 1.4 GB');
+        const list = [done('a', [expired.stream, small.stream].map(st => ({ ...st })))];
+        const checked = new Map<string, object>([[expired.stream.url!, { ok: true, startMs: 800 }], ['https://3', { ok: true, startMs: 800 }]]);
+        expect(sourcesView(list, null, undefined, { checked }).recommended.map(s => s.stream.url)).toEqual(['https://3']);
+        expect(linksToCheck(list, {}).map(l => l.url)).toEqual(['https://3']);
+    });
+
+    it('a shown pick holds while it stays good: a later test at its quality does not replace it', () => {
+        const held = new Map<string, string>();
+        // At 1080p https://2 (Blu-ray) ranks above https://1 (WEB-DL); only https://1 is tested first.
+        const first = sourcesView(answers, null, undefined, tried({ 'https://1': 900 }), held);
+        expect(first.recommended[0].stream.url).toBe('https://1');
+        // https://2 is now tested too: the row keeps https://1.
+        const later = sourcesView(answers, null, undefined, tried({ 'https://1': 900, 'https://2': 900 }), held);
+        expect(later.recommended[0].stream.url).toBe('https://1');
+        // Without the held picks, https://2 would show: the hold is what keeps it still.
+        expect(sourcesView(answers, null, undefined, tried({ 'https://1': 900, 'https://2': 900 })).recommended[0].stream.url).toBe('https://2');
+        // It fails: the next copy takes its place.
+        const failed = sourcesView(answers, null, undefined, { checked: new Map<string, object>([['https://1', { ok: false, refused: true }], ['https://2', { ok: true, startMs: 900 }]]) }, held);
+        expect(failed.recommended[0].stream.url).toBe('https://2');
+    });
+
+    it("Play plays what the list shows first: last time's link while it can play, else Recommended's first row", () => {
+        const held = new Map<string, string>();
+        const ctx = tried({ 'https://2': 900, 'https://3': 900 });
+        expect(bestSource(answers, ctx, undefined, held)?.stream.url).toBe(sourcesView(answers, null, undefined, ctx, held).recommended[0].stream.url);
+        expect(bestSource(answers, ctx, { addonId: 'a', url: 'https://3' })?.stream.url).toBe('https://3');
+        const dead = { checked: new Map<string, object>([['https://3', { ok: false }], ['https://2', { ok: true, startMs: 900 }]]) };
+        expect(bestSource(answers, dead, { addonId: 'a', url: 'https://3' })?.stream.url).toBe('https://2');
     });
 
     it('one copy of a file: the same size and quality on another server is not recommended twice', () => {

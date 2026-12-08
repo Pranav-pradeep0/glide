@@ -7,7 +7,7 @@
 import { mbps, short, trace } from '@/utils/trace';
 import { USER_AGENT } from './http';
 import { qualityOfSize, readFacts, readMp4At, type Mp4Facts } from './mkv';
-import { fileOf, type LinkCheck } from './rank';
+import { FAIL_MS, type LinkCheck } from './rank';
 
 /** A link with no video in 15 s: unknown, never recommended (the player itself waits while data comes). */
 const TIMEOUT_MS = 15_000;
@@ -15,8 +15,6 @@ const READ_BYTES = 65536;
 /** An MP4 track's head (its language and kind), and how many tracks past the first read are read. */
 const TRACK_BYTES = 4096;
 const MAX_TRACKS = 4;
-const SPEED_BYTES = 1 << 20;
-const SPEED_TIMEOUT_MS = 15_000;
 /** Links tried at once, and on one server: servers refuse a crowd of requests (HTTP 429, 403). */
 const AT_ONCE = 4;
 const PER_SERVER = 2;
@@ -28,7 +26,7 @@ const PLACEHOLDER_BYTES = 20e6;
 const KEEP_MS = 10 * 60_000;
 
 type Link = { url: string; headers?: Record<string, string> };
-type Job = Link & { key: string; speed?: string };
+type Job = Link & { key: string };
 const results = new Map<string, LinkCheck & { at: number }>();
 const pending = new Set<string>();
 const queue: Job[] = [];
@@ -36,15 +34,15 @@ const busy = new Map<string, number>();
 let running = 0;
 /** While a video loads or plays, tests wait: on a slow line they take the video's bandwidth. */
 let holds = 0;
-/** A speed test is running (alone). */
-let timing = false;
+/** Hosts past a limit (PixelDrain's 403 codes), when they were: their links wait [FAIL_MS]. */
+const blocked = new Map<string, number>();
 let stop = new AbortController();
 const listeners = new Set<() => void>();
 /** Links whose server the player found can't skip: like a file with no index, for the session. */
 const noSeek = new Set<string>();
 let version = 0;
 
-const hostOf = (url: string) => /^[a-z]+:\/\/([^/?#]+)/i.exec(url)?.[1] ?? '';
+export const hostOf = (url: string) => /^[a-z]+:\/\/([^/?#]+)/i.exec(url)?.[1] ?? '';
 /** A playlist's line as a full link (RN's URL can't resolve relative links). */
 function resolve(line: string, base: string): string {
     if (/^[a-z]+:\/\//i.test(line)) { return line; }
@@ -89,7 +87,10 @@ function nextInPlaylist(text: string, base: string): { url: string; quality?: st
     return piece ? { url: resolve(piece, base) } : undefined;
 }
 
-type Answer = { status: number; type: string; bytes?: number; head: Uint8Array; url: string };
+type Answer = { status: number; type: string; bytes?: number; head: Uint8Array; url: string; note?: string };
+
+/** PixelDrain's 403 for a limit of its own (pixeldrain.net/api): the server, not the link, says no. */
+export const LIMITS = /captcha_required|max_concurrent_downloads|download_limited|transfer_limit_exceeded|download_limit_exceeded|hotlink_detected/;
 
 async function ask(url: string, headers: Record<string, string> | undefined, signal: AbortSignal, from = 0, n = READ_BYTES): Promise<Answer> {
     const t0 = Date.now();
@@ -102,13 +103,17 @@ async function ask(url: string, headers: Record<string, string> | undefined, sig
     const whole = r.status === 200 && !PLAYLIST.test(type) && (bytes ? bytes > READ_BYTES : /video|octet-stream/i.test(type));
     const read = (r.status === 200 || r.status === 206) && !whole;
     const head = read ? new Uint8Array(await r.arrayBuffer()) : new Uint8Array(0);
-    trace('links', () => `  http ${r.status} ${type || '-'} size=${bytes ? `${(bytes / 1e9).toFixed(2)}GB` : '?'} read=${head.length}B in ${Date.now() - t0}ms ${short(url)}${r.url && r.url !== url ? ` -> ${short(r.url)}` : ''}`);
-    return { status: r.status, type, bytes, head, url: r.url || url };
+    // A refusal's reason (short: a JSON or XML error).
+    const note = r.status === 403 ? (await r.text().catch(() => '')).slice(0, 200) : undefined;
+    trace('links', () => `  http ${r.status} ${type || '-'} size=${bytes ? `${(bytes / 1e9).toFixed(2)}GB` : '?'} read=${head.length}B in ${Date.now() - t0}ms ${short(url)}${r.url && r.url !== url ? ` -> ${short(r.url)}` : ''}${note ? ` said: ${note.replace(/\s+/g, ' ')}` : ''}`);
+    return { status: r.status, type, bytes, head, url: r.url || url, note };
 }
 
 /** What the link answered: video, how soon, its real size and what it holds; or not. Pure but for the requests. */
 export async function checkLink(url: string, headers?: Record<string, string>, retry = true, outer?: AbortSignal): Promise<LinkCheck> {
     const abort = new AbortController();
+    // Already stopped (a video started during the retry's wait): a listener added now never hears it.
+    if (outer?.aborted) { abort.abort(); }
     outer?.addEventListener('abort', () => abort.abort());
     const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
     const t0 = Date.now();
@@ -124,14 +129,17 @@ export async function checkLink(url: string, headers?: Record<string, string>, r
             a = await ask(next.url, headers, abort.signal);
             if (a.status < 300 && !isHls(a.type, a.head)) { return { ok: true, startMs: Date.now() - t0, media: a.url, ...facts }; }
         }
+        // The server's own limit: asking again only lengthens it; all its links wait.
+        if (a.status === 403 && LIMITS.test(a.note ?? '')) { return { ok: false, refused: true, limited: hostOf(a.url) }; }
         if (a.status === 403 || a.status === 429 || a.status >= 500) {
             if (retry) {
                 clearTimeout(timer);
                 await new Promise(r => setTimeout(r, RETRY_MS));
                 return checkLink(url, headers, false, outer);
             }
-            // Busy twice, not dead: says nothing about the link.
-            if (a.status !== 403) { return {}; }
+            // Refused twice: dead for now ([FAIL_MS]), then tested again. A server down all evening
+            // read as unknown and stayed in the fallbacks (2026-12-07).
+            return { ok: false, refused: true };
         }
         if ((a.status !== 200 && a.status !== 206) || /text\/html|json/i.test(a.type) || (a.bytes && a.bytes < PLACEHOLDER_BYTES)) {
             return { ok: false, bytes: a.bytes };
@@ -167,57 +175,49 @@ async function moreTracks(url: string, headers: Record<string, string> | undefin
     return out;
 }
 
-/**
- * The link's real speed, bytes per second: 1 MB of its video timed from the first byte (Media3
- * trusts no estimate under 512 KB; a smaller read mostly times the connection's start-up). Pure
- * but for the request; undefined when it couldn't be read in time.
- */
-export async function measureSpeed(media: string, headers?: Record<string, string>, outer?: AbortSignal): Promise<number | undefined> {
-    const abort = new AbortController();
-    outer?.addEventListener('abort', () => abort.abort());
-    const timer = setTimeout(() => abort.abort(), SPEED_TIMEOUT_MS);
-    const t0 = Date.now();
-    try {
-        const r = await fetch(media, { headers: { 'User-Agent': USER_AGENT, ...headers, Range: `bytes=0-${SPEED_BYTES - 1}` }, signal: abort.signal });
-        if (r.status !== 206 && r.status !== 200) { trace('speed', `  http ${r.status}: not measured ${short(media)}`); return undefined; }
-        // A server that ignores Range would send the whole film.
-        if (r.status === 200 && Number(r.headers.get('content-length') ?? Infinity) > SPEED_BYTES * 4) { return undefined; }
-        const t = Date.now();
-        const got = (await r.arrayBuffer()).byteLength;
-        const bps = got >= SPEED_BYTES / 4 ? got / Math.max((Date.now() - t) / 1000, 0.05) : undefined;
-        trace('speed', `  ${got >> 10}KB in ${Date.now() - t}ms (first byte after ${t - t0}ms) = ${mbps(bps)} ${short(media)}`);
-        return bps;
-    } catch (e) {
-        // Not even 1 MB in 15 s: under 0.6 Mbps, too slow for any film.
-        trace('speed', `  failed after ${Date.now() - t0}ms (${abort.signal.aborted ? (outer?.aborted ? 'paused for a video' : 'too slow: counted 0') : String(e)}) ${short(media)}`);
-        return abort.signal.aborted ? 0 : undefined;
-    } finally {
-        clearTimeout(timer);
-        abort.abort();
-    }
+const keyOf = (net: string, url: string) => `${net} ${url}`;
+
+/** This host's links wait [FAIL_MS]; its waiting checks run once that is over. */
+function blockHost(host: string) {
+    trace('links', `${host} is past its limit: its links wait ${FAIL_MS / 60_000} min`);
+    blocked.set(host, Date.now());
+    setTimeout(next, FAIL_MS + 100);
 }
 
-const keyOf = (net: string, url: string) => `${net} ${url}`;
+/** A host still past its limit at `now`. */
+const isBlocked = (url: string, now: number) => now - (blocked.get(hostOf(url)) ?? -Infinity) < FAIL_MS;
 
 /**
  * The results so far on this kind of connection (`wifi`, `mobile` …), by URL. Old ones dropped: links
- * expire. Links to one file share its speed test: it is tested once ([linksToMeasure]).
+ * expire; a refused or failed one after [FAIL_MS], so it is tested again (servers come back). A link
+ * on a host past its limit reads dead until the host's wait ends.
  */
 export function checkedLinks(net: string, now = Date.now()): ReadonlyMap<string, LinkCheck> {
     const out = new Map<string, LinkCheck>();
-    const speed = new Map<string, number>();
     for (const [key, c] of results) {
-        if (now - c.at > KEEP_MS) { results.delete(key); } else if (key.startsWith(net + ' ')) {
-            out.set(key.slice(net.length + 1), c);
-            if (c.media && c.bps !== undefined) { speed.set(fileOf(c.media), c.bps); }
+        if (now - c.at > (c.refused ? FAIL_MS : KEEP_MS)) { results.delete(key); } else if (key.startsWith(net + ' ')) {
+            const url = key.slice(net.length + 1);
+            out.set(url, isBlocked(url, now) || (c.media && isBlocked(c.media, now)) ? { ...c, ok: false, refused: true } : c);
         }
-    }
-    for (const [url, c] of out) {
-        const bps = c.media && c.bps === undefined ? speed.get(fileOf(c.media)) : undefined;
-        if (bps !== undefined) { out.set(url, { ...c, bps }); }
     }
     for (const url of noSeek) { out.set(url, { ...out.get(url), noIndex: true }); }
     return out;
+}
+
+/**
+ * This link failed to play: dead on every connection for [FAIL_MS], then tested again before it can
+ * be picked (owner, 2026-12-08: the instant re-pick was the harm; free servers come back). `net`:
+ * the connection it failed on (other kinds tried so far are marked too). `host`: the server refused
+ * for a limit of its own (PixelDrain), so all its links wait too.
+ */
+export function markFailed(url: string, net: string, host?: string) {
+    trace('links', `failed, skipped for ${FAIL_MS / 60_000} min: ${short(url)}${host ? ` (and every link on ${host})` : ''}`);
+    const now = Date.now();
+    const nets = new Set([net, ...[...results.keys()].map(k => k.slice(0, k.indexOf(' ')))]);
+    for (const n of nets) { results.set(keyOf(n, url), { ok: false, refused: true, at: now }); }
+    if (host) { blockHost(host); }
+    version += 1;
+    listeners.forEach(l => l());
 }
 
 /** Forgets these links' results on every connection: the user asked for them to be tested again. */
@@ -237,19 +237,6 @@ export function markNoSeek(url: string) {
     listeners.forEach(l => l());
 }
 
-/** Times these links' video on this connection (each once, after its check), in the background ([measureSpeed]). */
-export function measureLinks(links: Link[], net: string) {
-    for (const link of links) {
-        const key = keyOf(net, link.url);
-        const c = results.get(key);
-        if (!c?.media || c.timed || pending.has(key)) { continue; }
-        pending.add(key);
-        // Ahead of the link checks still waiting: Recommended needs these, and a film has 100+ links.
-        queue.unshift({ ...link, key, speed: c.media });
-    }
-    next();
-}
-
 /** Tries these links on this connection (each once, in this order) in the background; listeners hear each result. */
 export function checkLinks(links: Link[], net: string) {
     for (const link of links) {
@@ -262,31 +249,27 @@ export function checkLinks(links: Link[], net: string) {
 }
 
 function next() {
-    while (running < AT_ONCE && !holds && !timing) {
-        const i = queue.findIndex(l => (busy.get(hostOf(l.url)) ?? 0) < PER_SERVER);
+    const now = Date.now();
+    while (running < AT_ONCE && !holds) {
+        // A host past its limit: its links wait (each request could lengthen the limit).
+        const i = queue.findIndex(l => (busy.get(hostOf(l.url)) ?? 0) < PER_SERVER && !isBlocked(l.url, now));
         if (i < 0) { return; }
-        // A speed test runs alone: tests beside it would share the line and it would read low.
-        if (queue[i].speed && running > 0) { return; }
-        const { url, headers, key, speed } = queue.splice(i, 1)[0];
+        const { url, headers, key } = queue.splice(i, 1)[0];
         const host = hostOf(url);
         running += 1;
-        timing = !!speed;
-        trace(speed ? 'speed' : 'links', `${speed ? 'speed test' : 'check'} start ${short(url)} (waiting: ${queue.length})`);
+        trace('links', `check start ${short(url)} (waiting: ${queue.length})`);
         busy.set(host, (busy.get(host) ?? 0) + 1);
         const { signal } = stop;
-        const job: Promise<LinkCheck> = speed
-            ? measureSpeed(speed, headers, signal).then(bps => ({ ...results.get(key), bps, timed: true }))
-            : checkLink(url, headers, true, signal);
-        job.then(c => {
+        checkLink(url, headers, true, signal).then(c => {
             running -= 1;
-            if (speed) { timing = false; }
             busy.set(host, busy.get(host)! - 1);
             // Cut short by a video starting: asked again after it, not a result.
-            if (signal.aborted) { trace('links', `paused by a video, asked again later: ${short(url)}`); queue.unshift({ url, headers, key, speed }); return; }
+            if (signal.aborted) { trace('links', `paused by a video, asked again later: ${short(url)}`); queue.unshift({ url, headers, key }); return; }
             pending.delete(key);
-            trace(speed ? 'speed' : 'links', () => `${speed ? 'SPEED' : 'CHECK'} ${short(url)}: ${speed ? mbps(c.bps)
-                : c.ok === undefined ? 'unknown' : c.ok ? `ok first video ${c.startMs}ms ${c.quality ?? ''} ${c.codec ?? ''}${c.hdr ? ' HDR' : ''} ${c.bytes ? `${(c.bytes / 1e9).toFixed(2)}GB` : ''} audio=${c.audio?.join(',') ?? '?'}${c.noIndex ? ' NO INDEX' : ''}${c.bitrate ? ` bitrate=${mbps(c.bitrate / 8)}` : ''}` : 'DEAD'}`);
-            results.set(key, { ...c, at: results.get(key)?.at ?? Date.now() });
+            if (c.limited) { blockHost(c.limited); }
+            trace('links', () => `CHECK ${short(url)}: ${c.ok === undefined ? 'unknown' : c.ok ? `ok first video ${c.startMs}ms ${c.quality ?? ''} ${c.codec ?? ''}${c.hdr ? ' HDR' : ''} ${c.bytes ? `${(c.bytes / 1e9).toFixed(2)}GB` : ''} audio=${c.audio?.join(',') ?? '?'}${c.noIndex ? ' NO INDEX' : ''}${c.bitrate ? ` bitrate=${mbps(c.bitrate / 8)}` : ''}` : c.refused ? 'REFUSED (tested again in 2 min)' : 'DEAD'}`);
+            // A new result, a new time: a re-test after a refusal starts its own wait.
+            results.set(key, { ...c, at: Date.now() });
             version += 1;
             listeners.forEach(l => l());
             next();

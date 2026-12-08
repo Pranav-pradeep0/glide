@@ -327,9 +327,12 @@ until their signed expiry (up to 7 days).
    after a minute.
 2. **Fresh answers:** addon source requests send `Cache-Control: no-cache` (header, not fetch's
    `cache` option, which edits the address).
-3. **Remember failures for the session** (owner to confirm; changes the 2026-12-07 decision):
-   a link that failed, and a server that answered 5xx twice, rank last until the app restarts;
-   still forgotten for the next session (free servers come back).
+3. **A failure is skipped for 2 minutes, then tested again before it can be picked** (owner,
+   2026-12-08; refines "failures are not kept"): a link that failed to play, or answered
+   403/429/5xx twice in its check, ranks last for 2 min; after that it is checked again (one
+   request, only while that title is open) and returns if it passes. Why 2 min: the instant
+   re-pick (0.1-3 s) was the harm; replays 90 s apart gave the same result on 13/13 titles;
+   PixelDrain's block lasted 15 s-15 min. The next driven test logs when failed servers recover.
 4. **One pick:** Play plays Recommended's first row (tested), not `ranked[0]`; it changes only
    if a higher quality that fits appears or it fails. Resume and Up next use the same checks:
    last time's exact link first if not expired/failed, else the ranked list.
@@ -339,12 +342,41 @@ until their signed expiry (up to 7 days).
    used to promote it. The 1 MB test goes (no better than assuming everything fits).
 6. **Start time** stays a pass/fail (started within 10 s in the check), no tie-break.
 7. **Refusal reasons:** native passes the HTTP status and the body's start to JS and the log;
-   PixelDrain's limit codes = that host out for 10 min, no re-ask; others = ask again for the
+   PixelDrain's limit codes = that host's links skipped for 2 min (rule 3), no re-ask; others = ask again for the
    same file, **also mid-film** (keep the position), then the next copy.
 8. **Faster fallback:** no 5.1 s pause before the next try when the failure was a refusal.
 9. Smaller: save a play's speed under the network it played on; "worked" = 1 minute of
    playing, not of position; `fresh()` passes the meta; checks don't run during a video's start;
    the 18 never-resumed tests; one ask per title. Then the driven test on the phone.
+
+**Step 1 (c) built, 2026-12-08** (jest 228 addon cases; `PlayerErrorPolicyTest`; not yet on a device):
+1. Expiry: `expiresAt()`/`dead()` in `rank.ts` read `X-Amz-Date`+`X-Amz-Expires` and Google's
+   `expire=`; an expired link ranks last, is never recommended, picked by resume/Up next, or
+   tested. **Not built:** re-asking an addon whose links are all expired after a minute (HdHub's own
+   store kept the same links at 5 min and changed them by 25: a re-ask at 1 min wouldn't help).
+2. Addon source requests send `Cache-Control: no-cache` (`getJson` `fresh`).
+3. `markFailed()` (`linkCheck.ts`): a failed play, and a check refused twice (403/429/5xx), read
+   dead for `FAIL_MS` (2 min), then are dropped so the list tests them again. PixelDrain's limit
+   codes (check: the 403's text; player: native `source_host_limited@host`) make every link on
+   that host wait 2 min, untested.
+4. One pick: `picks()` in `play.ts` feeds both the list and Play (`bestSource`): last time's link
+   while it can play, else Recommended's first row; `holdPicks()` keeps a shown row until it fails
+   (a better quality still comes first). The held map lives in `useSources` (shared by the title
+   page and its list, cleared with each new ask). Resume and Up next (`AddonService.pick` →
+   `autoPick`) skip dead links.
+5. Speed: the 1 MB test (`measureSpeed`, `measureLinks`, `linksToMeasure`, `bps`) is gone; the
+   usual speed is the median of the last 5 plays (`usualSpeed`); a copy fits at 100% of it
+   (`HEADROOM` 1). No start-time tie-break (only "started within 10 s").
+6. Player: a refusal asks the addon again for the same file mid-film too (the next player opens at
+   the place); after a refusal the next source plays at once (no 5 s countdown); native logs the
+   status, host and the refusal's text.
+7. Smaller: speed saved only if the play stayed on the network it opened on; "worked" = a minute of
+   position and of time; `fresh()` passes the title's details (IMDb bridge); a check retried while
+   a video starts stays paused; one ask per title (the meta by reference); backups ranked with the
+   film's real length.
+**Left for later:** seeks dropped during a reload, a PixelDrain MKV reading its start twice (both
+native), the "smoother source" card's 20 s rule, the 18 checks never re-run (not reproduced:
+the log ended during a play). Next: step 1 (d), the driven test on the phone.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
