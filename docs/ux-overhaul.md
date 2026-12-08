@@ -504,9 +504,17 @@ then step 2 of the plan above (board parts 3, 5-9; the two design topics first).
   read). A cut copy still fills its row when it is the only working one at that quality.
 - 10-bit dim words (d1d4a13), owner's choice: "10-bit not supported by this device" (on the
   board's word list).
+- Addon groups dropped (owner, 2026-12-08): grouping by addon splits the ranking (the best three
+  could sit first in three groups). **Approved instead** (board page 7, last row): one list, best
+  first, the addon at the start of each grey line. Only the quality bar stays as a filter row; a
+  second chip row of addons looked too heavy. The addon choice is a small grey button in the
+  header ("All addons ▾"); it opens a short list "Addons" (All addons first, counts, ✓ on the
+  chosen one; an addon not answering: "Not responding", Retry). Chosen: the button shows its name
+  in white bold and the quality counts become that addon's. Resets per title. TV: Up from the
+  quality bar reaches it, OK opens the list on the ticked row. New words: "All addons".
 **Next:** TV test of Recommended v2 (only with the owner there); build the approved lists and
-selection rule into the shared parts with the next board part; the collapse/expand proposal for
-addon groups (board page 7, last row) waits for the owner's approval; then board parts 3, 5-9.
+selection rule and the addon button into the shared parts with the next board part; then board
+parts 3, 5-9.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
