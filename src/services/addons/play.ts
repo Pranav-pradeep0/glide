@@ -464,13 +464,13 @@ function headsFirst(ranked: Source[], screen?: number): Source[] {
     return [...heads, ...ranked.filter(s => !heads.includes(s))];
 }
 
-/** §4: the top `n` links to try, each quality's best first, not tried yet ([checkLinks]); not-ready ones never (a request could start their download). */
-export function linksToCheck(answers: Answer[], ctx: RankContext, n = 3): { url: string; headers?: Record<string, string> }[] {
+/** §4: every link to try, each quality's best first, not tried yet ([checkLinks]); not-ready ones never (a request could start their download). */
+export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string; headers?: Record<string, string> }[] {
     // Unknown sizes count as fitting here: a check is what learns their size. Otherwise a later
     // addon's sources without sizes rank below the first one's, are never checked, and stay there.
     const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
     // Past its own expiry: no request needed to know.
-    return headsFirst(ranked.filter(s => !dead(s, ctx)), ctx.screen).slice(0, n)
+    return headsFirst(ranked.filter(s => !dead(s, ctx)), ctx.screen)
         .filter(s => s.ready !== false && !ctx.checked?.has(s.stream.url!))
         .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
@@ -494,12 +494,13 @@ export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: Last
  * Recommended's picks, keeping the one already shown at each quality while it still starts in time
  * and isn't dead: a later test replaces it only when it fails (Dune's Play pick changed 3 times in
  * 7 s, 1080p to 1080p, 2026-12-07). A new, better quality, or one that fits where the held one
- * doesn't, still replaces it; so does flipping Data saver. `held` (quality → link shown) is updated
+ * doesn't, still replaces it; so does changing Data saver or the Recommended language. `held` (quality → link shown) is updated
  * with what is returned.
  */
 export function holdPicks(held: Map<string, string> | undefined, shown: Source[], pool: Source[], ctx: RankContext): Source[] {
-    // Data saver flipped: the user asked for other picks, so nothing is held (2026-12-08).
-    const mode = ctx.saveData ? 'data saver' : 'best';
+    // Data saver or the Recommended language changed: the user asked for other picks, so nothing is
+    // held (2026-12-08).
+    const mode = `${!!ctx.saveData}|${ctx.language ?? ''}`;
     if (held?.get('mode') !== mode) { held?.clear(); held?.set('mode', mode); }
     const out = shown.map(p => {
         const kept = held && pool.find(s => s.stream.url === held.get(p.quality));

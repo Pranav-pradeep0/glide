@@ -75,7 +75,7 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     // Data saver too: testing only 3 left a quality on one slow copy, and 80 tests read ~5 MB.
     useEffect(() => {
         if (answers && ranking && !isChannel(meta)) {
-            checkLinks(linksToCheck(answers, ranking, Infinity), ranking.network ?? '');
+            checkLinks(linksToCheck(answers, ranking), ranking.network ?? '');
         }
     }, [answers, ranking, meta]);
 
