@@ -242,6 +242,18 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
   a stroke). Claude's counter: posters without text, a featured title on a wide picture with the
   addon's title `logo` (already parsed), Continue watching as wide cards with logo + progress.
   Not decided.
+- **Decided 2026-12-08 (owner):** Discover keeps clean posters with no text (as on board page 3).
+  Lists and selection: board page "7 Lists and selection", row "Proposal from the research"
+  (approved): every short set of tabs or filters is the pill bar (solid grey strip `#2A2A2E`,
+  chosen = white pill, black words; same height and size on phone and TV: 40 px, 15 px words);
+  over five options or large text, the same colours as a scrolling chip row. Quality filter with
+  counts, a quality with no sources not shown. Lists (subtitles, audio, languages): language first,
+  details on the grey line, Off first; chosen row = tick + bold + faint grey fill. TV: white only
+  where the remote is; the bar chooses as the remote moves along it, then the chosen pill is grey
+  `#4A4A50` with bold words; panels open on the ticked row. Sheets and panels use the app's own
+  greys (player side panel `playerColors.card`, player sheet `cardElevated`, sources `#1C1C1F`).
+  The app's `Segmented` track (`fill`, 8% white) nearly vanishes on black: use the solid grey.
+  Research: `reports/Tabs and selection patterns.md`.
 
 **Step 1 (a) findings, 2026-12-08 (third pass, cross-checked).** Three independent checks, each
 scripted: a blind read of the whole phone log (`trace-2026-12-07-auto2.log`, 34 opens, 7 titles),
@@ -477,6 +489,24 @@ Rule kept: a row's copy stays while it works (no jumping); a better copy found l
 next visit. Next: owner's phone check of these three, approve the words "1080p HEVC 10-bit not
 supported" (not on the board's list), the TV test of Recommended v2 (only with the owner there),
 then step 2 of the plan above (board parts 3, 5-9; the two design topics first).
+
+**Owner's phone checks, 2026-12-08 (evening), test build 3.2.992:**
+- Back from the player: passed (rows kept, played copy in its row).
+- Film page left open: passed (after ~10 min old results re-tested on their own, rows stayed).
+  First try failed only because the phone slept (screen timeout 10 min).
+- Reopening an episode's source list: **failed**, then fixed (9974b3b): `useSources` keeps each
+  video's answers 10 min (`kept` in `SourceSheet.tsx`); reopening asks no addon (each ask hands out
+  new, untested links). Retested on the phone: no ask, rows at once. An answer with a failed addon
+  isn't kept.
+- Cut copies (65d94f6): The Holiday's 1080p HdHub copy was a Hindi-only TV edit, 95:47 of 136 min.
+  The link test now reads a file's length (MKV Segment Info, MP4 `mvhd`); a film copy under 80%
+  (`CUT_SHARE`) of the page's runtime ranks after every whole one (films only; HLS length not
+  read). A cut copy still fills its row when it is the only working one at that quality.
+- 10-bit dim words (d1d4a13), owner's choice: "10-bit not supported by this device" (on the
+  board's word list).
+**Next:** TV test of Recommended v2 (only with the owner there); build the approved lists and
+selection rule into the shared parts with the next board part; the collapse/expand proposal for
+addon groups (board page 7, last row) waits for the owner's approval; then board parts 3, 5-9.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
