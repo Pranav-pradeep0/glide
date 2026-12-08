@@ -393,6 +393,17 @@ Play picked its last-played copy. Fixed during the test:
 Seen, not changed: a last-played copy that outgrew the connection (From's 4K, needs 25 Mbps, usual
 19.7) is still Play's pick and the resume (rule: last time's link while it plays); the smoother-source
 card covers it. Not reached: a failed server coming back (reinstalls reset the 2 min skip).
+Second pass, same day: a never-played film (Love Actually) has Play = Recommended's first row.
+Fixed: a 33 GB Remux (needs 33 Mbps, usual 19.7) tested first and held the 1080p row over a 10 GB
+copy that fits, and Play went 25 GB 4K → 33 GB → 10 GB in 3 s. Now a too-heavy copy waits while a
+copy that fits at its quality is untried, a held pick gives way to one that fits, and rows whose
+pick is too heavy sort after those that fit (`fitOf`). Data saver acts on mobile data only: there
+the rows went to the smallest good copies (1080p 2.86 GB, not 10.28) at 3 checks at a time; Play
+moved SD → 720p → 1080p over 23 s as each quality's test passed (rule 4 allows a higher quality
+that fits). Ten PenguPlay links refused on From passed their re-test ~3 min later: the 2 min skip
+lets a recovered server back. Code-read and tests only: an expired last-played link is never
+played (test added); refusal mid-film hops at once (the check has no "started" condition);
+backups' real length after an early failure (not reproduced live).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

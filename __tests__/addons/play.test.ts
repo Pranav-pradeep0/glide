@@ -329,6 +329,10 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         const checked = new Map<string, object>([[expired.stream.url!, { ok: true, startMs: 800 }], ['https://3', { ok: true, startMs: 800 }]]);
         expect(sourcesView(list, null, undefined, { checked }).recommended.map(s => s.stream.url)).toEqual(['https://3']);
         expect(linksToCheck(list, {}).map(l => l.url)).toEqual(['https://3']);
+        // Last time's link expired: neither Play nor a resume plays it.
+        const last = { addonId: 'a', url: expired.stream.url! };
+        expect(bestSource(list, { checked }, last)?.stream.url).toBe('https://3');
+        expect(autoPick(list, last, true, { checked })?.stream.url).not.toBe(expired.stream.url);
     });
 
     it('a shown pick holds while it stays good: a later test at its quality does not replace it', () => {
