@@ -243,60 +243,97 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
   addon's title `logo` (already parsed), Continue watching as wide cards with logo + progress.
   Not decided.
 
-**Step 1 (a) findings, 2026-12-08** (from `trace-2026-12-07-auto2.log`, which holds the whole
-first log too; 34 player opens, 16 links speed-tested; script-read, not by eye):
-- **How others do it.** Netflix and YouTube don't test links: the player starts low, measures
-  real downloads as it plays and moves up or down (Netflix's buffer-based method); the link list
-  comes with the play and is refreshed when it ages (YouTube links carry an `expire` time;
-  Netflix hands several servers and the player moves to the next on failure). media3 (our player)
-  learns speed the same way: a sliding median of real reads, started from a guess per network
-  type and country. Stremio picks nothing itself: it shows addons' order (Torrentio/AIOStreams
-  sort by quality, then size) and replays the same `bingeGroup` for the next episode; addons set
-  how long an answer may be cached (`cacheMaxAge`). Kodi's debrid add-ons sort by quality, ask
-  for the real link only when Play is pressed, and try the next until one plays. Common thread:
-  pick by quality and a learned speed, get the link fresh at play time, fall back fast.
-- **Links go stale, and "ask again" was not fresh.** Refusals came 364-385 s after a good check
-  (two R2 links, one PixelDrain), though HdHub's R2 links carry 3-8 h signatures (10 800-28 800 s
-  in the corpus): the host withdraws them, so age can't be read from the link. Worse, React
-  Native's built-in web layer keeps a 10 MB answer cache (`OkHttpClientProvider`), and HdHub's
-  answers allow caching: its repeat answers came back in 19-45 ms (fresh: 355-1 118 ms). The
-  re-ask after the 21:11 refusal got the same old answer in 37 ms, and the 21:41 resume played a
-  PixelDrain link from a 12-minute-old cached answer (403 at once). One PixelDrain link still
-  played 714 s after its check, so time alone isn't the rule.
-- **The 1 MB test doesn't predict play.** PixelDrain tested 61-77 Mbps, then played at 2.2-3.7
-  (afternoon) and 1.2-2.5 Mbps (evening) as often as at 45-80; Flix-Streams Free tested 61 and
-  played at 0.2-3.6. The test reads 1 MB in ~0.1 s after a 1-2 s wait: it measures the wait, not
-  the server under load.
-- **"Usual speed" from play averages measures the server, not the connection.** Saved speeds on
-  the same mobile connection: 55, 3.6, 39.8, 2.2 (one hour), 57.4 Mbps (evening); Wi-Fi 28.5, 24.2.
-  Short bursts in the same plays reached 74-109 Mbps on mobile. The average says how fast that
-  server was; the best bursts say what the connection can do.
-- **Start times.** Time to first frame: R2 5.2-10.7 s, PixelDrain 1.8-6.5 s when calm and
-  15-24 s when busy (each request 2-3.4 s, and an MKV needs 3-5: start, index at the end, start
-  again, resume point), PenguPlay 4.7-7.4 s (first request 2.9-5.6 s, a fresh link per play),
-  Flix-Streams Free 5.6 s. A link check's "first video" (0.7-1.9 s) is one request, so it
-  understates the real start by 3-20 s.
-- **Tests paused by playback:** 60 checks were paused while a video played, and Recommended rows
-  read "still testing" in 183 list snapshots; nothing resumes them after the video closes. Flix-Streams answered
-  502 all evening (range guard still unseen).
+**Step 1 (a) findings, 2026-12-08 (second, deeper pass)** — data read by script, not by eye:
+the phone log `trace-2026-12-07-auto2.log` (holds the first log too; 34 opens, 7 titles), the
+40-title runs in `research_notes/corpus/` (4 100 links tested and played with ffmpeg on the PC,
+67 with both a speed test and a mid-film read) and the cool-off run (`corpus/cooloff/`, 13 titles).
+Outside facts carry their source.
 
-**Step 1 (b) proposal (waiting for the owner):** no screen change (Recommended stays one row
-per quality; the loading screen covers the re-check), so no mockups. Picking rules:
-1. **Works now.** At Play, a link tested more than 3 min ago is checked again (one request, ~1 s,
-   behind the loading screen). Refused → ask its addon again **past the cache** → same file
-   first, else the next copy. Stream answers are never served from the phone's web cache.
-2. **Fits the speed.** Connection speed = per kind (Wi-Fi / mobile), the median of the best
-   10 s read of each of the last 5 plays (what the line can carry), not the play's average.
-   Each server's real play speed is remembered for the session; a copy must fit the lower of the
-   two at 70% (unknown server: the connection only). The 1 MB test goes.
-3. **Best quality** that fits, up to the screen (as now); Data saver: smallest per quality.
-4. **Starts fast**, as a tie-break within a quality: the start time seen for that server this
-   session, else the link check's, plus 2 s per extra request an MKV needs.
-5. **Played well before** (same link, then same file), then the addon's order.
-6. **Slow mid-film** → that server counts as slow for the session (rule 2 uses its speed); the
-   "smoother source" card only when the play's speed stays under the copy's need for 20 s and a
-   smaller copy fits.
-7. Paused tests resume when the video closes; seeks during a reload are kept; a PixelDrain MKV
+*What others do*
+- **Everyone sorts by quality first**, then cached/size: Torrentio (quality, then seeders),
+  AIOStreams (cached > resolution > quality > … > size), MediaFusion (cached > resolution >
+  quality > language > size). None picks by speed. Stremio keeps the addon's order and only
+  replays the same `bingeGroup` for the next episode (stremio-core `player.rs`). Sources: each
+  project's code on GitHub (torrentio-scraper `sort.rs`, AIOStreams `userData.tsx`, MediaFusion
+  `user_data.rs`).
+- **Kodi debrid add-ons** fetch the real link only when Play is pressed, play the first that
+  works and walk down the list (Seren `resolver_window.py`, POV `sources.py`). POV's size filter
+  is "connection speed": max size = 0.9 × speed × runtime (default 20 Mbps). Seren caps at 10 GB.
+- **Speed is learned from real downloads and discounted to ~0.7×:** media3's
+  `DefaultBandwidthMeter` (median of a sliding window, a starting guess per network type and
+  country, reset on a network change) and `AdaptiveTrackSelection` (0.7); Jellyfin's test (0.5,
+  then 1, then 3 MB, × 0.7, kept 1 h); Plex keeps the last reading **per server**. Netflix picks
+  the first quality from past throughput, not a fresh probe (Sammy, SIGCOMM 2023), then adapts
+  by buffer (Huang et al., SIGCOMM 2014).
+- **Short probes mislead:** a short test measures TCP's slow start and server-side throttling,
+  not steady speed (arXiv 1905.02334). ndt7 runs a fixed 10 s.
+- **Start time matters most:** each second over ~2 s raises abandonment ~5.8% (Akamai, IMC 2012).
+- **PixelDrain refuses with 403 for many reasons**, each with a code in the body:
+  `max_concurrent_downloads`, `ip_download_limited_captcha_required` (too many downloads from one
+  address in 24 h), `file_rate_limited_captcha_required`, `hotlink_detected`,
+  `transfer_limit_exceeded`, `server_overload_captcha_required`; free use is 5 GB a day, then
+  1 MiB/s (~8 Mbps) (pixeldrain.net/api, /filesystem). A PixelDrain 403 is usually "this host
+  won't serve you now", not "old link".
+- **R2 presigned links** last up to 7 days and are valid until their signature expires
+  (Cloudflare docs); HdHub's carry 3-8 h (`X-Amz-Expires` 10 800-28 800 in the corpus).
+
+*What our data shows*
+1. **Old links come from a 4-hour cache.** HdHub answers with `cacheMaxAge: 14400`, which
+   becomes `Cache-Control: max-age=14400`; React Native's web layer keeps a 10 MB disk cache
+   (`OkHttpClientProvider`) and obeys it. Repeat HdHub answers took 19-45 ms (fresh: 355-1 118 ms).
+   The "ask again" after the 21:11 refusal got the same answer in 37 ms; the 21:41 resume played a
+   link from a 12-minute-old cached answer and was refused at once. The other 9 addons send no
+   cache time. Note: `fetch(..., {cache: 'no-store'})` adds `_=<time>` to the address, so a
+   `Cache-Control: no-cache` request header is the safe way to skip it.
+2. **Refusals ~6 min after a good check** (364-385 s: two R2, one PixelDrain), well inside the
+   links' own lifetimes, while another PixelDrain link played 714 s after its check. So a link's
+   age is a weak signal; what matters is a test just before playing and reading why it was refused.
+   The player logs only the status (403), not PixelDrain's code.
+3. **The 1 MB speed test barely predicts real speed.** Corpus, 67 links: rank agreement between
+   test and mid-film speed 0.20 (1 = perfect); test wrong about "keeps up" on 18 of 67 (8 said
+   fits and didn't, 10 said too slow and did). Real ÷ test ran from 0 to 22×. Phone: PixelDrain
+   tested 61-77 Mbps, played at 1.2-3.7 as often as 45-80; Flix-Streams Free tested 61, played
+   0.2-3.6.
+4. **A play's average speed measures the server, not the line.** Saved speeds on one mobile
+   connection: 55, 3.6, 39.8, 2.2, 57.4 Mbps; Wi-Fi 28.5, 24.2. Bursts in the same plays reached
+   74-109 Mbps on mobile.
+5. **Real starts are 2-4× the link check** (corpus medians, check → real first frame): PixelDrain
+   2.5 → 9.4 s, R2 6.2 → 15.8 s, MovieBox 3.3 → 6.5 s, workers.dev 3.5 → 7.0 s, Google 5.0 →
+   18.2 s. Phone: PixelDrain 1.8-6.5 s calm, 15-24 s busy (2-3.4 s per request, 3-5 requests to
+   open an MKV: start, index at the end, start again, resume point); PenguPlay 4.7-7.4 s (first
+   request 2.9-5.6 s); R2 5.2-10.7 s.
+6. **"Check OK" doesn't mean it plays, by host:** fails after a good check for keeply.top 25/45,
+   shegu.net 53/144, workers.dev 30/121, R2 51/394, PixelDrain 19/319, MovieBox 41/865.
+7. **The pick doesn't sit still.** Dune: Part Two's Play pick changed 12 times in about a minute
+   as tests arrived (Flix-Streams Free 8.12 GB ↔ HdHub 3.6 / 8.72 GB ↔ PenguPlay 8.33 / 8.12 GB).
+8. **Testing doesn't break the pick:** the cool-off run played Recommended's first pick during
+   tests, right after and after 90 s rest: same result all three times on 13 of 13 titles (11
+   played; PenguPlay's 2 failed every time).
+9. **Paused tests never resume:** 60 checks paused while a video played; Recommended rows read
+   "still testing" in 183 list snapshots. Flix-Streams answered 502 all evening.
+
+**Step 1 (b) proposal (waiting for the owner).** No screen change (Recommended stays one row per
+quality; the loading screen covers a re-check), so no mockups.
+1. **Fresh answers.** Ask addons for sources with `Cache-Control: no-cache`; keep an answer in
+   memory for this page only. "Ask again" after a refusal is then really new.
+2. **Works now.** At Play, a link checked more than 3 min ago is checked again (one request,
+   ~1 s, behind the loading screen). A refusal's reason is read: PixelDrain's limit codes mark
+   that host as out for the session (no re-ask, the next host's copy); anything else asks the
+   addon again for the same file, then the next copy.
+3. **Fits the speed.** Line speed per kind (Wi-Fi / mobile) = median of each of the last 5
+   plays' best 10 s read. Each server's real speed from this session's plays is kept, as Plex
+   does. A copy fits if its bitrate ≤ 0.7 × the lower of the two (unknown server: the line
+   only). The 1 MB test goes.
+4. **Best quality that fits**, up to the screen; Data saver: smallest per quality (as now).
+5. **Starts fast** breaks ties within a quality: this session's real start for that server, else
+   the check's time × 3.
+6. **Played well before** (same link, then same file), then the addon's order.
+7. **Pick holds still.** Once Play's pick and a Recommended row are shown filled, a later test
+   result replaces them only if they fail their test, not because another copy tested faster.
+8. **Slow mid-film** → that server counts as slow for the session (rule 3 uses it); the "smoother
+   source" card only when the play's speed stays under the copy's need for 20 s and a smaller
+   copy fits.
+9. Paused tests resume when the video closes; seeks during a reload are kept; a PixelDrain MKV
    opens without reading the start twice.
 
 ### Phase 0 — low-memory TV (before Phase 1)
