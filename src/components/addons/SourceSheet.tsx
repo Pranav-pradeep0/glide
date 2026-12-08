@@ -2,7 +2,7 @@
 // asked at once, Recommended, quality tabs, every source by addon in one row layout, Stop and Retry,
 // "Open in another app". Inline under a film's Play on phones, a sheet for an episode; on TV the
 // sheet is the "Choose a source" panel at the right, for films too.
-import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -12,7 +12,7 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { LinkChecks, checkLinks, forgetLinks } from '@/services/addons/linkCheck';
+import { checkLinks, forgetLinks } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import {
     autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
@@ -143,16 +143,20 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
-    // Recommended waits for link and speed tests too, which run on after the addons answer.
-    const testing = useSyncExternalStore(LinkChecks.subscribe, LinkChecks.busy);
-    // Recommended v2 (board, 2026-12-08): hidden until every addon has answered (or Stop), then a
-    // fixed row per quality; a row waits while its copies are tested, else "No working source found".
-    const recommended = !live && !waiting && view.total > 0;
-    // TV: the first source to focus, kept: Recommended appearing above must not move the focus.
+    // Recommended v2 (board, 2026-12-08): a fixed row per quality from the start, so people see it
+    // while addons answer (owner); a row waits while addons answer or a copy at its quality is still
+    // untried (every untried one is queued for its test: [linksToCheck]), else "No working source found".
+    // Nothing playable once every addon answered (only "Open in another app", or none): no rows.
+    const recommended = !live && !!answers?.length && (waiting || view.total > 0);
+    // TV: the first row to focus, by section and link, kept: Recommended filling in above must not
+    // move the focus, and a source listed twice (Recommended and its addon) asks for it once.
     const [firstFocus, setFirstFocus] = useState<string>();
-    const focusNow = focusFirst ? (view.recommended[0]?.stream.url ?? view.lastPlayed?.stream.url ?? view.groups[0]?.sources[0]?.stream.url) : undefined;
+    const focusNow = !focusFirst ? undefined
+        : view.recommended[0] ? `rec ${view.recommended[0].stream.url}`
+        : view.lastPlayed ? `last ${view.lastPlayed.stream.url}`
+        : view.groups[0]?.sources[0] ? `list ${view.groups[0].sources[0].stream.url}` : undefined;
     if (!firstFocus && focusNow) { setFirstFocus(focusNow); }
-    const focusUrl = firstFocus ?? focusNow;
+    const focusKey = firstFocus ?? focusNow;
     const openOutside = (s: Source) => {
         const link = externalLink(s.stream, IS_TV);
         if (link) { Linking.openURL(link).catch(() => showSnackbar({ text: "Couldn't open the app", tone: 'reject' })); }
@@ -202,7 +206,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                         source={view.lastPlayed}
                         second={view.dim.get(view.lastPlayed.stream.url!) || joinMeta(view.lastPlayed.addonName, view.lastPlayed.size)}
                         dim={view.dim.has(view.lastPlayed.stream.url!)}
-                        preferFocus={view.lastPlayed.stream.url === focusUrl}
+                        preferFocus={`last ${view.lastPlayed.stream.url}` === focusKey}
                         onPress={() => onPlay(view.lastPlayed!)}
                     />
                 </View>
@@ -218,10 +222,10 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                                     second={s.addonName}
                                     right={s.size}
                                     divider={i > 0}
-                                    preferFocus={s.stream.url === focusUrl}
+                                    preferFocus={`rec ${s.stream.url}` === focusKey}
                                     onPress={() => onPlay(s)}
                                 />
-                            ) : open && testing ? <WaitingRow quality={quality} divider={i > 0} /> : <NoneRow quality={quality} divider={i > 0} />}
+                            ) : waiting || open ? <WaitingRow quality={quality} divider={i > 0} /> : <NoneRow quality={quality} divider={i > 0} />}
                         </View>
                     ))}
                 </View>
@@ -240,7 +244,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                                 right={s.size}
                                 dim={dim !== undefined}
                                 divider={i > 0}
-                                preferFocus={s.stream.url === focusUrl}
+                                preferFocus={`list ${s.stream.url}` === focusKey}
                                 onPress={() => onPlay(s)}
                             />
                         );

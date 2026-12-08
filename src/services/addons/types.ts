@@ -148,6 +148,8 @@ export interface AddonPlayContext {
     format?: string;
     /** The source's tags (HDR, 5.1, WEB-DL …): the error card's "Try instead" row. */
     tags?: string[];
+    /** A stream, not a file, as its link test found: the player opens it as one ([Source.kind]). */
+    kind?: 'hls' | 'dash';
     /** The next sources, best first, tried when this one fails to start (§6, a channel's feeds 8.6). Memory only, like the headers. */
     fallback?: FallbackSource[];
     /** Which try this is (1 = the one picked), of how many sources, and why the one before failed. */
@@ -159,7 +161,7 @@ export type FailReason = 'error' | 'notReady' | 'noFrame' | 'slow';
 
 /** Everything in a play that belongs to its source: a fallback replaces all of it. */
 export type SourceFields = Pick<AddonPlayContext,
-    'addonId' | 'addonName' | 'bingeGroup' | 'quality' | 'releaseGroup' | 'subtitles' | 'filename' | 'url' | 'videoSize' | 'videoHash' | 'bytes' | 'format' | 'tags'>;
+    'addonId' | 'addonName' | 'bingeGroup' | 'quality' | 'releaseGroup' | 'subtitles' | 'filename' | 'url' | 'videoSize' | 'videoHash' | 'bytes' | 'format' | 'tags' | 'kind'>;
 
 export interface FallbackSource extends SourceFields {
     url: string;

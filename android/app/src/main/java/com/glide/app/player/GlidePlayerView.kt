@@ -111,6 +111,10 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     private var addonSource = false
     /** An addon's live channel: short timeouts instead of the addon's 60 s, so a dead feed fails fast. */
     private var liveSource = false
+    /** "hls" or "dash" from the source map; null: the link or the intent says. */
+    private var streamKind: String? = null
+    /** An untested addon link read as a file found no known format: this link is opened as HLS. */
+    private var hlsGuessUri: String? = null
     private var pausedProp = false
     private var rateProp = 1.0f
     private var mutedProp = false
@@ -543,15 +547,18 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
         val addon = src.hasKey("addon") && !src.isNull("addon") && src.getBoolean("addon")
         val live = src.hasKey("live") && !src.isNull("live") && src.getBoolean("live")
+        // "hls" / "dash": an addon link its test found to be a stream, though its name doesn't say so.
+        val stream = src.takeIf { it.hasKey("stream") && !it.isNull("stream") }?.getString("stream")
 
         if (uri == sourceUri && startMs == startPositionMs && headers == requestHeaders && addon == addonSource &&
-            live == liveSource && player != null
+            live == liveSource && stream == streamKind && player != null
         ) {
             return
         }
         requestHeaders = headers
         addonSource = addon
         liveSource = live
+        streamKind = stream
         if (uri != sourceUri) {
             // Track ids index this media's tracks; they mean nothing for another file.
             chosenAudioTrack = null
@@ -817,10 +824,16 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             .build()
 
     /**
-     * HLS or DASH, from the MIME type the link was opened with. Media3 tells them apart by
-     * the URL's extension otherwise, so an extensionless playlist was read as a plain file.
+     * HLS or DASH, from the source's `stream` (its link test) or the MIME type the link was opened
+     * with. Media3 tells them apart by the URL's extension otherwise, so an extensionless playlist
+     * was read as a plain file and failed (a tested pengu.uk link, 2026-12-08).
      */
     private fun streamMimeType(uri: String): String? {
+        when (streamKind) {
+            "hls" -> return MimeTypes.APPLICATION_M3U8
+            "dash" -> return MimeTypes.APPLICATION_MPD
+        }
+        if (uri == hlsGuessUri) return MimeTypes.APPLICATION_M3U8
         val intent = getHostActivity()?.intent ?: return null
         if (intent.data?.toString() != uri) return null
         return when (intent.type?.lowercase()) {
@@ -1192,6 +1205,11 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             // A live channel has no debrid link to wait for: a dead feed should fail in seconds.
             val timeout = if (liveSource) LIVE_TIMEOUT_MS else AddonSource.TIMEOUT_MS
             http.setConnectTimeoutMs(timeout).setReadTimeoutMs(timeout)
+            // The link test's name (src/services/addons/http.ts USER_AGENT): a host that let the test
+            // in must let the player in. An addon's own User-Agent header still wins.
+            if (requestHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                http.setUserAgent("Glide/${com.glide.app.BuildConfig.VERSION_NAME} (Android)")
+            }
             if (uri != playedUri) landed.clear()
             DataSource.Factory { AddonSource.Checked(guarded.createDataSource(), landed) }
         } else {
@@ -1672,6 +1690,18 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 t("  -> ${(q.duration - q.currentPosition) / 1000}s before the end: treated as the end")
                 keepScreenOn = false
                 emit(EVENT_END, eventMap().apply { putString("type", "Ended") })
+                return
+            }
+
+            // An addon link of unknown kind with no format a file has: most likely an HLS playlist
+            // whose name doesn't say so (it was played before its link test). Opened as one, once.
+            val uri = sourceUri
+            if (addonSource && streamKind == null && uri != null && uri != hlsGuessUri && streamMimeType(uri) == null &&
+                generateSequence<Throwable>(error) { it.cause }.any { it is androidx.media3.exoplayer.source.UnrecognizedInputFormatException }
+            ) {
+                t("  -> no file format found: opening it as HLS")
+                hlsGuessUri = uri
+                openMedia()
                 return
             }
 

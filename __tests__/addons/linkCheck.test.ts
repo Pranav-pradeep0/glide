@@ -1,6 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { LinkChecks, checkLink, checkLinks, checkedLinks, forgetLinks, markFailed } from '../../src/services/addons/linkCheck';
-import { FAIL_MS } from '../../src/services/addons/rank';
+import { LinkChecks, checkLink, checkLinks, checkedLinks, forgetLinks, homeNetwork, markFailed } from '../../src/services/addons/linkCheck';
+import { FAIL_MS, withFacts } from '../../src/services/addons/rank';
+import { describe as describeSource } from '../../src/services/addons/streams';
 import { qualityOfSize, readFacts, readMkv } from '../../src/services/addons/mkv';
 
 // A tiny Matroska file: header, then a Segment holding Tracks (and a Cluster after, like real files).
@@ -87,8 +88,34 @@ describe('checkLink (§4): tried the way the player plays it', () => {
             // Pieces dressed as web pages are common: the playlist is what says they are video.
             'https://s/hls/high/page-0.html?t=1': { status: 200, headers: { 'content-type': 'text/html' }, body: new Uint8Array([0x47, 0x40]) },
         });
-        expect(await checkLink('https://s/master.m3u8')).toEqual({ ok: true, startMs: expect.any(Number), media: 'https://s/hls/high/page-0.html?t=1', quality: '1080p', codec: 'H.264', bitrate: 4500000 });
+        expect(await checkLink('https://s/master.m3u8')).toEqual({ ok: true, startMs: expect.any(Number), media: 'https://s/hls/high/page-0.html?t=1', quality: '1080p', codec: 'H.264', bitrate: 4500000, stream: 'hls' });
         expect(asked).toEqual(['https://s/master.m3u8', 'https://s/hls/high/index.m3u8', 'https://s/hls/high/page-0.html?t=1']);
+    });
+
+    it("a stream's first piece answering with an error page (an expired token) does not play", async () => {
+        serve({
+            'https://s/p': { status: 200, headers: M3U, body: lines('#EXTM3U', '#EXTINF:5,', 'seg1.ts') },
+            'https://s/seg1.ts': { status: 200, headers: { 'content-type': 'text/html' }, body: new Uint8Array(str('<html><body>Link expired</body></html>')) },
+        });
+        expect(await checkLink('https://s/p')).toEqual({ ok: false });
+    });
+
+    it('a server that ignores Range: no index, except on this device or the home network (the player reads on there)', async () => {
+        const whole = { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': '900000000' }, body: new Uint8Array(0) };
+        serve({ 'https://cdn.example/f.mp4': whole, 'http://192.168.1.5:8080/f.mp4': whole });
+        expect((await checkLink('https://cdn.example/f.mp4')).noIndex).toBe(true);
+        expect((await checkLink('http://192.168.1.5:8080/f.mp4')).noIndex).toBe(false);
+        expect(['http://127.0.0.1:11470/x', 'http://nas.local/x', 'http://[fd00::1]/x', 'http://172.20.0.2/x', 'http://nas/x'].every(homeNetwork)).toBe(true);
+        expect(['https://172.32.0.1/x', 'https://pixeldrain.dev/x', 'https://10x.example/x'].some(homeNetwork)).toBe(false);
+    });
+
+    it('Dolby Vision with no HDR10 picture under it is tagged DV, not HDR, so a screen without Dolby Vision rules it out', () => {
+        const dv5 = readMkv(mkv({ w: 3840, h: 1608, codec: 'V_MPEGH/ISO/HEVC', dv: true, audio: ['eng'] }));
+        expect(dv5.dvOnly).toBe(true);
+        const s = withFacts(describeSource('a', 'A', { url: 'https://x/1', name: '4K', description: 'Film.2160p.HDR.mkv', subtitles: [] } as never), dv5);
+        expect(s.tags).toContain('DV');
+        expect(s.tags).not.toContain('HDR');
+        expect(readMkv(mkv({ w: 3840, h: 1608, codec: 'V_MPEGH/ISO/HEVC', dv: true, transfer: 16, audio: ['eng'] })).dvOnly).toBeUndefined();
     });
 
     it('a stream whose video pieces are refused (403, asked twice) does not play', async () => {
@@ -110,17 +137,17 @@ describe('checkLink (§4): tried the way the player plays it', () => {
         expect((await checkLink('https://x/1')).ok).toBe(false);
         serve({ 'https://x/1': { status: 206, headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-65535/900000' } } });
         expect((await checkLink('https://x/1')).ok).toBe(false);
-        serve({ 'https://x/1': { status: 404 } });
-        expect((await checkLink('https://x/1')).ok).toBe(false);
+        serve({ 'https://cdn.example/1': { status: 404 } });
+        expect((await checkLink('https://cdn.example/1')).ok).toBe(false);
     });
 
     it('a server that ignores Range is not read, and counts as a file without an index (it cannot skip)', async () => {
         const read = jest.fn();
         global.fetch = jest.fn(async () => ({
-            status: 200, url: 'https://x/1', arrayBuffer: read,
+            status: 200, url: 'https://cdn.example/1', arrayBuffer: read,
             headers: { get: (k: string) => ({ 'content-type': 'video/mp4', 'content-length': '4200000000' } as Record<string, string>)[k] ?? null },
         })) as never;
-        expect(await checkLink('https://x/1')).toEqual({ ok: true, startMs: expect.any(Number), media: 'https://x/1', bytes: 4.2e9, noIndex: true });
+        expect(await checkLink('https://cdn.example/1')).toEqual({ ok: true, startMs: expect.any(Number), media: 'https://cdn.example/1', bytes: 4.2e9, noIndex: true });
         expect(read).not.toHaveBeenCalled();
     });
 

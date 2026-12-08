@@ -8,6 +8,8 @@ export interface FileFacts {
     /** `HEVC`, `H.264` or `AV1`: the tag names the labels use. */
     codec?: string;
     hdr?: boolean;
+    /** Dolby Vision with no HDR10 or HLG picture under it (profile 5): wrong colours on other screens. */
+    dvOnly?: boolean;
     /** ISO 639-1 audio languages, in track order. */
     audio?: string[];
     /** No index (Matroska without Cues the player can find): it can't be skipped through or resumed. */
@@ -117,6 +119,7 @@ function tracks(b: Uint8Array, from: number, to: number): FileFacts {
             // PQ (HDR10) or HLG; Dolby Vision names its config box. Neither written: unknown, the label stands.
             const dv = /dv[cv]C/.test(text(b, entry.from, entry.to));
             out.hdr = dv || transfer === 16 || transfer === 18 ? true : transfer !== undefined ? false : undefined;
+            if (dv && transfer !== 16 && transfer !== 18) { out.dvOnly = true; }
         }
         const code = lang.length === 2 ? lang : ISO2[lang];
         if (type === 2 && code && !audio.includes(code)) { audio.push(code); }
@@ -197,7 +200,8 @@ function tracksMp4(b: Uint8Array, from: number, to: number, base: number, end: n
             const stsd = child(b, trak, ['mdia', 'minf', 'stbl', 'stsd']);
             const entry = stsd && stsd.from + 16 <= stsd.to ? text(b, stsd.from + 12, stsd.from + 16) : '';
             out.codec = MP4_CODECS[entry];
-            if (entry === 'dvh1' || entry === 'dvhe') { out.hdr = true; }
+            // Dolby Vision's own sample entries: profile 5, no HDR10 picture under it.
+            if (entry === 'dvh1' || entry === 'dvhe') { out.hdr = true; out.dvOnly = true; }
         }
         if (kind === 'soun') {
             const mdhd = child(b, trak, ['mdia', 'mdhd']);

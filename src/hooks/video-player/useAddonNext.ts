@@ -39,7 +39,9 @@ export function useAddonNext(addon: AddonPlayContext | undefined): AddonNext | n
     const find = useCallback(() => {
         if (!found || !addon) { return Promise.resolve(null); }
         const last = { addonId: addon.addonId, bingeGroup: addon.bingeGroup, quality: addon.quality };
-        pending.current ??= AddonService.pick(found.meta, found.video, last, found.addonId, abort.current.signal, rankContext(found.meta));
+        // Nothing found, or the search failed: the next press searches again (a cached failure left Next dead).
+        pending.current ??= AddonService.pick(found.meta, found.video, last, found.addonId, abort.current.signal, rankContext(found.meta))
+            .then(p => { if (!p) { pending.current = null; } return p; }, () => { pending.current = null; return null; });
         return pending.current;
     }, [found, addon]);
 

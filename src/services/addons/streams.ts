@@ -27,6 +27,8 @@ export interface Source {
     ready?: boolean;
     /** Release group: the filename's last `-WORD` (`FLUX`). */
     releaseGroup?: string;
+    /** A stream, not a file, as its link test found ([withFacts]): its name may not say so. */
+    kind?: 'hls' | 'dash';
 }
 
 const isWeb = (u?: string) => !!u && /^https?:\/\//i.test(u);

@@ -37,6 +37,7 @@ export function storedContext(a: AddonPlayContext): AddonPlayContext {
     delete kept.bytes;
     delete kept.format;
     delete kept.tags;
+    delete kept.kind;
     delete kept.fallback;
     delete kept.tries;
     return kept;
@@ -116,6 +117,7 @@ function sourceFields(source: Source): SourceFields {
         bytes: source.bytes,
         format: [source.quality, source.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264')].filter(Boolean).join(' ') || undefined,
         tags: source.tags,
+        kind: source.kind,
     };
 }
 
@@ -303,9 +305,14 @@ function recommendedPicks(ranked: Source[], ctx: RankContext): Source[] {
  * Recommended's rows, `open` where a copy at that quality not tried yet could still be its pick:
  * the row waits for it (the board's "Recommended v2").
  */
-function recommendedRows(ranked: Source[], ctx: RankContext): RecommendedRow[] {
+/** With a Recommended language some copy is known to be in: a copy known to be in another one only. */
+function otherLanguage(ranked: Source[], ctx: RankContext): (s: Source) => boolean {
     const spoken = !!ctx.language && ranked.some(s => s.languages.includes(ctx.language!));
-    const other = (s: Source) => spoken && !s.multi && s.languages.length > 0 && !s.languages.includes(ctx.language!);
+    return s => spoken && !s.multi && s.languages.length > 0 && !s.languages.includes(ctx.language!);
+}
+
+function recommendedRows(ranked: Source[], ctx: RankContext): RecommendedRow[] {
+    const other = otherLanguage(ranked, ctx);
     const pick = new Map<string, Source>();
     const untried = new Set<string>();
     // Qualities with a copy that fits not tried yet: a too-heavy one waits for it (Love Actually's
@@ -376,8 +383,16 @@ function picks(answers: Answer[], last: LastUsed | undefined, ctx: RankContext, 
     const { ranked, excluded } = rankSources(play, ctx);
     const i = lastUsedIndex(play, last);
     const lastPlayed = i >= 0 ? play[i] : undefined;
+    // Last time's link plays again only while it can: not dead, and not ruled out (not ready, can't
+    // skip, this device can't play it): a resume on a file that can't skip starts over.
+    const usable = lastPlayed && !untrusted(lastPlayed, ctx) && !excluded.some(e => e.source.stream.url === lastPlayed.stream.url) ? lastPlayed : undefined;
     const trusted = ranked.filter(s => s.stream.url !== lastPlayed?.stream.url && !untrusted(s, ctx));
-    return { play, external, ranked, excluded, lastPlayed, trusted, recommended: holdPicks(held, recommendedPicks(trusted, ctx), trusted, ctx) };
+    // A held pick in another language gives way too (a copy found to be in the user's language).
+    const other = otherLanguage(trusted, ctx);
+    return {
+        play, external, ranked, excluded, lastPlayed, usable, trusted,
+        recommended: holdPicks(held, recommendedPicks(trusted, ctx), trusted.filter(s => !other(s)), ctx),
+    };
 }
 
 export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}, held?: Map<string, string>): SourcesView {
@@ -437,7 +452,9 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
 export function autoPick(answers: Answer[], last: LastUsed | undefined, auto: boolean, ctx: RankContext = {}): Source | null {
     const { play, external } = buildSources(done(answers));
     if (auto) {
-        const live = play.filter(s => !dead(s, ctx));
+        // Never one ruled out: a file that can't skip would start the resume over (and overwrite the place).
+        const out = new Set(rankSources(play, ctx).excluded.map(e => e.source.stream.url));
+        const live = play.filter(s => !dead(s, ctx) && !out.has(s.stream.url));
         const i = lastUsedIndex(live, last);
         if (i >= 0) { return live[i]; }
     }
@@ -479,12 +496,15 @@ export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string
  * all too heavy): the addons' first one. `held`: the list's, shared ([useSources]).
  */
 export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: LastUsed, held?: Map<string, string>): Source | null {
-    const { play, ranked, lastPlayed, recommended } = picks(answers, last, ctx, held);
-    const usable = lastPlayed && !untrusted(lastPlayed, ctx) ? lastPlayed : undefined;
-    // The first row that works and fits (owner, 2026-12-08); none fits: the first that works.
-    const best = usable ?? recommended.find(p => fitOf(p, ctx) < 2) ?? recommended[0] ?? ranked[0];
+    const { play, ranked, usable, trusted, recommended } = picks(answers, last, ctx, held);
+    // The first row that works and fits (owner, 2026-12-08); none fits: the first that works. No row
+    // has one (still testing, or the working copies are at other qualities): a copy that started in
+    // time, one that fits first; else the top-ranked.
+    const works = (s: Source) => startsInTime(ctx.checked?.get(s.stream.url!));
+    const tested = trusted.find(s => works(s) && fitOf(s, ctx) < 2) ?? trusted.find(works);
+    const best = usable ?? recommended.find(p => fitOf(p, ctx) < 2) ?? recommended[0] ?? tested ?? ranked[0];
     const out = best ?? play.find(s => !noIndex(s, ctx)) ?? play[0] ?? null;
-    traceChange('play', 'best', () => `Play picks ${out ? traceSource(out, ctx) : 'nothing'} (${usable ? 'last played' : recommended[0] ? 'Recommended' : best ? 'nothing tested yet: top ranked' : 'every source ruled out: the first listed'})`);
+    traceChange('play', 'best', () => `Play picks ${out ? traceSource(out, ctx) : 'nothing'} (${usable ? 'last played' : recommended[0] ? 'Recommended' : tested ? 'tested, outside the rows' : best ? 'nothing tested yet: top ranked' : 'every source ruled out: the first listed'})`);
     return out;
 }
 
@@ -544,8 +564,9 @@ type PlayParams = { videoPath: string; external?: { headers?: Record<string, str
  * The player's params for the next source after `why`; null when none is left or [MAX_TRIES]
  * are used. It carries the ones still untried, so each is tried once.
  */
-export function fallbackParams<P extends PlayParams>(p: P, why: FailReason): P | null {
-    const [f, ...rest] = p.addon?.fallback ?? [];
+export function fallbackParams<P extends PlayParams>(p: P, why: FailReason, skip?: (url: string) => boolean): P | null {
+    // Known not to play now (`skip`): dropped without using up a try.
+    const [f, ...rest] = (p.addon?.fallback ?? []).filter(x => !skip?.(x.url));
     const n = (p.addon?.tries?.n ?? 1) + 1;
     traceChange('play', 'fallback', () => `source failed (${why}) ${short(p.videoPath)}: ${!f ? 'no backup left' : n > MAX_TRIES ? `tried ${MAX_TRIES}, stopping` : `next is try ${n}: ${f.quality} ${f.addonName} ${short(f.url)}`}`);
     if (!f || !p.addon || n > MAX_TRIES) { return null; }

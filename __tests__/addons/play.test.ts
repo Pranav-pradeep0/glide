@@ -292,6 +292,15 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(lang.recommended.map(s => s.stream.url)).toEqual(['https://9']);
     });
 
+    it('Play: no row has a pick yet, a tested copy before an untested top-ranked one; last played only while it can play', () => {
+        const all = [done('a', [uhd.stream, best.stream].map(st => ({ ...st })))];
+        // A phone: 4K has no row; only the 4K copy is tested so far.
+        expect(bestSource(all, tried({ 'https://5': 900 }))?.stream.url).toBe('https://5');
+        // Last time's copy can't skip now: a resume would start over, so Play takes another.
+        const noSeek = { checked: new Map<string, object>([['https://1', { ok: true, startMs: 900, noIndex: true }], ['https://5', { ok: true, startMs: 900 }]]) };
+        expect(bestSource(all, noSeek, { addonId: 'a', url: 'https://1' } as never)?.stream.url).toBe('https://5');
+    });
+
     it('fixed rows per device: each waits while a copy is untried, then its pick or "No working source found"', () => {
         const rows = (c: Record<string, number | undefined>, more = {}) =>
             sourcesView(answers, null, undefined, { ...tried(c), ...more }).rows.map(r => `${r.quality}:${r.pick?.stream.url ?? (r.open ? '…' : 'none')}`);

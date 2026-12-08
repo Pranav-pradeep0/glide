@@ -62,6 +62,18 @@ const PLAYLIST = /mpegurl|dash\+xml/i;
 /** An HLS playlist: followed to its first piece of video. */
 const isHls = (type: string, head: Uint8Array) => /mpegurl/i.test(type) || /^\s*#EXTM3U/.test(asText(head.subarray(0, 16)));
 /** A DASH manifest: it plays; its pieces are named by templates, so the manifest's answer is the start. */
+/** A server on this device or the home network, as native's PlayerErrorPolicy.isHomeNetwork says. */
+export function homeNetwork(url: string): boolean {
+    const host = (/^[a-z]+:\/\/(?:[^@/]*@)?(\[[^\]]+\]|[^/:?#]+)/i.exec(url)?.[1] ?? '').replace(/^\[|\]$/g, '').toLowerCase();
+    if (!host) { return false; }
+    return host === 'localhost' || host.startsWith('127.') || host === '::1' || host.endsWith('.local')
+        || (!host.includes('.') && !host.includes(':'))
+        || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(host)
+        || (host.includes(':') && (host.startsWith('fd') || host.startsWith('fe80')));
+}
+
+/** An error or sign-in page, not video (a piece not read, too big to read: not judged): some hosts name real pieces `.html`, so the bytes decide. */
+const isPage = (head: Uint8Array) => head.length > 0 && /^\s*(<!doctype|<html|<\?xml|[{[])/i.test(asText(head.subarray(0, 32)));
 const isDash = (type: string, head: Uint8Array) => /dash\+xml/i.test(type) || /^\s*(<\?xml|<MPD)/.test(asText(head.subarray(0, 16)));
 
 /**
@@ -100,7 +112,9 @@ async function ask(url: string, headers: Record<string, string> | undefined, sig
     const bytes = total ? Number(total) : r.status === 200 ? Number(r.headers.get('content-length')) || undefined : undefined;
     // A server that ignores Range would send the whole film: headers only then (a playlist, short
     // and often of no stated length, is read).
-    const whole = r.status === 200 && !PLAYLIST.test(type) && (bytes ? bytes > READ_BYTES : /video|octet-stream/i.test(type));
+    // Of no stated length: read only if it names itself text (a playlist or an error page); anything else
+    // could be the film, read whole for 15 s (an HLS playlist named otherwise: the player opens it as one).
+    const whole = r.status === 200 && !PLAYLIST.test(type) && (bytes ? bytes > READ_BYTES : !/text|json|xml/i.test(type));
     const read = (r.status === 200 || r.status === 206) && !whole;
     const head = read ? new Uint8Array(await r.arrayBuffer()) : new Uint8Array(0);
     // A refusal's reason (short: a JSON or XML error).
@@ -121,13 +135,16 @@ export async function checkLink(url: string, headers?: Record<string, string>, r
         let a = await ask(url, headers, abort.signal);
         let facts: LinkCheck = {};
         // A stream: its playlists down to the first piece of video, which is when the picture can start.
-        if (a.status < 300 && isDash(a.type, a.head)) { return { ok: true, startMs: Date.now() - t0 }; }
+        if (a.status < 300 && isDash(a.type, a.head)) { return { ok: true, startMs: Date.now() - t0, stream: 'dash' }; }
         for (let hops = 0; a.status < 300 && isHls(a.type, a.head) && hops < 3; hops++) {
             const next = nextInPlaylist(asText(a.head), a.url);
             if (!next) { return { ok: false }; }
             facts = { quality: next.quality ?? facts.quality, codec: next.codec ?? facts.codec, bitrate: next.bw || facts.bitrate };
             a = await ask(next.url, headers, abort.signal);
-            if (a.status < 300 && !isHls(a.type, a.head)) { return { ok: true, startMs: Date.now() - t0, media: a.url, ...facts }; }
+            // The first piece must be video: an expired token's error page answered 200 too.
+            if ((a.status === 200 || a.status === 206) && !isHls(a.type, a.head)) {
+                return isPage(a.head) ? { ok: false } : { ok: true, startMs: Date.now() - t0, media: a.url, stream: 'hls', ...facts };
+            }
         }
         // The server's own limit: asking again only lengthens it; all its links wait.
         if (a.status === 403 && LIMITS.test(a.note ?? '')) { return { ok: false, refused: true, limited: hostOf(a.url) }; }
@@ -147,7 +164,8 @@ export async function checkLink(url: string, headers?: Record<string, string>, r
         const startMs = Date.now() - t0;
         // The whole file for a range: the server can't skip, so a resume or a jump would download all
         // before it (and the index at the end, every start). Like a file with no index.
-        if (a.status === 200) { return { ok: true, startMs, bytes: a.bytes, media: a.url, noIndex: true }; }
+        // Not on this device or the home network: the player lets those read on (PlayerErrorPolicy.isHomeNetwork).
+        if (a.status === 200) { return { ok: true, startMs, bytes: a.bytes, media: a.url, noIndex: !homeNetwork(a.url) }; }
         return { ok: true, startMs, bytes: a.bytes, media: a.url, ...await moreTracks(a.url, headers, readFacts(a.head), abort.signal) };
     } catch (e) {
         // No video in time, or the connection dropped (mobile data blips): unknown, not dead. Only a

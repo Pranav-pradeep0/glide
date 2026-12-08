@@ -71,6 +71,8 @@ export interface LinkCheck extends FileFacts {
     media?: string;
     /** A stream's bitrate from its playlist, bits per second. */
     bitrate?: number;
+    /** A stream, not a file: the player is told, as the link's name may not say (a pengu.uk HLS link with no .m3u8). */
+    stream?: 'hls' | 'dash';
     /** Dead for now, not for good: refused (403/429/5xx twice) or failed to play. Tested again after [FAIL_MS]. */
     refused?: boolean;
     /** The host refused for a limit of its own (PixelDrain): all its links wait [FAIL_MS]. */
@@ -133,11 +135,13 @@ const HDR_TAGS = ['HDR', 'DV', 'HDR10+'];
  * label's. A label wrong about quality or codec is not trusted for its "Blu-ray" or "WEB-DL" either.
  */
 export function withFacts(s: Source, c?: LinkCheck): Source {
-    if (!c?.bytes && !c?.quality && !c?.audio) { return s; }
+    if (!c?.bytes && !c?.quality && !c?.audio && !c?.stream) { return s; }
     const wrong = (!!c.quality && c.quality !== s.quality) || (!!c.codec && s.tags.some(t => CODEC_TAGS.includes(t) && t !== c.codec));
-    const tags = s.tags.filter(t => !(wrong && SOURCE_TYPES.includes(t)) && !(c.codec && CODEC_TAGS.includes(t)) && !(c.hdr === false && HDR_TAGS.includes(t)));
+    // Dolby Vision only (profile 5): tagged DV without HDR, so a screen without Dolby Vision rules it out.
+    const tags = s.tags.filter(t => !(wrong && SOURCE_TYPES.includes(t)) && !(c.codec && CODEC_TAGS.includes(t))
+        && !((c.hdr === false || c.dvOnly) && HDR_TAGS.includes(t)));
     if (c.codec) { tags.push(c.codec); }
-    if (c.hdr && !tags.some(t => HDR_TAGS.includes(t))) { tags.push('HDR'); }
+    if (c.dvOnly) { tags.push('DV'); } else if (c.hdr && !tags.some(t => HDR_TAGS.includes(t))) { tags.push('HDR'); }
     return {
         ...s,
         quality: c.quality ?? s.quality,
@@ -147,6 +151,7 @@ export function withFacts(s: Source, c?: LinkCheck): Source {
         languages: c.audio ?? s.languages,
         // The file's own tracks are the whole list: "Multi" no longer means "may include yours".
         multi: c.audio ? false : s.multi,
+        kind: c.stream ?? s.kind,
     };
 }
 

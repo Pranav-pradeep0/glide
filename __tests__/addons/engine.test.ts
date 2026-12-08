@@ -460,6 +460,11 @@ describe('live TV channels from the mock (Session 6b, 8.6)', () => {
         const many = { ...params, addon: { ...params.addon, fallback: [{ url: 'a', addonId: 'x' }, { url: 'b', addonId: 'y' }], tries: undefined } };
         const a = fallbackParams(many, 'error');
         expect([a.videoPath, a.addon.addonId, a.addon.fallback, a.addon.tries]).toEqual(['a', 'x', [{ url: 'b', addonId: 'y' }], { n: 2, of: 3, why: 'error' }]);
+        // A backup known not to play now is passed over without using a try.
+        const skipped = fallbackParams(many, 'error', (u: string) => u === 'a');
+        expect([skipped.videoPath, skipped.addon.fallback, skipped.addon.tries.n]).toEqual(['b', undefined, 2]);
+        // A stream's kind travels with it to the next player.
+        expect(fallbackParams({ ...many, addon: { ...many.addon, fallback: [{ url: 'h', addonId: 'x', kind: 'hls' }] } }, 'error').addon.kind).toBe('hls');
         const b = fallbackParams(a, 'error');
         expect([b.videoPath, b.addon.fallback]).toEqual(['b', undefined]);
         expect(fallbackParams(b, 'error')).toBeNull();
