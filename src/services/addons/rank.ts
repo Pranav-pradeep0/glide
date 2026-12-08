@@ -24,6 +24,8 @@ export interface RankContext {
     hdr?: boolean;
     /** Film or episode length, minutes; with `speedBps` turns size into a bitrate check. None: no check. */
     runtimeMin?: number;
+    /** A film's own length, minutes, when its page says (films only: episodes vary). None: no check. */
+    filmMin?: number;
     /** The usual speed of real plays on this kind of connection, bytes per second. None: [ASSUMED_SPEED]. */
     speedBps?: number;
     /** Data saver on mobile data: the smallest file first at each quality. Nothing is hidden. */
@@ -57,6 +59,8 @@ export const ASSUMED_MOBILE_SPEED = 8e6 / 8;
  * speed is already what servers deliver, dips included.
  */
 export const HEADROOM = 1;
+/** Shorter than this share of the film's length: a cut copy. Theatrical and extended cuts differ by less. */
+export const CUT_SHARE = 0.8;
 
 /**
  * A link tried ([checkLink]): it answered with video (unknown: no answer in time), the file's real
@@ -245,12 +249,16 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number,
     // An upscale says Blu-ray or WEB but is a stretched smaller copy: rank it as unknown.
     const type = s.tags.includes('Upscaled') ? -1 : SOURCE_TYPES.findIndex(t => s.tags.includes(t));
     const hdr = s.tags.some(t => t === 'HDR' || t === 'DV' || t === 'HDR10+');
+    // A cut copy (a TV edit, 95 of 136 min, 2026-12-08) is a different film: after every whole one.
+    // ponytail: files only; an HLS copy's length (its playlist's) isn't read.
+    const cut = !!ctx.filmMin && !!check?.minutes && check.minutes < ctx.filmMin * CUT_SHARE;
     return [
         // A source whose link is dead now, or one the connection can't carry,
         // only stalls: never first, whatever its quality. Unknown size is a guess: after known fits.
         failed ? 1 : 0,
         fit,
         aboveScreen(s, ctx.screen) ? 1 : 0,
+        cut ? 1 : 0,
         // A sharper copy in a language the user doesn't speak is no use: language before quality,
         // when some source is known to be in the user's language ([rankSources]).
         spoken ? lang : 0,

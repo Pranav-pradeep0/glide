@@ -93,6 +93,14 @@ describe('ranking (§4.1–4.2)', () => {
         expect(order(r, { runtimeMin: 120 })).toEqual(['1080p big', '1080p small', '720p']);
     });
 
+    it('a film copy well short of the film (a 95-minute TV edit of 136) goes after every whole one', () => {
+        const r = buildSources([src('a', '1080p cut'), src('a', '1080p whole'), src('a', '720p')]).play;
+        const [cut, whole, sd] = r.map(s => s.stream.url!);
+        const checked = new Map([[cut, { ok: true, minutes: 95.8 }], [whole, { ok: true, minutes: 125 }], [sd, { ok: true, minutes: 136 }]]);
+        expect(rankSources(r, { filmMin: 136, checked }).ranked.map(s => s.stream.url)).toEqual([whole, sd, cut]);
+        // Length unknown (an episode, or no runtime on the page): no check.
+        expect(rankSources(r, { checked }).ranked.map(s => s.stream.url)).toEqual([cut, whole, sd]);
+    });
     it('puts a dead link last and ranks by the size it really has', () => {
         const r = buildSources([src('a', '4k', '💾 8 GB'), src('a', '1080p', '💾 4 GB'), src('a', '720p')]).play;
         const [uhd, hd, sd] = r.map(s => s.stream.url!);

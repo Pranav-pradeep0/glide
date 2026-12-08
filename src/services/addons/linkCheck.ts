@@ -296,7 +296,7 @@ function next() {
             if (signal.aborted) { trace('links', `paused by a video, asked again later: ${short(url)}`); queue.unshift({ url, headers, key }); return; }
             pending.delete(key);
             if (c.limited) { blockHost(c.limited); }
-            trace('links', () => `CHECK ${short(url)}: ${c.ok === undefined ? 'unknown' : c.ok ? `ok first video ${c.startMs}ms ${c.quality ?? ''} ${c.codec ?? ''}${c.hdr ? ' HDR' : ''} ${c.bytes ? `${(c.bytes / 1e9).toFixed(2)}GB` : ''} audio=${c.audio?.join(',') ?? '?'}${c.noIndex ? ' NO INDEX' : ''}${c.bitrate ? ` bitrate=${mbps(c.bitrate / 8)}` : ''}` : c.refused ? 'REFUSED (tested again in 2 min)' : 'DEAD'}`);
+            trace('links', () => `CHECK ${short(url)}: ${c.ok === undefined ? 'unknown' : c.ok ? `ok first video ${c.startMs}ms ${c.quality ?? ''} ${c.codec ?? ''}${c.hdr ? ' HDR' : ''} ${c.bytes ? `${(c.bytes / 1e9).toFixed(2)}GB` : ''} audio=${c.audio?.join(',') ?? '?'}${c.minutes ? ` ${Math.round(c.minutes)}min` : ''}${c.noIndex ? ' NO INDEX' : ''}${c.bitrate ? ` bitrate=${mbps(c.bitrate / 8)}` : ''}` : c.refused ? 'REFUSED (tested again in 2 min)' : 'DEAD'}`);
             // A new result, a new time: a re-test after a refusal starts its own wait.
             results.set(key, { ...c, at: Date.now() });
             version += 1;

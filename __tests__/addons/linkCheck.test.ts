@@ -12,7 +12,7 @@ const u16 = (n: number) => [n >> 8, n & 0xFF];
 const CUES = [0x1C, 0x53, 0xBB, 0x6B], SEEK_HEAD = [0x11, 0x4D, 0x9B, 0x74];
 const seekHead = (...ids: number[][]) => el(SEEK_HEAD, ids.flatMap(id => el([0x4D, 0xBB], [...el([0x53, 0xAB], id), ...el([0x53, 0xAC], [0])])));
 type Index = 'listed' | 'none' | 'cues first' | 'another list';
-function mkv(o: { w: number; h: number; codec: string; transfer?: number; dv?: boolean; audio: string[] }, index: Index = 'listed') {
+function mkv(o: { w: number; h: number; codec: string; transfer?: number; dv?: boolean; audio: string[]; ms?: number }, index: Index = 'listed') {
     const colour = o.transfer === undefined ? [] : el([0x55, 0xB0], el([0x55, 0xBA], [o.transfer]));
     const video = el([0xAE], [
         ...el([0x83], [1]), ...el([0x86], str(o.codec)),
@@ -22,7 +22,10 @@ function mkv(o: { w: number; h: number; codec: string; transfer?: number; dv?: b
     const audio = o.audio.flatMap(l => el([0xAE], [...el([0x83], [2]), ...el([0x86], str('A_EAC3')), ...el([0x22, 0xB5, 0x9C], str(l))]));
     const head = index === 'listed' ? seekHead(CUES) : index === 'another list' ? seekHead(SEEK_HEAD) : index === 'none' ? seekHead([0x16, 0x54, 0xAE, 0x6B]) : [];
     const cues = index === 'cues first' ? el(CUES, []) : [];
-    const segment = [...head, ...el([0x15, 0x49, 0xA9, 0x66], []), ...el([0x16, 0x54, 0xAE, 0x6B], [...video, ...audio]), ...cues, ...el([0x1F, 0x43, 0xB6, 0x75], [0, 0, 0])];
+    const dur = new Uint8Array(8);
+    new DataView(dur.buffer).setFloat64(0, o.ms ?? 0);
+    const info = o.ms ? el([0x44, 0x89], [...dur]) : [];
+    const segment = [...head, ...el([0x15, 0x49, 0xA9, 0x66], info), ...el([0x16, 0x54, 0xAE, 0x6B], [...video, ...audio]), ...cues, ...el([0x1F, 0x43, 0xB6, 0x75], [0, 0, 0])];
     return new Uint8Array([...el([0x1A, 0x45, 0xDF, 0xA3], []), ...el([0x18, 0x53, 0x80, 0x67], segment)]);
 }
 
@@ -35,6 +38,9 @@ describe('readMkv: what the file really is, whatever its label says', () => {
         expect(readMkv(mkv({ w: 3840, h: 1608, codec: 'V_MPEGH/ISO/HEVC', transfer: 16, audio: ['eng'] })).hdr).toBe(true);
         expect(readMkv(mkv({ w: 3840, h: 1608, codec: 'V_MPEGH/ISO/HEVC', dv: true, audio: ['eng'] })).hdr).toBe(true);
         expect(readMkv(mkv({ w: 1920, h: 1080, codec: 'V_MPEGH/ISO/HEVC', transfer: 1, audio: ['eng'] })).hdr).toBe(false);
+    });
+    it("the film's length from Segment Info (a 95:47 TV edit)", () => {
+        expect(readMkv(mkv({ w: 1920, h: 800, codec: 'V_MPEG4/ISO/AVC', audio: ['hin'], ms: 5747000 })).minutes).toBeCloseTo(95.78, 1);
     });
     it('a cut-off track list or not a Matroska file gives nothing', () => {
         const whole = mkv({ w: 1920, h: 800, codec: 'V_AV1', audio: ['eng'] });
@@ -184,17 +190,22 @@ describe('readFacts on MP4 (index first): the video track as it is', () => {
     const box = (type: string, body: number[]) => { const n = body.length + 8; return [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255, ...str(type), ...body]; };
     const zeros = (n: number) => new Array(n).fill(0);
     /** `samples`: bytes of sample tables in the video track (a film's run to megabytes). */
-    function mp4(w: number, h: number, codec: string, audioLang?: string, samples = 0) {
+    function mp4(w: number, h: number, codec: string, audioLang?: string, samples = 0, mvhd: number[] = []) {
         const tkhd = box('tkhd', [...zeros(76), w >> 8, w & 255, 0, 0, h >> 8, h & 255, 0, 0]);
         const vtrak = box('trak', [...tkhd, ...box('mdia', [...box('hdlr', [...zeros(8), ...str('vide'), ...zeros(12)]),
             ...box('minf', box('stbl', [...box('stsd', [...zeros(8), ...box(codec, zeros(8))]), ...(samples ? box('stsz', zeros(samples)) : [])]))])]);
         const packed = audioLang ? [...audioLang].reduce((a, c) => (a << 5) | (c.charCodeAt(0) - 0x60), 0) : 0;
         const atrak = audioLang ? box('trak', box('mdia', [...box('mdhd', [...zeros(20), packed >> 8, packed & 255, 0, 0]), ...box('hdlr', [...zeros(8), ...str('soun'), ...zeros(12)])])) : [];
-        return new Uint8Array([...box('ftyp', str('isomavc1')), ...box('moov', [...vtrak, ...atrak])]);
+        return new Uint8Array([...box('ftyp', str('isomavc1')), ...box('moov', [...mvhd, ...vtrak, ...atrak])]);
     }
     it('a "1080p" MovieBox file that is 1280×720 reads as 720p; codec and audio language from the tracks', () => {
         expect(readFacts(mp4(1280, 720, 'avc1', 'eng'))).toEqual({ quality: '720p', codec: 'H.264', audio: ['en'] });
         expect(readFacts(mp4(3840, 1600, 'hvc1'))).toEqual({ quality: '4K', codec: 'HEVC' });
+    });
+    it("the film's length from the movie header (95:47 at 1000 a second)", () => {
+        const be = (n: number) => [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255];
+        const mvhd = box('mvhd', [...zeros(12), ...be(1000), ...be(5747000), ...zeros(80)]);
+        expect(readFacts(mp4(1280, 720, 'avc1', 'eng', 0, mvhd)).minutes).toBeCloseTo(95.78, 1);
     });
     it("a film's audio tracks, megabytes past the first read, are read at their own place", async () => {
         const file = mp4(1920, 800, 'avc1', 'hin', 200_000);

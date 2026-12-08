@@ -102,6 +102,7 @@ export function rankContext(meta: { type: string; id: string; runtime?: string }
         hdr: VIDEO_CAPS?.hdr,
         // Unknown length: a typical one, so size still says what the connection can carry.
         runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),
+        filmMin: meta.type === 'movie' ? runtimeMinutes(meta.runtime) : undefined,
         speedBps: traced(net.kind, PlayRecord.speed(net.kind)),
         // The same on Wi-Fi and mobile data (owner, 2026-12-08): a switch that did nothing on Wi-Fi misled.
         saveData: useAddonStore.getState().dataSaver,

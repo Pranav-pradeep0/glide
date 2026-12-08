@@ -14,9 +14,12 @@ export interface FileFacts {
     audio?: string[];
     /** No index (Matroska without Cues the player can find): it can't be skipped through or resumed. */
     noIndex?: boolean;
+    /** The video's length, minutes, from its header: a cut copy (a TV edit) runs well short of the film. */
+    minutes?: number;
 }
 
 const SEGMENT = 0x18538067, TRACKS = 0x1654AE6B, CLUSTER = 0x1F43B675, ENTRY = 0xAE, TYPE = 0x83, CODEC = 0x86;
+const INFO = 0x1549A966, SCALE = 0x2AD7B1, DURATION = 0x4489;
 const SEEK_HEAD = 0x114D9B74, SEEK = 0x4DBB, SEEK_ID = 0x53AB, CUES = 0x1C53BB6B;
 const LANG = 0x22B59C, BCP47 = 0x22B59D, VIDEO = 0xE0, WIDTH = 0xB0, HEIGHT = 0xBA, COLOUR = 0x55B0, TRANSFER = 0x55BA;
 
@@ -71,6 +74,7 @@ export function readMkv(b: Uint8Array): FileFacts {
     let facts: FileFacts = {};
     let index: boolean | undefined;
     let chained = false;
+    let minutes: number | undefined;
     for (const top of children(b, 0, b.length)) {
         if (top.id !== SEGMENT) { continue; }
         for (const el of children(b, top.from, top.to)) {
@@ -81,6 +85,7 @@ export function readMkv(b: Uint8Array): FileFacts {
                 index = listed.includes(CUES) ? true : chained ? undefined : false;
             }
             if (el.id === CUES) { index = true; }
+            if (el.id === INFO && el.whole) { minutes = mkvMinutes(b, el.from, el.to); }
             if (el.id === CLUSTER) { if (!chained) { index ??= false; } break; }
             if (el.id === TRACKS) {
                 if (!el.whole) { break; }
@@ -89,7 +94,20 @@ export function readMkv(b: Uint8Array): FileFacts {
         }
         break;
     }
+    if (minutes) { facts = { ...facts, minutes }; }
     return index === false ? { ...facts, noIndex: true } : facts;
+}
+
+/** Segment Info's Duration (a float, in TimestampScale units: nanoseconds, 1 ms by default) in minutes. */
+function mkvMinutes(b: Uint8Array, from: number, to: number): number | undefined {
+    let scale = 1e6, dur: number | undefined;
+    for (const f of children(b, from, to)) {
+        if (f.id === SCALE) { scale = uint(b, f.from, f.to); }
+        const view = new DataView(b.buffer, b.byteOffset + f.from, f.to - f.from);
+        if (f.id === DURATION && view.byteLength === 8) { dur = view.getFloat64(0); }
+        if (f.id === DURATION && view.byteLength === 4) { dur = view.getFloat32(0); }
+    }
+    return dur ? dur * scale / 6e10 : undefined;
 }
 
 function tracks(b: Uint8Array, from: number, to: number): FileFacts {
@@ -168,10 +186,21 @@ export type Mp4Facts = FileFacts & { more?: More };
  */
 export function readMp4(b: Uint8Array): Mp4Facts {
     for (const x of boxes(b, 0, b.length)) {
-        if (x.type === 'moov') { return tracksMp4(b, x.from, x.to, 0, x.end, {}); }
+        if (x.type === 'moov') { return tracksMp4(b, x.from, x.to, 0, x.end, mp4Minutes(b, x)); }
         if (x.type === 'mdat') { return {}; }
     }
     return {};
+}
+
+/** The movie header's (mvhd) length: version 0 has 32-bit times, version 1 64-bit. */
+function mp4Minutes(b: Uint8Array, moov: { from: number; to: number }): FileFacts {
+    const h = child(b, moov, ['mvhd']);
+    if (!h) { return {}; }
+    const v1 = b[h.from] === 1;
+    const at = h.from + (v1 ? 20 : 12);
+    if (at + (v1 ? 12 : 8) > h.to) { return {}; }
+    const scale = uint(b, at, at + 4), dur = uint(b, at + 4, at + (v1 ? 12 : 8));
+    return scale && dur ? { minutes: dur / scale / 60 } : {};
 }
 
 /** The tracks in `b`, read from the file at `facts.more.at`, added to what was known. */
