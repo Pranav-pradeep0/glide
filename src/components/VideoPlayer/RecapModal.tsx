@@ -96,7 +96,7 @@ export const RecapModal: React.FC<RecapModalProps> = memo(({
                         <Text style={styles.title} numberOfLines={2} accessibilityRole="header">{title}</Text>
                         {!!line && <Text style={[styles.caption, styles.line]} numberOfLines={1}>{line}</Text>}
                     </View>
-                    {!IS_TV && <IconButton icon="x" onPress={onClose} accessibilityLabel="Close" iconSize={18} onPlayer fill="rgba(255,255,255,0.1)" />}
+                    <IconButton icon="x" onPress={onClose} accessibilityLabel="Close" iconSize={18} onPlayer fill="rgba(255,255,255,0.1)" />
                 </View>
 
                 {showLoading ? (

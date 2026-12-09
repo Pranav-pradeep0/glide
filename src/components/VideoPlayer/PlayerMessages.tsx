@@ -262,7 +262,7 @@ interface ResumedProps {
     held: boolean;
     bottom: number;
     left: number;
-    /** Phone: an X to put it away now (board, owner 2026-12-06). TV: Back does it. */
+    /** An X to put it away now (board, owner 2026-12-06); on TV too, like Up next's (owner 2026-12-09). */
     onClose?: () => void;
 }
 
@@ -286,7 +286,7 @@ export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, 
                     <Text maxFontSizeMultiplier={fs} style={[type.row, styles.text, styles.semibold]}>Resumed at {at}</Text>
                     {!!line && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]} numberOfLines={1}>{line}</Text>}
                 </View>
-                {!IS_TV && onClose && (
+                {onClose && (
                     <IconButton icon="x" iconSize={20} color={colors.textSecondary} onPress={onClose} accessibilityLabel="Close" onPlayer style={styles.closeX} />
                 )}
             </View>
