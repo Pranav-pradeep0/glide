@@ -226,7 +226,11 @@ export default function DiscoverScreen() {
     });
     const header = (
         <View style={styles.top}>
-            <DiscoverHero items={featured} chips={typeChipList} onSearch={() => navigation.navigate('DiscoverSearch')} onPlay={play} onDetails={openTitle} />
+            <DiscoverHero items={featured} onSearch={() => navigation.navigate('DiscoverSearch')} onPlay={play} onDetails={openTitle} />
+            {/* Under the picture, not over it: there they covered faces (owner, 2026-12-09). */}
+            {typeChipList.length > 1 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>{typeChipList}</ScrollView>
+            )}
             {cards.length > 0 && (
                 <View style={styles.row}>
                     <RowHeader title="Continue watching" />

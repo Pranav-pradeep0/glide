@@ -1,5 +1,6 @@
 // Phone Discover's top (board page 3 phone-discover): a large featured title over its picture with
-// Play and Details and page dots, "Discover" and the search button over it, and the type chips; then
+// Play and Details and page dots, "Discover" and the search button over it (the type chips sit under it:
+// over the picture they covered faces, owner 2026-12-09); then
 // Continue watching as wide cards, each with a small Resume pill.
 import React, { useState } from 'react';
 import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -18,9 +19,8 @@ const HERO_RATIO = 540 / 390;
 /** How many titles the featured block pages through. */
 export const FEATURED = 5;
 
-export function DiscoverHero({ items, chips, onSearch, onPlay, onDetails }: {
+export function DiscoverHero({ items, onSearch, onPlay, onDetails }: {
     items: MetaPreview[];
-    chips: React.ReactNode;
     onSearch: () => void;
     onPlay: (item: MetaPreview) => void;
     onDetails: (item: MetaPreview) => void;
@@ -44,9 +44,6 @@ export function DiscoverHero({ items, chips, onSearch, onPlay, onDetails }: {
             <View style={[styles.bar, { top: insets.top + 4 }]} pointerEvents="box-none">
                 <Text style={styles.heading} accessibilityRole="header">Discover</Text>
                 <IconButton icon="search" onPress={onSearch} accessibilityLabel="Search films and shows" color="#fff" fill="rgba(0,0,0,0.35)" />
-            </View>
-            <View style={[styles.chips, { top: insets.top + 54 }]} pointerEvents="box-none">
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>{chips}</ScrollView>
             </View>
             {items.length > 1 && (
                 <View style={styles.dots} pointerEvents="none">
@@ -121,8 +118,6 @@ const styles = StyleSheet.create({
     flex: { flex: 1 },
     bar: { position: 'absolute', left: metrics.gutter, right: 4, flexDirection: 'row', alignItems: 'center' },
     heading: { flex: 1, fontSize: 26, lineHeight: 32, fontWeight: '700', letterSpacing: -0.4, color: '#fff' },
-    chips: { position: 'absolute', left: 0, right: 0 },
-    chipRow: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },
     foot: { position: 'absolute', left: metrics.gutter, right: metrics.gutter, bottom: 28, alignItems: 'center', gap: 10 },
     name: { fontSize: 34, lineHeight: 38, fontWeight: '700', letterSpacing: -0.8, color: '#fff', textAlign: 'center' },
     info: { color: 'rgba(255,255,255,0.78)' },
