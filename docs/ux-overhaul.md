@@ -633,6 +633,10 @@ choice); still to do with the owner present.
     the title's main video as its page's Play would, and says "Loading", not "Resuming"); Details
     opens the page. Continue watching = wide cards 250×141 with a white pill (small ring + "S1 E2 ·
     6 min left"). Rows' "See all" is a chevron on phones (TV keeps the words).
+  - B8 built (board 3 tv/phone-firstrun): with no addons, Discover shows one screen: compass icon,
+    "Discover films and shows", the line, Add addon (opens Addons with the add sheet; TV focused) and
+    Learn more (opens Addons, whose card explains them), "You can hide Discover in Settings › Addons."
+    Phone keeps the "Discover" heading above it; TV centres it.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

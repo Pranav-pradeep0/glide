@@ -6,7 +6,8 @@ import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Chip, CHOOSE_WAIT_MS, Gradient } from '@/components/ui';
+import { Button, Chip, CHOOSE_WAIT_MS, Gradient } from '@/components/ui';
+import Feather from '@react-native-vector-icons/feather';
 import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { ContinueCards, DiscoverHero, FEATURED } from '@/components/addons/DiscoverHero';
@@ -151,6 +152,25 @@ export default function DiscoverScreen() {
         />
     );
 
+    // No addons yet (board 3 tv/phone-firstrun): one screen, one main button.
+    if (active && active.length === 0) {
+        return (
+            <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+                {!IS_TV && <ListHeader title="Discover" />}
+                <View style={styles.firstRun}>
+                    <Feather name="compass" size={40} color={colors.textSecondary} />
+                    <Text style={[styles.firstTitle, { color: colors.text }]} accessibilityRole="header">Discover films and shows</Text>
+                    <Text style={[type.body, styles.center, { color: colors.textSecondary }]}>Add addons to browse and play films, shows and subtitles from services you choose.</Text>
+                    <View style={IS_TV ? styles.firstButtonsTv : styles.firstButtons}>
+                        <Button label="Add addon" variant="primary" size="lg" block={!IS_TV} preferFocus onPress={() => navigation.navigate('Addons', { add: true })} />
+                        <Button label="Learn more" variant={IS_TV ? 'secondary' : 'ghost'} size="lg" block={!IS_TV} onPress={() => navigation.navigate('Addons')} />
+                    </View>
+                    <Text style={[type.caption, styles.center, styles.firstNote, { color: colors.textTertiary }]}>You can hide Discover in Settings › Addons.</Text>
+                </View>
+            </View>
+        );
+    }
+
     // TV (board 3 tv-discover-b): a band at the top shows the focused title over its picture, never
     // empty; under it Search is the first pill of the filters line, then the rows, the first fully on screen.
     if (IS_TV) {
@@ -268,6 +288,12 @@ const styles = StyleSheet.create({
     tvList: { position: 'absolute', top: BAND.list, left: 0, right: 0, bottom: 0 },
     divider: { width: 1, height: 22, alignSelf: 'center', marginHorizontal: 4 },
     flex: { flex: 1 },
+    center: { textAlign: 'center' },
+    firstRun: { flex: IS_TV ? 1 : undefined, marginTop: IS_TV ? 0 : 120, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: IS_TV ? 120 : 32 },
+    firstTitle: { ...(IS_TV ? type.title : { fontSize: 22, lineHeight: 28 }), fontWeight: '700', marginTop: 8, textAlign: 'center' },
+    firstButtons: { alignSelf: 'stretch', gap: 8, marginTop: 16 },
+    firstButtonsTv: { flexDirection: 'row', gap: 8, marginTop: 16 },
+    firstNote: { marginTop: IS_TV ? 20 : 16 },
     top: { gap: IS_TV ? 12 : metrics.space.md, paddingBottom: IS_TV ? 12 : metrics.space.lg },
     list: { paddingTop: IS_TV ? metrics.space.sm : 0, paddingBottom: metrics.space.xxl + metrics.overscanY },
     chipScroll: { flexGrow: 0 },
