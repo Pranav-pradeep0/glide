@@ -50,20 +50,23 @@ interface VideoHistoryState {
  * Every entry is rewritten on every save, so the whole file is the cost of one position
  * update. Nothing ever removed an entry, so a year of watching turned a 2 ms write into a
  * visible one. Oldest first, and anything with a bookmark stays however old it is: a
- * bookmark is something the user made, a resume position is not.
+ * bookmark is something the user made, a resume position is not. Titles saved for later
+ * are the user's list, not history: always kept and not counted.
  */
 const MAX_HISTORY_ENTRIES = 500;
 
 export function prune(history: Map<string, VideoHistoryEntry>): VideoHistoryEntry[] {
     const all = Array.from(history.values());
-    if (all.length <= MAX_HISTORY_ENTRIES) {return all;}
+    const saved = all.filter((e) => e.saved);
+    const watched = all.filter((e) => !e.saved);
+    if (watched.length <= MAX_HISTORY_ENTRIES) {return all;}
 
-    const kept = all.filter((e) => (e.bookmarks?.length ?? 0) > 0);
-    const rest = all
+    const kept = watched.filter((e) => (e.bookmarks?.length ?? 0) > 0);
+    const rest = watched
         .filter((e) => !e.bookmarks?.length)
         .sort((a, b) => b.lastWatchedTime - a.lastWatchedTime)
         .slice(0, Math.max(0, MAX_HISTORY_ENTRIES - kept.length));
-    return [...kept, ...rest];
+    return [...saved, ...kept, ...rest];
 }
 
 const isLocalPath = (p: string) => p.startsWith('/') || p.startsWith('file://');

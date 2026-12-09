@@ -65,6 +65,15 @@ describe('video history prune', () => {
         expect(kept).toHaveLength(500);
         expect(kept.some((e) => e.videoPath === '/videos/0.mp4')).toBe(true);
     });
+
+    it('keeps every title saved for later, outside the cap', () => {
+        const all = Array.from({ length: 600 }, (_, i) => ({ ...entry(i), saved: i < 50 }));
+        const kept = prune(asMap(all));
+
+        expect(kept).toHaveLength(550);
+        expect(kept.filter((e) => e.saved)).toHaveLength(50);
+        expect(Math.min(...kept.filter((e) => !e.saved).map((e) => e.lastWatchedTime))).toBe(100);
+    });
 });
 
 describe('video history stop frame', () => {
