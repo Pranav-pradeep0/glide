@@ -130,6 +130,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
     /** Where this film's links landed ([AddonSource.Checked]); kept through a re-open of the same film. */
     private val landed = java.util.concurrent.ConcurrentHashMap<android.net.Uri, android.net.Uri>()
+    /** This film's ends, fetched alongside its start ([AddonSource.Tail]). */
+    private val tails = java.util.concurrent.ConcurrentHashMap<android.net.Uri, AddonSource.TailBytes>()
     private var videoTitle: String? = null
     private var videoArtist: String? = null
     private var equalizerBands: FloatArray? = null
@@ -1210,8 +1212,9 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             if (requestHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
                 http.setUserAgent("Glide/${com.glide.app.BuildConfig.VERSION_NAME} (Android)")
             }
-            if (uri != playedUri) landed.clear()
-            DataSource.Factory { AddonSource.Checked(guarded.createDataSource(), landed) }
+            if (uri != playedUri) { landed.clear(); tails.clear() }
+            val checked = { AddonSource.Checked(guarded.createDataSource(), landed) }
+            DataSource.Factory { AddonSource.Tail(checked(), checked, tails) }
         } else {
             guarded
         }

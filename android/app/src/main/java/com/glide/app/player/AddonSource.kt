@@ -2,6 +2,7 @@ package com.glide.app.player
 
 import android.net.Uri
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -117,5 +118,98 @@ object AddonSource {
         }
 
         override fun getResponseHeaders(): Map<String, List<String>> = inner.responseHeaders
+    }
+
+    /** A file this big gets its end fetched alongside its start ([Tail]). */
+    private const val TAIL_MIN_FILE = 64L shl 20
+    /** The end fetched: a film's index (MKV Cues, a late MP4 moov) is well within it. */
+    const val TAIL_BYTES = 2 shl 20
+
+    /** A file's end, fetched while its start is read; null when that failed. */
+    class TailBytes(val start: Long) {
+        private val done = java.util.concurrent.CountDownLatch(1)
+        @Volatile private var bytes: ByteArray? = null
+        fun finish(b: ByteArray?) { bytes = b; done.countDown() }
+        fun await(): ByteArray? { done.await(TIMEOUT_MS.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS); return bytes }
+    }
+
+    /**
+     * Fetches a big file's end while its start is read. A film's index sits at its end, so the
+     * player opens the start, then the end, then the place to play, one after the other; on a slow
+     * host (PixelDrain: ~3 s before each answer) that was 9 s before a frame. The end is asked for
+     * when the start opens, on a second connection, and the player's read of it comes from memory.
+     * Anything that doesn't fit (a read before the fetched part, a failed fetch) goes to the server.
+     */
+    @OptIn(UnstableApi::class)
+    class Tail(
+        private val inner: DataSource,
+        private val second: () -> DataSource,
+        private val tails: MutableMap<Uri, TailBytes>,
+    ) : DataSource by inner {
+        private var mem: ByteArray? = null
+        private var memPos = 0
+        private var memEnd = 0
+        private var memUri: Uri? = null
+
+        override fun open(dataSpec: DataSpec): Long {
+            tails[dataSpec.uri]?.let { t ->
+                if (dataSpec.position >= t.start) {
+                    val b = t.await()
+                    val off = dataSpec.position - t.start
+                    if (b != null && off < b.size) {
+                        mem = b
+                        memPos = off.toInt()
+                        memEnd = if (dataSpec.length == C.LENGTH_UNSET.toLong()) b.size else minOf(b.size.toLong(), off + dataSpec.length).toInt()
+                        memUri = dataSpec.uri
+                        com.glide.app.Trace.log("http", "open at ${dataSpec.position / 1024}KB from the fetched end (${(memEnd - memPos) / 1024}KB)")
+                        return (memEnd - memPos).toLong()
+                    }
+                }
+            }
+            val length = inner.open(dataSpec)
+            if (dataSpec.position == 0L && length >= TAIL_MIN_FILE && dataSpec.uri !in tails) {
+                val t = TailBytes(length - TAIL_BYTES)
+                tails[dataSpec.uri] = t
+                val uri = dataSpec.uri
+                Thread({ t.finish(fetch(second(), DataSpec.Builder().setUri(uri).setPosition(t.start).setLength(TAIL_BYTES.toLong()).setHttpRequestHeaders(dataSpec.httpRequestHeaders).build())) }, "glide-tail").start()
+            }
+            return length
+        }
+
+        private fun fetch(ds: DataSource, spec: DataSpec): ByteArray? = try {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            ds.open(spec)
+            val out = ByteArray(TAIL_BYTES)
+            var n = 0
+            while (n < out.size) {
+                val r = ds.read(out, n, out.size - n)
+                if (r == C.RESULT_END_OF_INPUT) break
+                n += r
+            }
+            com.glide.app.Trace.log("http", "fetched the end alongside the start: ${n / 1024}KB in ${android.os.SystemClock.elapsedRealtime() - t0}ms")
+            if (n == out.size) out else null
+        } catch (e: IOException) {
+            com.glide.app.Trace.log("http", "fetching the end alongside the start failed: ${e.javaClass.simpleName} ${e.message?.take(100)}")
+            null
+        } finally {
+            runCatching { ds.close() }
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val b = mem ?: return inner.read(buffer, offset, length)
+            if (memPos >= memEnd) return C.RESULT_END_OF_INPUT
+            val n = minOf(length, memEnd - memPos)
+            System.arraycopy(b, memPos, buffer, offset, n)
+            memPos += n
+            return n
+        }
+
+        override fun getUri(): Uri? = if (mem != null) memUri else inner.uri
+
+        override fun getResponseHeaders(): Map<String, List<String>> = if (mem != null) emptyMap() else inner.responseHeaders
+
+        override fun close() {
+            if (mem != null) { mem = null; memUri = null } else inner.close()
+        }
     }
 }

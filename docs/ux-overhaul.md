@@ -678,6 +678,14 @@ choice); still to do with the owner present.
     5 minutes per title and addon, so one with only old links isn't asked in a loop; checked as
     answers come and each minute. Traced "all links from X expired: asking it again". jest: 5 cases.
     Not tested against HdHub itself.
+  - D15 built (native `AddonSource.Tail`): a film's index sits at its end, so the player opened
+    the start, then the end, then the place to play, one after another (PixelDrain: ~3 s before each
+    answer). Now an addon file of 64 MB or more has its last 2 MB fetched on a second connection as
+    soon as its start opens, and the player's read of the index comes from memory: one wait fewer
+    on every start and resume. A read before that part, or a failed fetch, goes to the server as
+    before. Traced "fetched the end alongside the start" / "open at …KB from the fetched end".
+    Robolectric test `AddonTailTest`. Not measured on a device yet; PixelDrain may count the second
+    connection against its limits (check in the trace).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
