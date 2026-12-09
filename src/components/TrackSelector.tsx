@@ -695,6 +695,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
             value={currentTab}
             onChange={(key) => (type === 'audio' ? setAudioTab(key as AudioTab) : setActiveTab(key as SubtitleTab))}
             onPlayer
+            chooseOnFocus
             style={styles.tabBar}
         />
     );

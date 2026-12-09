@@ -4,7 +4,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Chip } from '@/components/ui';
+import { Chip, CHOOSE_WAIT_MS } from '@/components/ui';
 import { EmptyState, ListHeader } from '@/components/VideoRow';
 import { PosterCard, RowError, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
@@ -85,8 +85,8 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
             <ListHeader title={row.catalog.name} subtitle={row.addonName} onBack={IS_TV ? undefined : navigation.goBack} />
             {genres.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
-                    <Chip label="All" selected={!genre} onPress={() => pickGenre(undefined)} />
-                    {genres.map(g => <Chip key={g} label={g} selected={genre === g} onPress={() => pickGenre(g)} />)}
+                    <Chip label="All" selected={!genre} onPress={() => pickGenre(undefined)} chooseOnFocus={CHOOSE_WAIT_MS} />
+                    {genres.map(g => <Chip key={g} label={g} selected={genre === g} onPress={() => pickGenre(g)} chooseOnFocus={CHOOSE_WAIT_MS} />)}
                 </ScrollView>
             )}
             {first && paged.loading ? <SkeletonRow shape={shape} />

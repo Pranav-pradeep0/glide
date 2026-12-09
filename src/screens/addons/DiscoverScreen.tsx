@@ -7,7 +7,7 @@ import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
-import { Chip, focusColors, Touchable } from '@/components/ui';
+import { Chip, CHOOSE_WAIT_MS, focusColors, Touchable } from '@/components/ui';
 import { EmptyState, ListHeader, joinMeta, timeLabel } from '@/components/VideoRow';
 import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
@@ -153,7 +153,7 @@ export default function DiscoverScreen() {
             {search}
             {chips.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
-                    {chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} />)}
+                    {chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} chooseOnFocus={CHOOSE_WAIT_MS} />)}
                 </ScrollView>
             )}
             {resumeShown.length > 0 && (

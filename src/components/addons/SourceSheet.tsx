@@ -468,7 +468,7 @@ function FilterRow({ view, onTab, onAddon, onRetry }: {
     return (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bar} contentContainerStyle={styles.chips}>
             <AddonChip view={view} onChoose={onAddon} onRetry={onRetry} />
-            {view.tabs.map(t => <Chip key={t.level ?? 'all'} label={t.label} count={t.n} selected={t.level === view.tab} onPress={() => onTab(t.level)} />)}
+            {view.tabs.map(t => <Chip key={t.level ?? 'all'} label={t.label} count={t.n} selected={t.level === view.tab} onPress={() => onTab(t.level)} chooseOnFocus />)}
         </ScrollView>
     );
 }

@@ -615,6 +615,11 @@ choice); still to do with the owner present.
     ("Director: … · Cast: …"), then Sources / Episodes. Channels keep their own header.
   - A4 built: a Discover or search row whose addon fails, and a catalog page that fails, say "Not
     responding" with Retry (was "Couldn't load"); the row header already names the addon.
+  - A5 built: `Chip` and `Segmented` take `chooseOnFocus` (true = at once, a number = ms after the
+    remote stops; `useChooseOnFocus`, TV only). At once: the sources' quality chips, the player's
+    subtitle/audio tabs, Music's tabs (seasons already). After 0.4 s (`CHOOSE_WAIT_MS`): Discover's
+    types, a catalog's genres, Telegram's folders. Settings values and player options (speed,
+    enhancement, haptics, EQ) still need OK. Search had no addon button: nothing to remove.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

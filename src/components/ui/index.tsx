@@ -441,6 +441,34 @@ function Badge({ label, onPlayer }: { label: string; onPlayer?: boolean }) {
 const withBadge = (label: string, badge?: string) => (badge ? `${label}, ${badge}` : label);
 
 // ---------------------------------------------------------------------------
+// Choose as the remote moves
+
+/** How long a TV filter waits after the remote stops on it before choosing, where each choice loads. */
+export const CHOOSE_WAIT_MS = 400;
+
+/**
+ * TV (lists rule, board page 7): a filter bar chooses as the remote moves along it. `true`: at once
+ * (nothing loads: sources, seasons, tabs); a number: that many ms after the remote stops, where each
+ * choice loads (Discover types, genres, Telegram folders). Phones: OK / tap only.
+ */
+function useChooseOnFocus(choose: boolean | number | undefined) {
+    const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => () => { if (timer.current) { clearTimeout(timer.current); } }, []);
+    if (!IS_TV || !choose) { return { focus: undefined, blur: undefined }; }
+    const cancel = () => {
+        if (timer.current) { clearTimeout(timer.current); }
+        timer.current = null;
+    };
+    return {
+        focus: (fn: () => void) => {
+            cancel();
+            if (choose === true) { fn(); } else { timer.current = setTimeout(fn, choose); }
+        },
+        blur: cancel,
+    };
+}
+
+// ---------------------------------------------------------------------------
 // Chip
 
 interface ChipProps {
@@ -451,6 +479,8 @@ interface ChipProps {
     /** A count after the label, quieter ("1080p 7"). */
     count?: number;
     onPlayer?: boolean;
+    /** TV: choose as the remote reaches it (see useChooseOnFocus). */
+    chooseOnFocus?: boolean | number;
     accessibilityLabel?: string;
     style?: StyleProp<ViewStyle>;
 }
@@ -459,8 +489,9 @@ interface ChipProps {
  * One option in a set (the lists rule, board page 7): the solid grey strip, selected is the accent
  * pill. The fill crossfades between them. TV: selected is a lighter grey with bold words.
  */
-export function Chip({ label, selected, onPress, icon, count, onPlayer, accessibilityLabel, style }: ChipProps) {
+export function Chip({ label, selected, onPress, icon, count, onPlayer, chooseOnFocus, accessibilityLabel, style }: ChipProps) {
     const { colors } = useUiTheme(onPlayer);
+    const moving = useChooseOnFocus(chooseOnFocus);
     const on = useSharedValue(selected ? 1 : 0);
     useEffect(() => {
         on.value = withTiming(selected ? 1 : 0, { duration: motion.fadeIn });
@@ -477,6 +508,8 @@ export function Chip({ label, selected, onPress, icon, count, onPlayer, accessib
     return (
         <Touchable
             onPress={onPress}
+            onFocus={moving.focus && (() => { if (!selected) { moving.focus!(onPress); } })}
+            onBlur={moving.blur}
             hitSlop={6}
             scaleTo={0.94}
             onPlayer={onPlayer}
@@ -550,8 +583,8 @@ interface SegmentedProps<K extends string> {
     /** Fractional selected index driven from outside, e.g. a Pager's swipe; the indicator follows it. */
     position?: SharedValue<number>;
     onPlayer?: boolean;
-    /** TV: moving the remote along the bar chooses (a filter that changes at once, nothing loads). */
-    chooseOnFocus?: boolean;
+    /** TV: moving the remote along the bar chooses (see useChooseOnFocus). */
+    chooseOnFocus?: boolean | number;
     style?: StyleProp<ViewStyle>;
 }
 
@@ -571,6 +604,7 @@ export function Segmented<K extends string>({ options, value, onChange, position
     }, [index, sprung]);
     const at = position ?? sprung;
     const tv = IS_TV && !onPlayer;
+    const moving = useChooseOnFocus(chooseOnFocus);
 
     const [width, setWidth] = useState(0);
     const segment = (width - SEGMENTED.inset * 2 - SEGMENTED.gap * (options.length - 1)) / options.length;
@@ -592,7 +626,8 @@ export function Segmented<K extends string>({ options, value, onChange, position
                 <Touchable
                     key={o.key}
                     onPress={() => onChange(o.key)}
-                    onFocus={tv && chooseOnFocus ? () => { if (o.key !== value) { onChange(o.key); } } : undefined}
+                    onFocus={moving.focus && (() => { if (o.key !== value) { moving.focus!(() => onChange(o.key)); } })}
+                    onBlur={moving.blur}
                     scaleTo={1}
                     onPlayer={onPlayer}
                     accessibilityRole="tab"

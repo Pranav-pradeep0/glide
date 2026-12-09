@@ -625,6 +625,7 @@ export default function MusicScreen() {
                                 label={`${t.label} (${counts[t.key]})`}
                                 selected={activeTab === t.key}
                                 onPress={() => setActiveTab(t.key)}
+                                chooseOnFocus
                             />
                         </View>
                     ))}
