@@ -2,8 +2,8 @@
 // the title page's main button, the source sheet's states and what plays without asking. Pure.
 import { mbps, short, trace, traceChange } from '@/utils/trace';
 import type { VideoHistoryEntry } from '@/types';
-import { formatFileSize } from '@/utils/formatUtils';
-import { getResumablePosition, isFinished } from '@/utils/playbackResume';
+import { clockTime, formatFileSize } from '@/utils/formatUtils';
+import { getResumablePosition, isFinished, minutesLeft, resumeProgress } from '@/utils/playbackResume';
 import { aboveScreen, ASSUMED_SPEED, dead, expiresAt, fitOf, LEVELS, NO_INDEX, PHONE_ROWS, rankSources, startsInTime, withFacts, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
@@ -207,6 +207,21 @@ export function mainAction(meta: AnyMeta, entries: VideoHistoryEntry[]): { label
     }
     const next = last && at && isFinished(last.lastPausedPosition, last.duration) ? nextVideo(meta, at.id) ?? at : at ?? all[0];
     return { label: `Play ${episodeLabel(next)}`, videoId: next.id };
+}
+
+/**
+ * The Resume button (board §12.8): "Resume" with where you are under it ("S1 E2 · 6 min left",
+ * "9 min left · from 6:12") and the ring's progress; otherwise S5's Play / Play S1 E3 alone.
+ */
+export function mainButton(meta: AnyMeta, entries: VideoHistoryEntry[]): { label: string; sub?: string; progress?: number; videoId: string } | null {
+    const main = mainAction(meta, entries);
+    if (!main) { return null; }
+    const e = entriesOf(entries, meta).find(x => x.addon?.videoId === main.videoId);
+    const progress = e && resumeProgress(e.lastPausedPosition, e.duration);
+    if (!e || progress === undefined) { return main; }
+    const left = minutesLeft(e.lastPausedPosition, e.duration)!;
+    const sub = isFilm(meta) ? `${left} · from ${clockTime(e.lastPausedPosition)}` : `${main.label.replace(/^Resume /, '')} · ${left}`;
+    return { label: 'Resume', sub, progress, videoId: main.videoId };
 }
 
 /** "Save for later" (8.4) keeps the title itself: a film's video, a show's own id. */

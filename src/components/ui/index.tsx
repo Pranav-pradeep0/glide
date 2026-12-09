@@ -46,6 +46,7 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-g
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import Feather from '@react-native-vector-icons/feather';
+import Svg, { Circle, Polygon } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
 import { haptic } from '@/native/HapticModule';
 import { metrics, motion, playerTheme, type, Theme } from '@/theme/theme';
@@ -81,6 +82,7 @@ interface TouchableProps extends Omit<PressableProps, 'style' | 'children'> {
     /** TV, off the player: how focus shows (focus.ts). The player keeps its ring. */
     tvFocus?: TvFocusStyle;
     onPlayer?: boolean;
+    ref?: React.Ref<React.ComponentRef<typeof View>>;
 }
 
 /** Posters in one row: while one has the TV focus, the others dim (`tvFocus="picture"`). Holds the focused one's id, '' for none. */
@@ -226,6 +228,9 @@ interface IconButtonProps {
     activeColor?: string;
     onPlayer?: boolean;
     style?: StyleProp<ViewStyle>;
+    onFocus?: () => void;
+    /** TV: where Down goes (a native view tag), when the nearest view is the wrong one. */
+    nextFocusDown?: number;
 }
 
 /**
@@ -234,13 +239,15 @@ interface IconButtonProps {
  */
 export function IconButton({
     icon, onPress, accessibilityLabel, variant = 'plain', iconSize = 22, color,
-    fill, disabled, active, activeColor, onPlayer, style,
+    fill, disabled, active, activeColor, onPlayer, style, onFocus, nextFocusDown,
 }: IconButtonProps) {
     const { colors } = useUiTheme(onPlayer);
     const on = activeColor ?? colors.primary;
     return (
         <Touchable
             onPress={onPress}
+            onFocus={onFocus}
+            nextFocusDown={nextFocusDown}
             disabled={disabled}
             scaleTo={0.9}
             focusRingInside
@@ -340,6 +347,75 @@ export function Button({
                 );
             }}
         </Touchable>
+    );
+}
+
+// ---------------------------------------------------------------------------
+// ResumeButton
+
+/**
+ * The main button of a title or video page (board §12.8, "The Resume button"): one white pill; while
+ * a video can continue, a progress ring round the play icon and where you are under the label
+ * ("S1 E2 · 6 min left"). Not started: the play icon alone ("Play", "Play S1 E1"). TV: grey until
+ * focused (only the focused control is white).
+ */
+export function ResumeButton({ label, sub, progress, onPress, loading, disabled, preferFocus, block, accessibilityLabel, style, ref, onFocus, nextFocusDown }: {
+    label: string; sub?: string; progress?: number; onPress: () => void; loading?: boolean; disabled?: boolean;
+    preferFocus?: boolean; block?: boolean; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
+    ref?: React.Ref<React.ComponentRef<typeof View>>; onFocus?: () => void; nextFocusDown?: number;
+}) {
+    const { colors } = useUiTheme();
+    const off = !!(disabled || loading);
+    const height = IS_TV ? 60 : 58;
+    return (
+        <Touchable
+            ref={ref}
+            onFocus={onFocus}
+            nextFocusDown={nextFocusDown}
+            onPress={off ? undefined : onPress}
+            disabled={off && !IS_TV}
+            preferFocus={preferFocus}
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel ?? (sub ? `${label}, ${sub}` : label)}
+            accessibilityState={{ disabled: off, busy: !!loading }}
+            style={[
+                styles.resume,
+                { height, borderRadius: height / 2, backgroundColor: IS_TV ? colors.fillStrong : colors.primary },
+                block && styles.block,
+                style,
+                IS_TV && disabled && styles.disabled,
+            ]}
+        >
+            {tvFocused => {
+                const dark = !IS_TV || tvFocused;
+                const fg = dark ? colors.onPrimary : colors.text;
+                return (
+                    <>
+                        {loading ? <ActivityIndicator size="small" color={fg} style={styles.resumeIcon} /> : <PlayRing progress={progress} color={fg} />}
+                        <View>
+                            <Text style={[styles.resumeLabel, { color: fg }]} numberOfLines={1}>{label}</Text>
+                            {!!sub && <Text style={[styles.resumeSub, { color: dark ? colors.onPrimaryMuted : colors.textSecondary }]} numberOfLines={1}>{sub}</Text>}
+                        </View>
+                    </>
+                );
+            }}
+        </Touchable>
+    );
+}
+
+/** The play icon, with a ring showing how far in when `progress` is given. */
+function PlayRing({ progress, color }: { progress?: number; color: string }) {
+    const r = 15;
+    const c = 2 * Math.PI * r;
+    return (
+        <Svg width={34} height={34} viewBox="0 0 34 34" style={styles.resumeIcon}>
+            {progress !== undefined && (<>
+                <Circle cx={17} cy={17} r={r} fill="none" stroke={color} strokeOpacity={0.15} strokeWidth={3} />
+                <Circle cx={17} cy={17} r={r} fill="none" stroke={color} strokeWidth={3} strokeLinecap="round"
+                    strokeDasharray={`${c * Math.min(1, Math.max(0, progress))} ${c}`} transform="rotate(-90 17 17)" />
+            </>)}
+            <Polygon points="14.3,11.2 23.8,17 14.3,22.8" fill={color} />
+        </Svg>
     );
 }
 
@@ -1298,6 +1374,11 @@ const styles = StyleSheet.create({
         overflow: 'hidden',
     },
     buttonWithIcon: { paddingLeft: 16 },
+    // Board: 60 high on TV (58 phone), 13 dp before the ring, 28 after the words.
+    resume: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingLeft: 13, paddingRight: 28, overflow: 'hidden' },
+    resumeIcon: { width: 34, height: 34 },
+    resumeLabel: { fontSize: IS_TV ? 17 : 16, lineHeight: IS_TV ? 20 : 19, fontWeight: '600' },
+    resumeSub: { fontSize: IS_TV ? 13.5 : 12.5, lineHeight: IS_TV ? 16 : 15, fontWeight: '500' },
     chip: {
         height: 34,
         paddingHorizontal: 14,

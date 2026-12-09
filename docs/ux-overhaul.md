@@ -593,6 +593,15 @@ choice); still to do with the owner present.
     expired (HdHub). D15 slow PixelDrain opening.
   - Then: joint TV (192.168.1.35) + phone (192.168.1.39:<port>) test incl. Recommended v2, word list
     approval, release notes, 4.0.0.
+- **Status of the plan (each line added as the item lands; none seen on a device yet unless said):**
+  - A1 built: `TvSeries.tsx` (TV only; phones unchanged). On open: picture right, title, details
+    ("2 seasons"), plot (2 lines), the shared `ResumeButton` (white pill, ring, "S1 E2 · 6 min left";
+    TV grey until focused) and Save; seasons and episodes peek at the bottom. Down slides them up (the
+    picture dims, "Show · Season 1 · 4 episodes" on top); Up/Down in the column chooses at once
+    (Specials first); Left from an episode and Down from the buttons land on the chosen season
+    (`nextFocusLeft/Down`); Back from the episodes returns to Resume. Episode rows: picture 176×99,
+    "2. Name", "11 min · 6 min left" / **Watched** (grey picture, white tick, full bar), 2 story lines.
+    Episode length = the played length, else the title's runtime. `mainButton()` (play.ts, jest).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

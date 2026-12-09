@@ -6,7 +6,7 @@ jest.mock('react-native-mmkv', () => ({
 
 import {
     sameFile, refreshedParams,
-    autoPick, bestSource, continueWatching, linksToCheck, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction,
+    autoPick, bestSource, continueWatching, linksToCheck, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction, mainButton,
     features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
@@ -136,6 +136,15 @@ describe('episodes (S5, 8.2)', () => {
         // Another title's history doesn't count.
         expect(mainAction(show, [entry('tt1:1:2', 300, 1200, 2, { addon: ctx('tt1:1:2', { metaId: 'tt2' }) })]))
             .toEqual({ label: 'Play S1 E1', videoId: 'tt1:1:1' });
+    });
+
+    it('puts where you are under Resume, with the ring\'s progress', () => {
+        expect(mainButton(film, [])).toEqual({ label: 'Play', videoId: 'tt9' });
+        expect(mainButton(film, [entry('tt9', 372, 912, 1, { addon: ctx('tt9', { type: 'movie', metaId: 'tt9' }) })]))
+            .toEqual({ label: 'Resume', sub: '9 min left · from 6:12', progress: 372 / 912, videoId: 'tt9' });
+        expect(mainButton(show, [entry('tt1:1:2', 300, 660, 2)]))
+            .toEqual({ label: 'Resume', sub: 'S1 E2 · 6 min left', progress: 300 / 660, videoId: 'tt1:1:2' });
+        expect(mainButton(show, [entry('tt1:1:2', 1200, 1200, 3)])).toEqual({ label: 'Play S2 E1', videoId: 'tt1:2:1' });
     });
 
     it('builds the player\'s params from a source', () => {

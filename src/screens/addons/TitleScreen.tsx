@@ -13,12 +13,13 @@ import Feather from '@react-native-vector-icons/feather';
 import { Button, focusColors, Gradient, IconButton, ListGroup, ListRow, MenuChip, Sheet, Touchable } from '@/components/ui';
 import { EmptyState, ProgressLine, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
+import { TvSeries } from '@/components/addons/TvSeries';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import {
-    bestSource, credits, traceSource, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, nextFeed, nextSources, playLine, playName, playerParams, type Answer,
+    bestSource, credits, traceSource, filmVideoId, historyKey, isChannel, isFilm, lastUsedFor, mainAction, mainButton, nextFeed, nextSources, playLine, playName, playerParams, type Answer,
     savedKey, seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
 import { rankContext } from '@/services/addons/playRecord';
@@ -47,8 +48,6 @@ const THUMB_W = 136;
 /** Room above a channel's logo for the floating back arrow. */
 const CHANNEL_TOP = 64;
 const LOGO = IS_TV ? 120 : 96;
-/** TV: the backdrop's share of the screen's width, at the right. */
-const TV_BACKDROP = 0.62;
 
 /** The value as it was while [live]; the same one meanwhile. */
 function useHeld<T>(value: T, live: boolean): T {
@@ -293,9 +292,43 @@ export default function TitleScreen({ navigation, route }: Props) {
         );
     }
 
-    const tvBackdropHeight = windowWidth * TV_BACKDROP * 9 / 16;
+    // TV series page (board 1b): seasons in a column at the left, episodes at the right.
+    if (IS_TV && !channel) {
+        return (
+            <>
+                <TvSeries
+                    meta={meta}
+                    info={joinMeta(meta.releaseInfo, typeLabel(meta.type), `${seasonList.length} season${seasonList.length === 1 ? '' : 's'}`,
+                        meta.genres.slice(0, 2).join(', '), meta.imdbRating && `★ ${meta.imdbRating}`)}
+                    picture={picture}
+                    button={mainButton(meta, entries)}
+                    loading={details.loading}
+                    onMain={() => (best ? play(best, filmSources.video) : main && openSheet(main.videoId))}
+                    saved={saved}
+                    onToggleSaved={toggleSaved}
+                    seasons={seasonList}
+                    season={season}
+                    onSeason={setPicked}
+                    history={history}
+                    onEpisode={v => openSheet(v.id)}
+                />
+                <SourceSheet
+                    request={details.loading || resuming ? undefined : sheet}
+                    meta={meta}
+                    sources={sheet?.videoId === mainVideoId ? filmSources : undefined}
+                    metaAddonId={details.addonId}
+                    last={last}
+                    ranking={ranking}
+                    onClose={closeSheet}
+                    onPlay={playFromSheet}
+                    onManage={manage}
+                />
+            </>
+        );
+    }
+
     const header = (
-        <View style={IS_TV && !channel && { minHeight: tvBackdropHeight }}>
+        <View>
             {channel ? (
                 <View style={[styles.channelHead, { paddingTop: insets.top + (IS_TV ? metrics.space.xl : CHANNEL_TOP) }]}>
                     <View style={[styles.logo, { backgroundColor: colors.surfaceVariant }]}>
@@ -313,20 +346,13 @@ export default function TitleScreen({ navigation, route }: Props) {
                         </View>
                     </View>
                 </View>
-            ) : IS_TV ? (
-                // Faded into the page on its left and bottom edges, so the text over it stays readable.
-                <View style={[styles.tvBackdrop, { width: windowWidth * TV_BACKDROP, height: tvBackdropHeight }]}>
-                    {picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
-                    <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0)']} locations={[0, 0.5]} style={StyleSheet.absoluteFill} pointerEvents="none" />
-                    <Gradient colors={['rgba(0,0,0,0)', colors.background]} locations={[0.5, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
-                </View>
             ) : (
                 <View style={{ height: BACKDROP + insets.top, backgroundColor: colors.surfaceVariant }}>
                     {picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
                     <Gradient colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0)', colors.background]} locations={[0, 0.3, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
                 </View>
             )}
-            <View style={[styles.top, channel && styles.topChannel, IS_TV && styles.topTv, IS_TV && !channel && [styles.topTvFilm, { paddingTop: insets.top + metrics.space.xxl }]]}>
+            <View style={[styles.top, channel && styles.topChannel, IS_TV && styles.topTv]}>
                 {!channel && <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">{meta.name}</Text>}
                 {!!info && <Text style={[type.caption, { color: colors.textSecondary }]}>{info}</Text>}
                 {!!meta.description && (
@@ -544,8 +570,6 @@ const styles = StyleSheet.create({
     topChannel: { marginTop: metrics.space.md },
     // TV: the details stay left of the backdrop's picture.
     topTv: { maxWidth: '55%' },
-    topTvFilm: { marginTop: 0 },
-    tvBackdrop: { position: 'absolute', top: 0, right: 0 },
     more: { gap: metrics.space.sm, paddingTop: metrics.space.md },
     // TV film page: the picture over the right ~80%, the details at the bottom left (board: 960×540).
     tvPicture: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '81%' },

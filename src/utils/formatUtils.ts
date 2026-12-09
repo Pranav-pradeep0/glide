@@ -23,3 +23,6 @@ export function formatDuration(seconds: number): string {
     }
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
 }
+
+/** "6:12", "1:02:05": a position without the leading zero ("from 6:12" on the Resume button). */
+export const clockTime = (seconds: number) => formatDuration(seconds).replace(/^0(?=\d:)/, '');
