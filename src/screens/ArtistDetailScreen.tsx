@@ -14,7 +14,7 @@ import { useAlbumArt } from '@/hooks/useAlbumArt';
 import { Button, IconButton, Touchable, useSnackbarClearance } from '@/components/ui';
 import { TrackOptionsSheet } from '@/components/TrackOptionsSheet';
 import { MiniPlayer } from '@/components/MiniPlayer';
-import { Loader } from '@/components/Loader';
+import { SkeletonList } from '@/components/Skeleton';
 import { EmptyState } from '@/components/VideoRow';
 import { metrics, type } from '@/theme/theme';
 import { formatDuration } from '@/utils/formatUtils';
@@ -205,7 +205,7 @@ export default function ArtistDetailScreen() {
             {audioAccess === 'denied' ? (
                 <PermissionGate kind="audio" />
             ) : loading ? (
-                <Loader />
+                <SkeletonList kind="track" />
             ) : songs.length === 0 ? (
                 <EmptyState icon="music" text="No songs by this artist on this device" />
             ) : (

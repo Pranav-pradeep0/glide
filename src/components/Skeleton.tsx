@@ -1,15 +1,20 @@
 /**
  * Placeholder rows shown while a list loads, shaped like the real rows so nothing jumps
- * when they arrive. One pulse on the UI thread fades every bone together; with reduce
- * motion on, the bones sit still.
+ * when they arrive. Placeholders show only after 300 ms (a fast load flashes nothing), then
+ * fade in over 120 ms; one shared pulse on the UI thread fades every bone on screen together.
+ * With less motion the bones appear at once and sit still (docs/ux-overhaul.md §12.3).
  */
 import React, { useEffect } from 'react';
 import { useLessMotion } from '@/hooks/useLessMotion';
-import { DimensionValue, StyleSheet, View, ViewStyle } from 'react-native';
+import { DimensionValue, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import Animated, {
+    cancelAnimation,
     Easing,
+    makeMutable,
+    ReduceMotion,
     useAnimatedStyle,
     useSharedValue,
+    withDelay,
     withRepeat,
     withTiming,
 } from 'react-native-reanimated';
@@ -74,18 +79,50 @@ const TITLE_WIDTHS: DimensionValue[] = ['72%', '54%', '84%', '63%', '78%', '46%'
 const ROWS = 10;
 const CARDS = 6;
 const PULSE_MS = 900;
+const SHOW_DELAY_MS = 300;
+const FADE_MS = 120;
 
-/** The bones' opacity pulse; still with reduce motion on. */
-export function usePulseStyle() {
-    const reduceMotion = useLessMotion();
-    const pulse = useSharedValue(1);
+/** The one pulse every bone on screen shares; it runs only while a placeholder that pulses is mounted. */
+const pulse = makeMutable(1);
+let pulsing = 0;
 
+function usePulseClock(on: boolean) {
     useEffect(() => {
-        if (reduceMotion) {return;}
-        pulse.value = withRepeat(withTiming(0.5, { duration: PULSE_MS, easing: Easing.inOut(Easing.ease) }), -1, true);
-    }, [reduceMotion, pulse]);
+        if (!on) {return;}
+        if (pulsing++ === 0) {
+            pulse.value = withRepeat(withTiming(0.5, { duration: PULSE_MS, easing: Easing.inOut(Easing.ease) }), -1, true);
+        }
+        return () => {
+            if (--pulsing === 0) {
+                cancelAnimation(pulse);
+                pulse.value = 1;
+            }
+        };
+    }, [on]);
+}
 
-    return useAnimatedStyle(() => ({ opacity: pulse.value }));
+/** A placeholder's opacity: hidden for 300 ms, a 120 ms fade in, then the shared pulse (still with less motion). */
+export function usePulseStyle() {
+    const lessMotion = useLessMotion();
+    const shown = useSharedValue(0);
+    usePulseClock(!lessMotion);
+
+    // The delay isn't motion: it holds with animations off too, only the fade goes.
+    useEffect(() => {
+        shown.value = withDelay(
+            SHOW_DELAY_MS,
+            withTiming(1, { duration: lessMotion ? 0 : FADE_MS, reduceMotion: ReduceMotion.Never }),
+            ReduceMotion.Never,
+        );
+    }, [lessMotion, shown]);
+
+    return useAnimatedStyle(() => ({ opacity: shown.value * (lessMotion ? 1 : pulse.value) }));
+}
+
+/** Bones laid out by the caller, under the shared delay and pulse; screen readers skip them. */
+export function Bones({ style, children }: { style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+    const pulseStyle = usePulseStyle();
+    return <Animated.View style={[style, pulseStyle]} importantForAccessibility="no-hide-descendants">{children}</Animated.View>;
 }
 
 export function SkeletonList({ kind }: { kind: SkeletonKind }) {

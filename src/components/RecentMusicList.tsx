@@ -10,7 +10,7 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { TrackRow } from '@/components/TrackRow';
 import { TrackOptionsSheet } from '@/components/TrackOptionsSheet';
 import { EmptyState, getRelativeTime } from '@/components/VideoRow';
-import { Loader } from '@/components/Loader';
+import { SkeletonList } from '@/components/Skeleton';
 import { metrics } from '@/theme/theme';
 import { AudioTrack, RootStackParamList } from '@/types';
 
@@ -62,7 +62,7 @@ export function RecentMusicList() {
         return <PermissionGate kind="audio" />;
     }
     if (!library) {
-        return <Loader />;
+        return <SkeletonList kind="track" />;
     }
 
     if (recent.length === 0) {

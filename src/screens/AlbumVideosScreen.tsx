@@ -13,6 +13,7 @@ import { formatFileSize } from '@/utils/formatUtils';
 import { NavigationService } from '@/services/NavigationService';
 import { VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { Loader } from '@/components/Loader';
+import { SkeletonList } from '@/components/Skeleton';
 import { Button, IconButton, SortButton } from '@/components/ui';
 import {
     EmptyState, ListHeader, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
@@ -130,9 +131,8 @@ export default function AlbumVideosScreen() {
         </VideoItemCell>
     ), [grid, handleVideoPress, handleOpenOptions]);
 
-    if (videoAccess === 'unknown' || (loading && videos.length === 0 && videoAccess !== 'denied')) {
-        return <Loader fullScreen />;
-    }
+    // The header stays while the folder loads; placeholders in the list's place.
+    const waiting = videoAccess === 'unknown' || (loading && videos.length === 0 && videoAccess !== 'denied');
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background, paddingTop: insets.top }]}>
@@ -153,7 +153,9 @@ export default function AlbumVideosScreen() {
             </ListHeader>
 
             <PartialAccessBanner />
-            {videoAccess === 'denied' ? (
+            {waiting ? (
+                <SkeletonList kind={grid ? 'videoCard' : 'video'} />
+            ) : videoAccess === 'denied' ? (
                 <PermissionGate kind="video" />
             ) : videos.length === 0 ? (
                 <EmptyState text="No videos in this folder" />
