@@ -9,7 +9,7 @@ import { formatTime } from '@/hooks/video-player/types';
 import { usePlayerActivity } from '@/navigation/ExternalPlayerContext';
 import VideoPlayerScreen from '@/screens/VideoPlayerScreen';
 import { AddonService } from '@/services/addons/AddonService';
-import { historyKey, lastUsedFor, nextSources, playerParams } from '@/services/addons/play';
+import { filmVideoId, historyKey, lastUsedFor, mainAction, nextSources, playerParams } from '@/services/addons/play';
 import { rankContext } from '@/services/addons/playRecord';
 import type { Meta, MetaPreview } from '@/services/addons/types';
 import { VideoOrientationService } from '@/services/VideoOrientationService';
@@ -24,9 +24,11 @@ export default function PlayerRoute(props: Props) {
 }
 
 function ResumeFinder({ navigation, route }: Props) {
-    const { type, id, videoId, preview } = route.params.find!;
+    const { type, id, preview } = route.params.find!;
     const [found, setFound] = useState<{ meta: Meta | MetaPreview; addonId?: string } | null>(null);
-    const e = useMemo(() => useVideoHistoryStore.getState().history.get(historyKey(type, videoId)), [type, videoId]);
+    // '' (Discover's Play): the title's main video, as its page's Play would pick, once the details come.
+    const [videoId, setVideoId] = useState(route.params.find!.videoId);
+    const e = useMemo(() => (videoId ? useVideoHistoryStore.getState().history.get(historyKey(type, videoId)) : undefined), [type, videoId]);
     const meta = found?.meta;
     const video = meta && 'videos' in meta ? meta.videos.find(v => v.id === videoId) : undefined;
 
@@ -40,7 +42,7 @@ function ResumeFinder({ navigation, route }: Props) {
     }, [activity]);
 
     // No source after all: the title's source list, so the user chooses.
-    const list = () => navigation.popTo('Title', { type, id, preview, sheet: { videoId, at: Date.now() } });
+    const list = () => navigation.popTo('Title', { type, id, preview, sheet: videoId ? { videoId, at: Date.now() } : undefined });
 
     useEffect(() => {
         const abort = new AbortController();
@@ -49,8 +51,10 @@ function ResumeFinder({ navigation, route }: Props) {
             if (abort.signal.aborted) { return; }
             const m: Meta | MetaPreview = r?.meta ?? preview;
             setFound({ meta: m, addonId: r?.addonId });
-            const v = r?.meta.videos?.find(x => x.id === videoId);
             const entries = [...useVideoHistoryStore.getState().history.values()];
+            const vid = videoId || mainAction(m, entries)?.videoId || filmVideoId(m);
+            setVideoId(vid);
+            const v = r?.meta.videos?.find(x => x.id === vid);
             const picked = await AddonService.pick(m, v, lastUsedFor(entries, m), r?.addonId, abort.signal, rankContext(m));
             if (abort.signal.aborted) { return; }
             if (!picked) { list(); return; }
@@ -77,11 +81,11 @@ function ResumeFinder({ navigation, route }: Props) {
                 // The player's picture (an episode's still, else the title's wide one); last time's until the details come.
                 picture={video?.thumbnail ?? meta?.background ?? a?.background}
                 title={meta?.name ?? preview.name}
-                resuming={{
+                resuming={at > 0 ? {
                     line: [episode !== undefined ? `S${season ?? 1} E${episode}` : undefined, video?.title ?? a?.episodeTitle, at > 0 ? formatTime(at) : undefined]
                         .filter(Boolean).join(' · '),
-                    progress: at > 0 && e?.duration ? progressOf(e.duration, at) : undefined,
-                }}
+                    progress: e?.duration ? progressOf(e.duration, at) : undefined,
+                } : undefined}
                 slow={slow}
                 onAllSources={list}
                 onCancel={() => navigation.goBack()}

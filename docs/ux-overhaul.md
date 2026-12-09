@@ -626,6 +626,13 @@ choice); still to do with the owner present.
     the remote rests 0.3 s); the list starts at 188 dp: Search as the first chip, a thin line, the
     type chips, then Continue watching and the rows. Discover's posters (phone too) have no name or
     year under them (owner, 2026-12-08: clean posters), so the first row fits; phone posters 118 dp.
+  - B7 built (phone Discover, board 3 phone-discover; `DiscoverHero.tsx`): the top is a featured
+    block (width × 540/390) paging through the first row's first 5 titles (picture, title 34 bold
+    centred, details, Play + Details, page dots), with "Discover", the round search button and the
+    type chips over it. Play opens the player at once (`find` with `videoId: ''`: ResumeFinder picks
+    the title's main video as its page's Play would, and says "Loading", not "Resuming"); Details
+    opens the page. Continue watching = wide cards 250×141 with a white pill (small ring + "S1 E2 ·
+    6 min left"). Rows' "See all" is a chevron on phones (TV keeps the words).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

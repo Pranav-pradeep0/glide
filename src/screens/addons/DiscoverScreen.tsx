@@ -6,10 +6,11 @@ import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Feather from '@react-native-vector-icons/feather';
-import { Chip, CHOOSE_WAIT_MS, Gradient, Touchable } from '@/components/ui';
+import { Chip, CHOOSE_WAIT_MS, Gradient } from '@/components/ui';
 import { imageSource } from '@/services/addons/http';
-import { EmptyState, ListHeader, joinMeta, timeLabel } from '@/components/VideoRow';
+import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
+import { ContinueCards, DiscoverHero, FEATURED } from '@/components/addons/DiscoverHero';
+import { minutesLeft } from '@/utils/playbackResume';
 import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
@@ -101,13 +102,14 @@ export default function DiscoverScreen() {
         const l = loaded[rowId(r)];
         return (!shownType || r.catalog.type === shownType) && !(l && 'items' in l && l.items.length === 0);
     }), [rows, loaded, shownType]);
-    const firstItem = useMemo(() => {
+    const firstRowItems = useMemo(() => {
         for (const r of shown) {
             const l = loaded[rowId(r)];
-            if (l && 'items' in l && l.items.length) { return l.items[0]; }
+            if (l && 'items' in l && l.items.length) { return l.items; }
         }
-        return null;
+        return [];
     }, [shown, loaded]);
+    const firstItem = firstRowItems[0] ?? null;
     const settled = rows !== null && rows.every(r => loaded[rowId(r)]);
     const nothing = settled && !rows.some(r => {
         const l = loaded[rowId(r)];
@@ -181,30 +183,37 @@ export default function DiscoverScreen() {
         );
     }
 
+    // Phone (board 3 phone-discover): the featured titles at the top, Continue watching as wide
+    // cards, then the rows.
+    const featured = firstRowItems.slice(0, FEATURED);
+    const play = (item: MetaPreview) => {
+        navigation.navigate('Title', { type: item.type, id: item.id, preview: item });
+        navigation.navigate('VideoPlayer', { videoPath: '', videoName: item.name, find: { type: item.type, id: item.id, videoId: '', preview: item } });
+    };
+    const cards = resume.filter(e => !shownType || e.addon!.type === shownType).map(e => {
+        const a = e.addon!;
+        const left = minutesLeft(e.lastPausedPosition, e.duration);
+        return {
+            key: e.videoPath, name: a.title, picture: a.background ?? a.poster,
+            line: joinMeta(a.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, left) || 'Resume',
+            progress: progressOf(e.duration, e.lastPausedPosition),
+        };
+    });
     const header = (
         <View style={styles.top}>
-            <Touchable
-                onPress={() => navigation.navigate('DiscoverSearch')}
-                scaleTo={0.98}
-                accessibilityLabel="Search films and shows"
-                style={[styles.search, { backgroundColor: colors.cardElevated }]}
-            >
-                <Feather name="search" size={18} color={colors.textSecondary} />
-                <Text style={[type.body, { color: colors.textTertiary }]}>Search films and shows</Text>
-            </Touchable>
-            {chips.length > 0 && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
-                    {typeChipList}
-                </ScrollView>
+            <DiscoverHero items={featured} chips={typeChipList} onSearch={() => navigation.navigate('DiscoverSearch')} onPlay={play} onDetails={openTitle} />
+            {cards.length > 0 && (
+                <View style={styles.row}>
+                    <RowHeader title="Continue watching" />
+                    <ContinueCards items={cards} onOpen={key => NavigationService.handleVideoNavigation(navigation, key)} />
+                </View>
             )}
-            {resumeRow}
         </View>
     );
 
     return (
-        <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-            <ListHeader title="Discover" />
-            {nothing ? empty : (
+        <View style={[styles.flex, { backgroundColor: colors.background }]}>
+            {nothing ? <View style={[styles.flex, { paddingTop: insets.top }]}><ListHeader title="Discover" />{empty}</View> : (
                 <FlashList
                     data={rows === null ? [] : shown}
                     keyExtractor={rowId}
@@ -260,11 +269,6 @@ const styles = StyleSheet.create({
     divider: { width: 1, height: 22, alignSelf: 'center', marginHorizontal: 4 },
     flex: { flex: 1 },
     top: { gap: IS_TV ? 12 : metrics.space.md, paddingBottom: IS_TV ? 12 : metrics.space.lg },
-    search: {
-        flexDirection: 'row', alignItems: 'center', gap: metrics.space.md,
-        height: 48, marginHorizontal: metrics.gutter, paddingHorizontal: metrics.space.lg,
-        borderRadius: metrics.radius.pill,
-    },
     list: { paddingTop: IS_TV ? metrics.space.sm : 0, paddingBottom: metrics.space.xxl + metrics.overscanY },
     chipScroll: { flexGrow: 0 },
     chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },

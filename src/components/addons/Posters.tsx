@@ -5,7 +5,7 @@ import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Button, PictureRow, Touchable } from '@/components/ui';
+import { Button, IconButton, PictureRow, Touchable } from '@/components/ui';
 import { usePulseStyle } from '@/components/Skeleton';
 import { useTheme } from '@/hooks/useTheme';
 import { TILE_RATIO } from '@/services/addons/discover';
@@ -91,7 +91,10 @@ export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: s
                 <Text style={[type.section, styles.shrink, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
                 {!!addon && <Text style={[type.caption, styles.shrink, { color: colors.textTertiary }]} numberOfLines={1}>{addon}</Text>}
             </View>
-            {onSeeAll && <Button label="See all" variant="ghost" onPress={onSeeAll} accessibilityLabel={`See all of ${title}`} />}
+            {/* Phone (board 3): a chevron at the row's end; TV keeps the words, a clearer focus target. */}
+            {onSeeAll && (IS_TV
+                ? <Button label="See all" variant="ghost" onPress={onSeeAll} accessibilityLabel={`See all of ${title}`} />
+                : <IconButton icon="chevron-right" onPress={onSeeAll} accessibilityLabel={`See all of ${title}`} color={colors.textSecondary} />)}
         </View>
     );
 }
