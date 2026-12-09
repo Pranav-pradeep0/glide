@@ -73,7 +73,8 @@ const playerLayout = ({ children }: { children: React.ReactNode }) => (
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
-const TAB_HEIGHT = 64;
+// 12 dp above the indicator and below the label (owner, 2026-12-09: 6 and 6 read cramped), then the system inset.
+const TAB_HEIGHT = 76;
 
 // React Navigation calls `tabBar` as a plain function, so TabBar must be rendered as an element to use hooks.
 const renderTabBar = (props: BottomTabBarProps) => (IS_TV ? <SideRail {...props} /> : <TabBar {...props} />);
