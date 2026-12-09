@@ -6,7 +6,7 @@ import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Chip, CHOOSE_WAIT_MS, Gradient } from '@/components/ui';
+import { Button, Chip, CHOOSE_WAIT_MS, Gradient, IconButton } from '@/components/ui';
 import Feather from '@react-native-vector-icons/feather';
 import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
@@ -112,10 +112,12 @@ export default function DiscoverScreen() {
     }, [shown, loaded]);
     const firstItem = firstRowItems[0] ?? null;
     const settled = rows !== null && rows.every(r => loaded[rowId(r)]);
-    const nothing = settled && !rows.some(r => {
+    const noRows = settled && !rows.some(r => {
         const l = loaded[rowId(r)];
         return 'items' in l && l.items.length > 0;
     });
+    // Empty rows alone don't empty the page: Continue watching (and Search) stay, the note under them.
+    const nothing = noRows && resumeItems.length === 0;
 
     // One addon: its name under every row says nothing.
     const oneAddon = new Set((rows ?? []).map(r => r.addonId)).size <= 1;
@@ -198,7 +200,7 @@ export default function DiscoverScreen() {
                                 {resumeRow}
                             </View>
                         }
-                        ListEmptyComponent={rows === null ? <SkeletonRow bare /> : null}
+                        ListEmptyComponent={rows === null ? <SkeletonRow bare /> : noRows ? empty : null}
                         style={styles.tvList}
                         contentContainerStyle={styles.list}
                         showsVerticalScrollIndicator={false}
@@ -226,7 +228,15 @@ export default function DiscoverScreen() {
     });
     const header = (
         <View style={styles.top}>
-            <DiscoverHero items={featured} onSearch={() => navigation.navigate('DiscoverSearch')} onPlay={play} onDetails={openTitle} />
+            {featured.length > 0
+                ? <DiscoverHero items={featured} onSearch={() => navigation.navigate('DiscoverSearch')} onPlay={play} onDetails={openTitle} />
+                : (
+                    <View style={{ paddingTop: insets.top }}>
+                        <ListHeader title="Discover">
+                            <IconButton icon="search" iconSize={20} onPress={() => navigation.navigate('DiscoverSearch')} accessibilityLabel="Search films and shows" />
+                        </ListHeader>
+                    </View>
+                )}
             {/* Under the picture, not over it: there they covered faces (owner, 2026-12-09). */}
             {typeChipList.length > 1 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, styles.chipsCentred]}>{typeChipList}</ScrollView>
@@ -249,7 +259,7 @@ export default function DiscoverScreen() {
                     renderItem={renderRow}
                     extraData={loaded}
                     ListHeaderComponent={header}
-                    ListEmptyComponent={rows === null ? <SkeletonRow bare /> : null}
+                    ListEmptyComponent={rows === null ? <SkeletonRow bare /> : noRows ? empty : null}
                     contentContainerStyle={styles.list}
                     showsVerticalScrollIndicator={false}
                 />
