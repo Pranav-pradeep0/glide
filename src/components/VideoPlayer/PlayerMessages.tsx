@@ -107,10 +107,14 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
         </>
     );
     const titleText = <Text maxFontSizeMultiplier={fs} style={[styles.bigTitle, styles.text, styles.waitText]} numberOfLines={2}>{title}</Text>;
+    // Phone: the slow row hangs below the rest, so the block glides up by its height to keep it off the bottom edge.
+    const lifted = useSharedValue(0);
+    useEffect(() => { lifted.value = withTiming(!IS_TV && slow && onAllSources ? -SLOW_LIFT : 0, { duration: 280, easing: Easing.out(Easing.cubic) }); }, [slow, onAllSources, lifted]);
+    const lift = useAnimatedStyle(() => ({ transform: [{ translateY: lifted.value }] }));
     return (
         <Animated.View entering={instant ? undefined : FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={styles.under} pointerEvents="box-none">
             <Backdrop uri={picture} kind={IS_TV ? 'side' : 'dim'} />
-            <View ref={ref} collapsable={false} style={styles.waitBlock} pointerEvents="box-none">
+            <Animated.View ref={ref} collapsable={false} style={[styles.waitBlock, lift]} pointerEvents="box-none">
                 {IS_TV ? <>{top}{titleText}{rest}</> : (
                     <>
                         <View style={styles.above} pointerEvents="box-none">{top}</View>
@@ -118,10 +122,13 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
                         <View style={styles.below} pointerEvents="box-none">{rest}</View>
                     </>
                 )}
-            </View>
+            </Animated.View>
         </Animated.View>
     );
 }
+
+/** The slow row's height plus its gap (a 40 dp button row and 8 dp). */
+const SLOW_LIFT = 48;
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
