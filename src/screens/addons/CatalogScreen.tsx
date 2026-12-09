@@ -90,7 +90,7 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
                 </ScrollView>
             )}
             {first && paged.loading ? <SkeletonRow shape={shape} />
-                : first && paged.error ? <EmptyState icon="alert-circle" text="Couldn't load" action="Retry" onAction={more} />
+                : first && paged.error ? <EmptyState icon="alert-circle" text="Not responding" action="Retry" onAction={more} />
                 : first && paged.ended ? <EmptyState text={genre ? `Nothing in ${genre}` : 'Nothing here right now'} />
                 : (
                     <FlashList

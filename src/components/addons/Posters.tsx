@@ -135,12 +135,12 @@ export function SkeletonRow({ shape = 'poster' }: { shape?: PosterShape }) {
     );
 }
 
-/** A row that didn't answer (S4): "Couldn't load · Retry". */
+/** A row whose addon didn't answer (S4): "Not responding · Retry", as everywhere an addon fails. */
 export function RowError({ onRetry }: { onRetry: () => void }) {
     const { colors } = useTheme();
     return (
         <View style={styles.error}>
-            <Text style={[type.body, { color: colors.textSecondary }]}>Couldn't load</Text>
+            <Text style={[type.body, { color: colors.textSecondary }]}>Not responding</Text>
             <Button label="Retry" icon="refresh-cw" onPress={onRetry} />
         </View>
     );

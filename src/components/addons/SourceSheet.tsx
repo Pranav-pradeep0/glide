@@ -134,7 +134,7 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         forgetLinks((answers ?? []).flatMap(a => (a.state === 'done' ? a.streams.flatMap(s => (s.url ? [s.url] : [])) : [])));
         tryAgain();
     }, [answers, tryAgain]);
-    // Stop keeps what arrived; the addons still asked show "Not answering · Retry".
+    // Stop keeps what arrived; the addons still asked show "Not responding · Retry".
     const stop = useCallback(() => {
         abort.current?.abort();
         setAnswers(list => list?.map(x => (x.state === 'loading' ? { addonId: x.addonId, addonName: x.addonName, state: 'error' } : x)) ?? null);

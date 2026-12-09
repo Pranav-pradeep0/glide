@@ -613,6 +613,8 @@ choice); still to do with the owner present.
     and Save float over it; then Play full width (Resume with ring + "9 min left · from 6:12" when
     part-watched), what Play plays centred under it (films), the plot, one grey credits line
     ("Director: … · Cast: …"), then Sources / Episodes. Channels keep their own header.
+  - A4 built: a Discover or search row whose addon fails, and a catalog page that fails, say "Not
+    responding" with Retry (was "Couldn't load"); the row header already names the addon.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

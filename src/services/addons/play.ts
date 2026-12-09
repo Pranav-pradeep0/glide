@@ -294,7 +294,7 @@ export interface SourcesView {
     addons: { addonId: string; addonName: string; n: number; state: Answer['state'] }[];
     /** Why a source is never picked by itself, by its link: shown dimmed with this in place of its name. */
     dim: Map<string, string>;
-    /** Addons that didn't answer: "Not answering · Retry". */
+    /** Addons that didn't answer: "Not responding · Retry". */
     failed: Answer[];
     external: Source[];
     /** Every addon answered or failed and nothing can be played or opened. */
