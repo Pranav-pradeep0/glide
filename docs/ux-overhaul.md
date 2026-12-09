@@ -673,6 +673,11 @@ choice); still to do with the owner present.
     answered) had none and gave up. Now the pick's answers are kept current as each addon answers
     (`setLate`), and the player waits for addons still answering before giving up, trying their
     sources when they come (`onAnswers`). jest: backups known at pick time. Not tested on a device.
+  - D14 built: the source list asks an addon again when every link it gave is past its own expiry
+    (by the link, or the file a test found it leads to: `allExpired` in `rank.ts`); at most every
+    5 minutes per title and addon, so one with only old links isn't asked in a loop; checked as
+    answers come and each minute. Traced "all links from X expired: asking it again". jest: 5 cases.
+    Not tested against HdHub itself.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

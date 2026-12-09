@@ -105,6 +105,14 @@ export function expiresAt(url?: string): number | undefined {
 // call live links expired: compare with an addon answer's Date header if that is ever seen.
 const expired = (url: string | undefined, now: number) => (expiresAt(url) ?? Infinity) <= now;
 
+/**
+ * Every link an addon gave is past its own expiry, by the link or the file it leads to (HdHub's
+ * store hands out old ones): only asking it again can help.
+ */
+export function allExpired(urls: string[], checked: RankContext['checked'], now = Date.now()): boolean {
+    return urls.length > 0 && urls.every(u => expired(u, now) || expired(checked?.get(u)?.media, now));
+}
+
 /** Won't play now: its link is past its own expiry, or tried and dead (for now or for good). */
 export function dead(s: Source, ctx: RankContext, now = Date.now()): boolean {
     const c = ctx.checked?.get(s.stream.url!);

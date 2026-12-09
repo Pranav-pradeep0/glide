@@ -18,7 +18,8 @@ import { useAddonStore } from '@/store/addonStore';
 import {
     autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
 } from '@/services/addons/play';
-import type { RankContext } from '@/services/addons/rank';
+import { allExpired, type RankContext } from '@/services/addons/rank';
+import { trace } from '@/utils/trace';
 import type { LastUsed, Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Video } from '@/services/addons/types';
 import { metrics, TV_SCALE, type } from '@/theme/theme';
@@ -37,6 +38,9 @@ const videoOf = (meta: Meta | MetaPreview, videoId: string) =>
  * An answer with an addon that failed isn't kept: reopening asks again.
  */
 const KEEP_ANSWERS_MS = 10 * 60_000;
+/** An addon whose links have all expired is asked again for a title at most this often. */
+const REASK_MS = 5 * 60_000;
+const reasked = new Map<string, number>();
 const kept = new Map<string, { at: number; answers: Answer[] }>();
 const keptAnswers = (key: string) => {
     const k = kept.get(key);
@@ -123,6 +127,26 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         setAnswers(list => list?.map(x => (x.addonId === addonId ? { addonId, addonName: x.addonName, state: 'loading' } : x)) ?? null);
         ask(addonId);
     }, [ask]);
+    // An addon whose links have all passed their own expiry is asked once more (HdHub's store keeps
+    // handing out old links); at most every 5 minutes per title, so one that only has old links
+    // isn't asked in a loop. Checked as answers come and each minute (a test finds where a link leads).
+    useEffect(() => {
+        if (!answers || !enabled || isChannel(meta)) { return; }
+        const look = () => {
+            const checked = checkedLinks(ranking?.network ?? '');
+            for (const a of answers) {
+                if (a.state !== 'done' || !allExpired(a.streams.flatMap(s => (s.url ? [s.url] : [])), checked)) { continue; }
+                const k = `${key} ${a.addonId}`;
+                if (Date.now() - (reasked.get(k) ?? 0) < REASK_MS) { continue; }
+                reasked.set(k, Date.now());
+                trace('play', `all links from ${a.addonName} expired: asking it again`);
+                retry(a.addonId);
+            }
+        };
+        look();
+        const t = setInterval(look, 60_000);
+        return () => clearInterval(t);
+    }, [answers, enabled, meta, ranking, key, retry]);
     const tryAgain = useCallback(() => {
         fresh();
         setAnswers(list => list?.map(x => ({ addonId: x.addonId, addonName: x.addonName, state: 'loading' })) ?? null);

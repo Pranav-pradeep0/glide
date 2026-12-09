@@ -306,3 +306,17 @@ describe('what the file really is beats its label (Dune: Part Two, 2026-12-05)',
         expect(nextSources([a], failed)!.map(s => s.stream.name)).toEqual(['1080p pixeldrain', '1080p other']);
     });
 });
+
+describe('an addon whose links have all expired', () => {
+    const { allExpired } = require('../../src/services/addons/rank');
+    const now = Date.UTC(2026, 11, 9, 12);
+    const old = 'https://x/f.mkv?X-Amz-Date=20261209T100000Z&X-Amz-Expires=3600';
+    const live = 'https://x/f.mkv?X-Amz-Date=20261209T115000Z&X-Amz-Expires=3600';
+    it('is asked again only when every link (or the file it leads to) is past its expiry', () => {
+        expect(allExpired([old], undefined, now)).toBe(true);
+        expect(allExpired([old, live], undefined, now)).toBe(false);
+        expect(allExpired(['https://hub/a'], new Map([['https://hub/a', { media: old }]]), now)).toBe(true);
+        expect(allExpired(['https://hub/a'], undefined, now)).toBe(false);
+        expect(allExpired([], undefined, now)).toBe(false);
+    });
+});
