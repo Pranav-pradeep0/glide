@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, RefreshControl, Image, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, RefreshControl, Image, ScrollView, useWindowDimensions } from 'react-native';
+import Animated, { Easing, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationProp as TabNavigationProp, useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -209,6 +210,7 @@ export default function FoldersScreen() {
     const theme = useTheme();
     const insets = useSafeAreaInsets();
     const navigation = useNavigation<NavigationProp>();
+    const search = useGrowToSearch(() => navigation.navigate('Search'));
     const tabs = useNavigation<TabNavigationProp<MainTabParamList>>();
 
     const { albums, loading, error, refetch } = useAlbums();
@@ -282,7 +284,7 @@ export default function FoldersScreen() {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-            <View style={{ paddingTop: insets.top }}>
+            <Animated.View style={[{ paddingTop: insets.top }, search.fade]}>
                 <ListHeader title="Home">
                     <IconButton
                         icon={grid ? 'list' : 'grid'}
@@ -290,7 +292,7 @@ export default function FoldersScreen() {
                         accessibilityLabel={grid ? 'Show as list' : 'Show as grid'}
                     />
                 </ListHeader>
-            </View>
+            </Animated.View>
 
             {/* Shares and Telegram need no storage access, so their way in stays when local videos can't show. */}
             {videoAccess === 'denied' || sortedAlbums.length === 0 ? (
@@ -305,8 +307,9 @@ export default function FoldersScreen() {
                                 : <EmptyState text="No local videos found" action="Refresh" onAction={refetch} />}
                 </ScrollView>
             ) : <>
+                <Animated.View ref={search.ref} collapsable={false} style={search.move}>
                 <Touchable
-                    onPress={() => navigation.navigate('Search')}
+                    onPress={search.open}
                     accessibilityRole="search"
                     accessibilityLabel="Search all videos"
                     style={[styles.pill, { backgroundColor: theme.colors.cardElevated }]}
@@ -316,6 +319,7 @@ export default function FoldersScreen() {
                         <Text style={[type.body, { color: tvFocused ? theme.colors.onPrimaryMuted : theme.colors.textTertiary }]}>Search all videos</Text>
                     </>)}
                 </Touchable>
+                </Animated.View>
                 <PartialAccessBanner />
                 <FlashList
                     ref={flashListRef}
@@ -342,6 +346,50 @@ export default function FoldersScreen() {
 
         </View>
     );
+}
+
+const GROW = { duration: 280, easing: Easing.bezier(0.2, 0, 0, 1) };
+const SHRINK = { duration: 220, easing: Easing.bezier(0.2, 0, 0, 1) };
+
+/**
+ * Phone: a tap moves Home's search box up into the search screen's field (after its 48 dp Back),
+ * "Home" fading, then that screen fades in over it; back on Home it slides down again. Like
+ * Discover's search circle (owner, 2026-12-09). TV opens search as before.
+ */
+function useGrowToSearch(go: () => void) {
+    const insets = useSafeAreaInsets();
+    const { width } = useWindowDimensions();
+    const ref = useRef<React.ComponentRef<typeof Animated.View>>(null);
+    const progress = useSharedValue(0);
+    const from = useSharedValue({ x: 0, y: 0, w: 0 });
+    useFocusEffect(useCallback(() => { progress.value = withTiming(0, SHRINK); }, [progress]));
+    const open = () => {
+        if (IS_TV || !ref.current) { go(); return; }
+        ref.current.measureInWindow((x, y, w) => {
+            from.value = { x, y, w };
+            progress.value = withTiming(1, GROW, done => { if (done) { runOnJS(go)(); } });
+        });
+    };
+    // The search screen's field: after its 48 dp Back, before its 48 dp view button (4 dp gaps, 8 dp
+    // in from each edge); 48 high, 8 dp under the inset.
+    const to = { x: 8 + 48 + 4, y: insets.top + 8 - 2, w: width - (8 + 48 + 4) * 2 };
+    const move = useAnimatedStyle(() => {
+        const f = from.value;
+        if (f.w === 0) { return {}; }
+        const p = progress.value;
+        return {
+            zIndex: 1,
+            // The slot holds the box and its side margins (the gutter).
+            width: interpolate(p, [0, 1], [f.w, to.w + 2 * metrics.gutter]),
+            transform: [
+                { translateX: interpolate(p, [0, 1], [0, to.x - metrics.gutter - f.x]) },
+                { translateY: interpolate(p, [0, 1], [0, to.y - f.y]) },
+                { scaleY: interpolate(p, [0, 1], [1, 48 / 44]) },
+            ],
+        };
+    });
+    const fade = useAnimatedStyle(() => ({ opacity: 1 - progress.value }));
+    return { ref, open, move, fade };
 }
 
 const styles = StyleSheet.create({

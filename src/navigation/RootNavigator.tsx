@@ -607,7 +607,9 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/SearchScreen').default}
                             options={{
                                 headerShown: false,
-                                animation: SLIDE,
+                                // Phone: Home's search box has already moved into the field; the screen fades in over it.
+                                animation: IS_TV ? SLIDE : 'fade',
+                                animationDuration: 150,
                                 freezeOnBlur: true,
                             }}
                         />
