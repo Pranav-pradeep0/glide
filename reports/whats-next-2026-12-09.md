@@ -1,7 +1,7 @@
 # What's next (as of 2026-12-09 evening) — read this when the owner asks "what's next"
 
-Handed to a new chat: Resuming question, line under Resume, TV search Down skip, Session 4 leftovers,
-More button on film pages. Check git log for which of those are done.
+Done (late 2026-12-09): Resuming question, line under Resume, TV search Down fix (not seen on the TV),
+Session 4 leftovers. Waiting: the owner's OK on the More menu mockups (board page 6), then build it.
 
 ## Needs the TV (only when the owner says so at that moment)
 - Check TV Discover B: glow (50, lighter), centred focus, focused row scrolls up whole, round Search + chips, glow neighbours pre-drawn.

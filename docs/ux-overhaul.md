@@ -727,6 +727,22 @@ choice); still to do with the owner present.
     56 below, so the glow never clips. Resuming-screen "Previously selected source doesn't work.
     Switch to {source}?" (Yes / Sources / X = source list) mocked on the board; replaces the spinner
     on the Resuming screen when last time's copy fails or stalls; not yet approved to build.
+- **Session 2026-12-09 (late), the five handed-over tasks:**
+  - Resume question built (9ad4284): Resume still plays last time's copy; when it fails, or shows no
+    picture for 10 s, the Resuming screen's spinner row becomes "Previously selected source doesn't
+    work." / "Switch to {1080p · addon · size}?" with Yes (next best; TV focus) and Sources, X at the
+    top right = Sources. No countdown in that case. Seen on the phone (offline test, Dune: Part Two).
+  - Line under Resume: `bestSource` names nothing while last time's addon is still answering, so the
+    line and Resume always name and play the same copy and don't flip (jest). Seen on the phone.
+  - TV search: "Manage addons" under the results took the remote as it appeared (`preferFocus`),
+    so focus left the box; off now (`EmptyState preferFocus={false}`). Not checked on the TV.
+  - Session 4 leftovers (4631210): music A-Z and repeat badge 12 dp (the player's jump digits and the
+    onboarding drawing kept: icon/artwork); "Colour" everywhere; "Nothing in {genre}" → Show all;
+    `Loader` always says "Loading" (bare spinners in catalog paging, title loading, Telegram use it).
+  - More on addon pages and cards: mocked on board page 6 ("More on addon films and series
+    (proposal)": TV page + side panel, phone page + sheet, phone Continue watching card). Menu:
+    Start over, Mark as watched (unwatched when watched), Remove from Recents. **Waiting for the
+    owner's OK; no code yet.**
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
