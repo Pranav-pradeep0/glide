@@ -540,6 +540,9 @@ export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string
  * all too heavy): the addons' first one. `held`: the list's, shared ([useSources]).
  */
 export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: LastUsed, held?: Map<string, string>): Source | null {
+    // Last time's addon still answering: its copy may be the one Resume plays, so nothing is named
+    // yet (Love Actually's line named Flix-Streams, then Resume played last time's PenguPlay, 2026-12-09).
+    if (last && answers.some(a => a.addonId === last.addonId && a.state === 'loading')) { return null; }
     const { play, ranked, usable, trusted, recommended } = picks(answers, last, ctx, held);
     // The first row that works and fits (owner, 2026-12-08); none fits: the first that works. No row
     // has one (still testing, or the working copies are at other qualities): a copy that started in
@@ -704,6 +707,10 @@ export function insteadParams<P extends PlayParams>(p: P): P | null {
 /** A source as the switch notice names it: "1080p · Torrentio" (the board's "Loading · 1080p · Torrentio"). */
 export const sourceLine = (f: Pick<SourceFields, 'quality' | 'addonName'>) =>
     [f.quality && qualityLabel(f.quality), f.addonName].filter(Boolean).join(' · ') || 'the next source';
+
+/** A source as the list names it: "1080p · Flix-Streams Free · 12.6 GB" (the Resuming screen's question). */
+export const sourceName = (f: Pick<SourceFields, 'quality' | 'addonName' | 'bytes'>) =>
+    [f.quality && qualityLabel(f.quality), f.addonName, f.bytes && formatFileSize(f.bytes)].filter(Boolean).join(' · ') || 'the next source';
 
 /**
  * The notice before the next source plays: what happened, then which source plays next.

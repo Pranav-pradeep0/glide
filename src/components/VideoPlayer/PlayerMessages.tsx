@@ -74,16 +74,20 @@ interface WaitingProps {
     onCancel?: () => void;
     /** Already showing a moment ago (an addon play): no fade in. */
     instant?: boolean;
+    /** Resuming last time's copy, which failed or stalled: asks to switch in the spinner's place.
+     *  `next` names the source as the list does ("1080p · Flix-Streams Free · 12.6 GB"). */
+    ask?: { next: string; onYes: () => void; onSources: () => void };
 }
 
 /**
  * While a video loads: the film's picture with its title and what is loading (or, resuming, where
  * it resumes), never black. Touches pass through to the video, so the controls still come up.
  */
-export function WaitingScreen({ picture, title, source, resuming, slow, onAllSources, onCancel, instant }: WaitingProps) {
+export function WaitingScreen({ picture, title, source, resuming, slow, onAllSources, onCancel, instant, ask }: WaitingProps) {
     const ref = useRef<HostInstance>(null);
-    // TV: the remote goes to its buttons while it shows (Back is the screen's).
-    useTvFocusScope(ref, IS_TV && (!!onCancel || (slow && !!onAllSources)));
+    // TV: the remote goes to its buttons while it shows (Back is the screen's); asking, the X too.
+    useTvFocusScope(ref, IS_TV && (!!onCancel || (slow && !!onAllSources) || !!ask));
+    useEffect(() => { if (ask) { AccessibilityInfo.announceForAccessibility(`Previously selected source doesn't work. Switch to ${ask.next}?`); } }, [ask?.next]); // eslint-disable-line react-hooks/exhaustive-deps
     // Loading and Resuming are the same screen with a different first word, so one turns into the
     // other without anything moving. Phone: the title sits at the centre and the rest hangs off it.
     const top = <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary, styles.waitText]}>{resuming ? 'Resuming' : 'Loading'}</Text>;
@@ -94,11 +98,23 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
             {resuming?.progress !== undefined && (
                 <View style={styles.bar}><View style={[styles.barFill, { width: `${Math.round(Math.min(1, resuming.progress) * 100)}%` }]} /></View>
             )}
-            <View style={[styles.row, styles.rowGap]} pointerEvents="box-none">
-                <ActivityIndicator size="small" color={colors.text} />
-                {onCancel && <Button label="Cancel" onPress={onCancel} onPlayer />}
-            </View>
-            {slow && onAllSources && (
+            {ask ? (
+                // The board's "Resume: when the last source fails": the question takes the spinner's row.
+                <View accessibilityRole="alert" style={[styles.ask, styles.rowGap]} pointerEvents="box-none">
+                    <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary, styles.waitText]}>Previously selected source doesn't work.</Text>
+                    <Text maxFontSizeMultiplier={fs} style={[type.heading, styles.text, styles.waitText]} numberOfLines={2}>Switch to {ask.next}?</Text>
+                    <View style={[styles.row, styles.askButtons]} pointerEvents="box-none">
+                        <Button label="Yes" icon="play" variant="primary" onPress={ask.onYes} preferFocus onPlayer />
+                        <Button label="Sources" icon="list" variant="ghost" onPress={ask.onSources} onPlayer />
+                    </View>
+                </View>
+            ) : (
+                <View style={[styles.row, styles.rowGap]} pointerEvents="box-none">
+                    <ActivityIndicator size="small" color={colors.text} />
+                    {onCancel && <Button label="Cancel" onPress={onCancel} onPlayer />}
+                </View>
+            )}
+            {!ask && slow && onAllSources && (
                 <View style={[styles.row, styles.rowGap]} pointerEvents="box-none">
                     <Text maxFontSizeMultiplier={fs} style={[type.body, styles.secondary]}>Taking longer than expected</Text>
                     <Button label="All sources" onPress={onAllSources} onPlayer />
@@ -109,12 +125,12 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
     const titleText = <Text maxFontSizeMultiplier={fs} style={[styles.bigTitle, styles.text, styles.waitText]} numberOfLines={2}>{title}</Text>;
     // Phone: the slow row hangs below the rest, so the block glides up by its height to keep it off the bottom edge.
     const lifted = useSharedValue(0);
-    useEffect(() => { lifted.value = withTiming(!IS_TV && slow && onAllSources ? -SLOW_LIFT : 0, { duration: 280, easing: Easing.out(Easing.cubic) }); }, [slow, onAllSources, lifted]);
+    useEffect(() => { lifted.value = withTiming(!IS_TV && slow && onAllSources && !ask ? -SLOW_LIFT : 0, { duration: 280, easing: Easing.out(Easing.cubic) }); }, [slow, onAllSources, ask, lifted]);
     const lift = useAnimatedStyle(() => ({ transform: [{ translateY: lifted.value }] }));
     return (
-        <Animated.View entering={instant ? undefined : FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={styles.under} pointerEvents="box-none">
+        <Animated.View ref={ref} collapsable={false} entering={instant ? undefined : FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={styles.under} pointerEvents="box-none">
             <Backdrop uri={picture} kind={IS_TV ? 'side' : 'dim'} />
-            <Animated.View ref={ref} collapsable={false} style={[styles.waitBlock, lift]} pointerEvents="box-none">
+            <Animated.View style={[styles.waitBlock, lift]} pointerEvents="box-none">
                 {IS_TV ? <>{top}{titleText}{rest}</> : (
                     <>
                         <View style={styles.above} pointerEvents="box-none">{top}</View>
@@ -123,6 +139,7 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
                     </>
                 )}
             </Animated.View>
+            {ask && <IconButton icon="x" color={colors.text} onPress={ask.onSources} accessibilityLabel="Close" onPlayer style={styles.askClose} />}
         </Animated.View>
     );
 }
@@ -354,6 +371,10 @@ const styles = StyleSheet.create({
     barFill: { height: 4, borderRadius: 2, backgroundColor: colors.text },
     row: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
     rowGap: { marginTop: metrics.space.md },
+    ask: { alignItems: IS_TV ? 'flex-start' : 'center', gap: metrics.space.xs },
+    askButtons: { gap: metrics.space.sm, marginTop: metrics.space.sm },
+    // The board: the X in the top right corner, a 48 dp touch box.
+    askClose: { position: 'absolute', top: IS_TV ? 24 : 4, right: IS_TV ? 32 : 4 },
     cornerTitle: { position: 'absolute', left: IS_TV ? 48 : metrics.space.xl, top: IS_TV ? 27 : metrics.space.lg, right: metrics.space.xl, color: 'rgba(255,255,255,0.7)' },
     center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: metrics.space.xs, padding: metrics.gutter },
     centerActions: { flexDirection: 'row', gap: metrics.space.sm, marginTop: metrics.space.lg },

@@ -101,7 +101,7 @@ import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
 import { AddonService, allAnswers, onAnswers } from '@/services/addons/AddonService';
-import { fallbackParams, refreshedParams, sameFile, withAllBackups, fasterParams, historyKey, insteadParams, sourceLine, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
+import { fallbackParams, refreshedParams, sameFile, withAllBackups, fasterParams, historyKey, insteadParams, sourceLine, sourceName, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
 import { LinkChecks, checkedLinks, hostOf, markFailed, markNoSeek } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
@@ -379,9 +379,11 @@ export default function VideoPlayerScreen({ route }: Props) {
                 resizeMode: history.resizeMode,
                 playbackRate: history.playbackRate,
                 duration: history.duration,
+                // Resume plays last time's copy (Title's Play, ResumeFinder): this is it.
+                lastCopy: !!history.addon?.url && history.addon.url === videoPath,
             };
         }
-        return { resumePosition: null };
+        return { resumePosition: null, lastCopy: false };
     }, [videoPath, historyPath, videoName, getVideoHistory, inExternalPlayer, startOver]);
 
     // Get initial state once
@@ -400,6 +402,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         resizeMode: initialResizeMode,
         playbackRate: initialPlaybackRate,
         duration: savedDuration,
+        lastCopy,
     } = useMemo(() => getResumeState(), [getResumeState]);
 
     // Next / Previous keep the speed you are watching at; otherwise this video's own.
@@ -1358,6 +1361,18 @@ export default function VideoPlayerScreen({ route }: Props) {
         const limited = errorText?.startsWith(HOST_LIMITED) ? errorText.slice(HOST_LIMITED.length) : undefined;
         return fallbackParams(params, why, url => checked.get(url)?.ok === false || (!!limited && hostOf(url).replace(/:\d+$/, '') === limited));
     }, [atStart, why, params, refreshing, errorText]);
+    // Resuming last time's copy (it may be the copy the user prefers): when it fails or shows no
+    // picture for 10 s, the Resuming screen asks before switching (board "Resume: when the last
+    // source fails"). A slow copy sat 40 s+ on "Taking longer than expected" (2026-12-09).
+    const resumingLast = !!addon && !isChannel(addon) && lastCopy && !noResume && (resumePosition ?? 0) > 15 && (addon.tries?.n ?? 1) === 1;
+    const stuck = useAfter(resumingLast && !started && !errorText, LONG_STALL_MS);
+    const askNext = useMemo(() => {
+        if (!resumingLast || started) { return null; }
+        if (hop) { return hop; }
+        if (!stuck) { return null; }
+        const checked = checkedLinks(network().kind);
+        return fallbackParams(everyBackup(route.params), 'slow', url => checked.get(url)?.ok === false);
+    }, [resumingLast, started, hop, stuck, everyBackup, route.params]);
     // Once: this player is on its way out, and callbacks changing meanwhile must not hop twice.
     const hopped = useRef(false);
     const hopTo = useCallback((next: RouteParams) => {
@@ -1376,7 +1391,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     useEffect(() => {
         if (!hop) { return; }
         if (__DEV__) { console.log(`[Addons] Source failed (${hop.addon?.tries?.why}), next: try ${hop.addon?.tries?.n} of ${hop.addon?.tries?.of}`); }
-        if (!autoNext) { return; }
+        if (!autoNext || resumingLast) { return; }
         // Refused (an HTTP error, a server's limit): nothing to read in a countdown, the next goes now.
         // Three refusals in a row took 77 s to play anything (2026-12-07).
         if (instant) { hopToRef.current(hop); return; }
@@ -1388,10 +1403,10 @@ export default function VideoPlayerScreen({ route }: Props) {
             hopToRef.current(hop);
         }, 1000);
         return () => { clearInterval(id); setLeft(null); };
-    }, [hop, autoNext, instant]);
+    }, [hop, autoNext, instant, resumingLast]);
     // The error card's "Try instead": the next source left (board page 2).
     const instead = hop ? undefined : params.addon?.fallback?.[0];
-    const switching = hop?.addon?.tries ? switchText(hop.addon, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;
+    const switching = hop?.addon?.tries && !resumingLast ? switchText(hop.addon, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;
     const waitingForBackups = atStart && !hop && !!allAnswers(videoPath)?.some(a => a.state === 'loading');
     useEffect(() => (waitingForBackups ? onAnswers(() => setAnswersSeen(n => n + 1)) : undefined), [waitingForBackups]);
     // Nothing left to try: the list, saying why.
@@ -1988,7 +2003,7 @@ export default function VideoPlayerScreen({ route }: Props) {
             )}
 
             {/* Loading: the picture and what is loading, under the controls (board page 2) */}
-            {!pipPresentationActive && waitShown && !switching && (
+            {!pipPresentationActive && (waitShown || !!askNext) && !switching && (
                 <WaitingScreen
                     instant={!!addon}
                     picture={addon?.background}
@@ -2001,6 +2016,11 @@ export default function VideoPlayerScreen({ route }: Props) {
                     slow={waitSlow && !!addon}
                     onAllSources={addon ? switchSource : undefined}
                     onCancel={handleGoBack}
+                    ask={askNext?.addon ? {
+                        next: sourceName(askNext.addon),
+                        onYes: () => { trace('play', `resume: user switched from last time's copy to ${sourceName(askNext.addon!)}`); hopTo(askNext); },
+                        onSources: switchSource,
+                    } : undefined}
                 />
             )}
 
