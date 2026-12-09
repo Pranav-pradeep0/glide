@@ -265,7 +265,8 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                     <Section title="Last played" />
                     <SourceRow
                         source={view.lastPlayed}
-                        second={view.dim.get(view.lastPlayed.stream.url!) || joinMeta(view.lastPlayed.addonName, view.lastPlayed.size)}
+                        second={view.dim.get(view.lastPlayed.stream.url!) || view.lastPlayed.addonName}
+                        right={view.lastPlayed.size}
                         dim={view.dim.has(view.lastPlayed.stream.url!)}
                         preferFocus={`last ${view.lastPlayed.stream.url}` === focusKey}
                         onPress={() => onPlay(view.lastPlayed!)}
@@ -294,7 +295,8 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
             {!live && !!answers?.length && (
                 <FilterRow view={view} onTab={setTab} onAddon={setAddon} onRetry={onRetry} />
             )}
-            {view.list.map((s, i) => {
+            {/* One block, so the rows touch like Recommended's (the list's gap is between sections). */}
+            {view.list.length > 0 && <View>{view.list.map((s, i) => {
                 const dim = view.dim.get(s.stream.url!);
                 return (
                     <SourceRow
@@ -309,7 +311,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                         onPress={() => onPlay(s)}
                     />
                 );
-            })}
+            })}</View>}
             {view.external.length > 0 && (
                 <View>
                     <Section title="Open in another app" />

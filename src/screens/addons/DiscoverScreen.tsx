@@ -119,6 +119,11 @@ export default function DiscoverScreen() {
 
     // One addon: its name under every row says nothing.
     const oneAddon = new Set((rows ?? []).map(r => r.addonId)).size <= 1;
+    // Two rows with one name (an addon's "Netflix" films and series): each says its type too.
+    const sharedNames = useMemo(() => {
+        const names = (rows ?? []).map(r => r.catalog.name);
+        return new Set(names.filter((n, i) => names.indexOf(n) !== i));
+    }, [rows]);
     const renderRow = useCallback(({ item: row }: { item: Row }) => {
         const l = loaded[rowId(row)];
         const items = l && 'items' in l ? l.items : [];
@@ -126,7 +131,7 @@ export default function DiscoverScreen() {
             <View style={styles.row}>
                 <RowHeader
                     title={row.catalog.name}
-                    addon={oneAddon ? undefined : row.addonName}
+                    addon={joinMeta(sharedNames.has(row.catalog.name) && typeLabel(row.catalog.type), !oneAddon && row.addonName) || undefined}
                     onSeeAll={items.length > 0 ? () => navigation.navigate('Catalog', { row }) : undefined}
                 />
                 {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} bare />
@@ -134,7 +139,7 @@ export default function DiscoverScreen() {
                     : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onFocusItem={onFocusItem} bare />}
             </View>
         );
-    }, [loaded, navigation, retry, openTitle, onFocusItem, oneAddon]);
+    }, [loaded, navigation, retry, openTitle, onFocusItem, oneAddon, sharedNames]);
 
     const typeChipList = chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} chooseOnFocus={CHOOSE_WAIT_MS} />);
     const resumeRow = resumeShown.length > 0 && (
@@ -298,5 +303,6 @@ const styles = StyleSheet.create({
     list: { paddingTop: IS_TV ? metrics.space.sm : 0, paddingBottom: metrics.space.xxl + metrics.overscanY },
     chipScroll: { flexGrow: 0 },
     chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },
-    row: { gap: metrics.space.sm, paddingBottom: metrics.space.xl },
+    // Board: 12 from a row's title to its pictures, 26 from the pictures to the next title.
+    row: { gap: IS_TV ? metrics.space.sm : metrics.space.md, paddingBottom: metrics.space.xl },
 });

@@ -94,7 +94,7 @@ export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: s
             {/* Phone (board 3): a chevron at the row's end; TV keeps the words, a clearer focus target. */}
             {onSeeAll && (IS_TV
                 ? <Button label="See all" variant="ghost" onPress={onSeeAll} accessibilityLabel={`See all of ${title}`} />
-                : <IconButton icon="chevron-right" onPress={onSeeAll} accessibilityLabel={`See all of ${title}`} color={colors.textSecondary} />)}
+                : <IconButton icon="chevron-right" onPress={onSeeAll} accessibilityLabel={`See all of ${title}`} color={colors.textSecondary} style={styles.seeAll} />)}
         </View>
     );
 }
@@ -158,6 +158,8 @@ const styles = StyleSheet.create({
     tile: { borderRadius: metrics.radius.md, overflow: 'hidden', justifyContent: 'flex-end' },
     fallback: { padding: metrics.space.sm, fontWeight: '700' },
     bold: { fontWeight: '700' },
+    // Its 48 dp touch box overhangs the title line, so the header is as tall as its words.
+    seeAll: { marginVertical: -11 },
     header: {
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm,
         paddingLeft: metrics.gutter, paddingRight: metrics.gutter - metrics.space.sm,
