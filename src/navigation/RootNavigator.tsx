@@ -702,7 +702,8 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                 <Stack.Screen
                                     name="DiscoverSearch"
                                     getComponent={() => require('@/screens/addons/DiscoverSearchScreen').default}
-                                    options={{ freezeOnBlur: true }}
+                                    // Phone: Discover's search circle has already grown into the field; the screen fades in over it.
+                                    options={{ freezeOnBlur: true, animation: IS_TV ? undefined : 'fade', animationDuration: 150 }}
                                 />
                                 <Stack.Screen
                                     name="Title"

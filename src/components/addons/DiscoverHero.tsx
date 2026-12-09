@@ -2,17 +2,61 @@
 // Play and Details and page dots, "Discover" and the search button over it (the type chips sit under it:
 // over the picture they covered faces, owner 2026-12-09); then
 // Continue watching as wide cards, each with a small Resume pill.
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import Feather from '@react-native-vector-icons/feather';
+import Animated, { Easing, interpolate, interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Polygon } from 'react-native-svg';
-import { Button, Gradient, IconButton, Touchable } from '@/components/ui';
+import { Button, Gradient, Touchable } from '@/components/ui';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { imageSource } from '@/services/addons/http';
 import { typeLabel } from '@/services/addons/parse';
 import type { MetaPreview } from '@/services/addons/types';
 import { metrics, type } from '@/theme/theme';
+
+/**
+ * "Discover" and the search circle over the picture. A tap stretches the circle sideways into the
+ * search screen's field, then that screen fades in over it; back on Discover it shrinks again
+ * (board "Phone Discover: Search animation", option 1, owner 2026-12-09).
+ */
+function ExpandingSearch({ top, width, onSearch }: { top: number; width: number; onSearch: () => void }) {
+    const { colors } = useTheme();
+    const open = useSharedValue(0);
+    // Back from search: shrink to the circle again.
+    useFocusEffect(useCallback(() => { open.value = withTiming(0, SHRINK); }, [open]));
+    // The search screen's field: 8 dp in, after its 48 dp Back and a 4 dp gap.
+    const field = width - 8 - 48 - 4 - 8;
+    const box = useAnimatedStyle(() => ({
+        width: interpolate(open.value, [0, 1], [40, field]),
+        height: interpolate(open.value, [0, 1], [40, 48]),
+        transform: [{ translateY: interpolate(open.value, [0, 1], [0, 4]) }],
+        backgroundColor: interpolateColor(open.value, [0, 1], ['rgba(0,0,0,0.35)', colors.cardElevated]),
+    }));
+    const heading = useAnimatedStyle(() => ({ opacity: 1 - open.value }));
+    const words = useAnimatedStyle(() => ({ opacity: interpolate(open.value, [0.5, 1], [0, 1], 'clamp') }));
+    const press = () => {
+        open.value = withTiming(1, GROW, done => { if (done) { runOnJS(onSearch)(); } });
+    };
+    return (
+        <View style={[styles.bar, { top }]} pointerEvents="box-none">
+            <Animated.Text style={[styles.heading, heading]} accessibilityRole="header">Discover</Animated.Text>
+            <View style={styles.searchSlot} pointerEvents="box-none">
+                <Animated.View style={[styles.searchBox, box]}>
+                    <Touchable onPress={press} scaleTo={0.94} hitSlop={4} accessibilityLabel="Search films and shows" style={styles.searchTouch}>
+                        <Feather name="search" size={18} color="#fff" />
+                        <Animated.Text style={[type.body, styles.searchWords, { color: colors.textTertiary }, words]} numberOfLines={1}>Search films and shows</Animated.Text>
+                    </Touchable>
+                </Animated.View>
+            </View>
+        </View>
+    );
+}
+
+const GROW = { duration: 280, easing: Easing.bezier(0.2, 0, 0, 1) };
+const SHRINK = { duration: 220, easing: Easing.bezier(0.2, 0, 0, 1) };
 
 /** Board: the featured block is 540 high on a 390 wide phone. */
 const HERO_RATIO = 540 / 390;
@@ -41,10 +85,7 @@ export function DiscoverHero({ items, onSearch, onPlay, onDetails }: {
                 onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
                 renderItem={({ item }) => <Featured item={item} width={width} height={height} onPlay={onPlay} onDetails={onDetails} />}
             />
-            <View style={[styles.bar, { top: insets.top + 4 }]} pointerEvents="box-none">
-                <Text style={styles.heading} accessibilityRole="header">Discover</Text>
-                <IconButton icon="search" onPress={onSearch} accessibilityLabel="Search films and shows" color="#fff" fill="rgba(0,0,0,0.35)" />
-            </View>
+            <ExpandingSearch top={insets.top + 4} width={width} onSearch={onSearch} />
             {items.length > 1 && (
                 <View style={styles.dots} pointerEvents="none">
                     {items.map((i, n) => <View key={`${i.type}/${i.id}`} style={[styles.dot, n === page && styles.dotOn]} />)}
@@ -117,6 +158,11 @@ function Ring({ progress }: { progress: number }) {
 const styles = StyleSheet.create({
     flex: { flex: 1 },
     bar: { position: 'absolute', left: metrics.gutter, right: 4, flexDirection: 'row', alignItems: 'center' },
+    // 48 high like the circle's touch box was; the box grows leftwards from the right edge.
+    searchSlot: { height: 48, alignItems: 'flex-end', justifyContent: 'center', marginRight: 4 },
+    searchBox: { position: 'absolute', right: 0, borderRadius: 24, overflow: 'hidden' },
+    searchTouch: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, gap: 12 },
+    searchWords: { flex: 1 },
     heading: { flex: 1, fontSize: 26, lineHeight: 32, fontWeight: '700', letterSpacing: -0.4, color: '#fff' },
     foot: { position: 'absolute', left: metrics.gutter, right: metrics.gutter, bottom: 28, alignItems: 'center', gap: 10 },
     name: { fontSize: 34, lineHeight: 38, fontWeight: '700', letterSpacing: -0.8, color: '#fff', textAlign: 'center' },
