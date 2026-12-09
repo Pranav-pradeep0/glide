@@ -560,6 +560,14 @@ choice); still to do with the owner present.
   tick); TV = seasons in a column at the left, episodes listed at the right (Netflix, Peacock), Up/Down
   in the column chooses at once, the column scrolls for any number of seasons. Waiting for approval.
   The season pill bar built in b453540 is to be replaced once approved.
+- **Owner's phone check of 3.2.993 and decisions (2026-12-09):** the quality filter showed as chips
+  (Interstellar has six levels) and "All addons" crowded the header. Approved and built (3.2.994):
+  one filter row, always chips: "All addons ▾" first (a chip; chosen = white with the addon's name;
+  TV grey bold), a thin line, then the qualities with counts (board page 7, row "one filter row").
+  Header: Sources + count; refresh and "Data saver" with its switch (label kept: there is room now).
+  Seasons: "Season 1 ▾" on the Episodes line at the right (owner), opening a sheet titled with the
+  show's name: seasons, episode counts, tick (TV: side panel on the ticked row). The TV season column
+  (board 1b) comes with part 3. The pill bar (`Segmented`) stays for real tabs of two to four.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
