@@ -461,6 +461,12 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(bestSource(answers, dead, { addonId: 'a', url: 'https://3' })?.stream.url).toBe('https://2');
     });
 
+    it("names nothing while last time's addon is still answering: Resume may play its copy", () => {
+        const withLast = [...answers, loading('z')];
+        expect(bestSource(withLast, {}, { addonId: 'z', url: 'https://z/1' })).toBeNull();
+        expect(bestSource(withLast, {}, { addonId: 'a', url: 'https://3' })?.stream.url).toBe('https://3');
+    });
+
     it('one copy of a file: the same size and quality on another server is not recommended twice', () => {
         const twin = src('https://7', '1080p', 'Film.1080p.WEB-DL 💾 1.41 GB', 'b');
         const v = sourcesView([...answers, done('b', [twin.stream])], null, undefined, tried({ 'https://1': 900, 'https://7': 500, 'https://3': 700 }));
