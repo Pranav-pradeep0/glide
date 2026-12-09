@@ -84,6 +84,7 @@ export default function AlbumVideosScreen() {
             albumName: albumTitle,
             bucketId: video.bucketId || bucketId,
             videoSort: sort,
+            file: { size: video.size, width: video.width, height: video.height },
         });
     }, [navigation, albumTitle, bucketId, sort]);
 

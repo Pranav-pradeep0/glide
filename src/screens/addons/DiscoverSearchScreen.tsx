@@ -106,6 +106,7 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
     const openVideo = useCallback((video: VideoFile) => {
         NavigationService.handleVideoNavigation(navigation, video.path, {
             videoName: video.name, contentUri: video.uri, albumName: video.album, bucketId: video.bucketId,
+            file: { size: video.size, width: video.width, height: video.height },
         });
     }, [navigation]);
 

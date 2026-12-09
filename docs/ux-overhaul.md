@@ -643,6 +643,14 @@ choice); still to do with the owner present.
     Start over, More, then a "Recently watched" row. Start over is a new player param (`startOver`)
     that skips the saved position. Open point: TV drops the sort and grid/list toggle when there is
     something to continue (the board has none); with nothing to continue the old list stays.
+  - B10 built (board 6 tv/phone-detail; `PlayerDetailScreen.tsx` rewritten): the picture (the
+    film's poster, else a frame of the video) with the title and details (year · length · genre ·
+    IMDb) at its foot; Resume with its ring ("9 min left · from 6:12") or Play; phone tiles Start over
+    / Recap / Haptics (each only when it applies); the plot; Director / Starring / File (folder ·
+    1080p · 1.2 GB, size and quality passed from the folder and search lists). TV: picture at the
+    right, Resume focused, Start over, Recap. Recap opens the player with `recap: true`, which opens
+    the recap once the video and its subtitles are ready. Recap is off on TV in this app, so TV has no
+    Recap button for now.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

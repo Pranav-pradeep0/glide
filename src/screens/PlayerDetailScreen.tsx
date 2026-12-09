@@ -1,95 +1,62 @@
 // src/screens/PlayerDetailScreen.tsx
+// The video page for a film or episode on the device (board page 6, tv/phone-detail): the picture
+// with the title and details, Resume (or Play), then Start over / Recap / Haptics, the plot, the
+// credits and the file.
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    ActivityIndicator,
-    Image,
-    useWindowDimensions,
-} from 'react-native';
+import { View, Text, StyleSheet, Image, ScrollView, useWindowDimensions } from 'react-native';
 import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Reanimated, {
-    Extrapolation, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withTiming,
-} from 'react-native-reanimated';
 import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../hooks/useTheme';
+import { useThumbnail } from '@/hooks/useThumbnails';
 import { useAppStore } from '@/store/appStore';
+import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { ContentDetector } from '../services/ContentDetector';
 import { OMDBResult } from '../services/OMDBService';
+import { qualityOfSize } from '@/services/addons/mkv';
 import { RootStackParamList } from '../types';
-import { ImdbIcon, RottenTomatoesIcon } from '../components/VideoPlayer/PlayerIcons';
-import { Button, Gradient, IconButton } from '@/components/ui';
-import { metrics, motion, type } from '@/theme/theme';
+import { ImdbIcon } from '../components/VideoPlayer/PlayerIcons';
+import { joinMeta } from '@/components/VideoRow';
+import { Button, Gradient, IconButton, ResumeButton, Touchable } from '@/components/ui';
+import { metrics, type } from '@/theme/theme';
+import { RECAP_AVAILABLE } from '@/utils/constants';
+import { clockTime, formatFileSize } from '@/utils/formatUtils';
+import { getResumablePosition, minutesLeft, resumeProgress } from '@/utils/playbackResume';
 import { IS_TV } from '@/utils/tv';
 
 type DetailRouteProp = RouteProp<RootStackParamList, 'PlayerDetail'>;
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 const LOG_PREFIX = '[PlayerDetail]';
-const FADE_HEIGHT = 140;
 
 const known = (value?: string) => (value && value !== 'N/A' ? value : undefined);
+// Replaces _SX300.jpg, _SY1000.jpg, _CR0,0,0,0.jpg etc with .jpg: the poster at full size.
+const highRes = (url: string) => url.replace(/_S[XY]\d+(?:_CR\d+,\d+,\d+,\d+)?.*?\.jpg$/i, '.jpg');
 
 export default function PlayerDetailScreen() {
-    const theme = useTheme();
-    const { colors } = theme;
+    const { colors } = useTheme();
     const insets = useSafeAreaInsets();
     const route = useRoute<DetailRouteProp>();
     const navigation = useNavigation<NavigationProp>();
     const hapticsEnabled = useAppStore((state) => state.settings.hapticSettings.enabled);
     const { width, height } = useWindowDimensions();
-    const isLandscape = width > height;
 
-    const portraitHeroHeight = Math.min(width * 1.2, 500);
-
-    const { videoPath, videoName, albumName, bucketId, videoSort, startPosition, external } = route.params;
+    const { videoPath, videoName, albumName, bucketId, videoSort, startPosition, external, file } = route.params;
 
     const [movieDetails, setMovieDetails] = useState<OMDBResult | null>(null);
-    const [detailsLoading, setDetailsLoading] = useState(true);
-
-    // The sharp poster fades in over the small one once it has loaded.
-    const imageOpacity = useSharedValue(0);
-    const imageStyle = useAnimatedStyle(() => ({ opacity: imageOpacity.value }));
-    const scrollY = useSharedValue(0);
-    const onScroll = useAnimatedScrollHandler((e) => { scrollY.value = e.contentOffset.y; });
-    // Landscape gets the identity, not no style: Reanimated keeps the last values on the view.
-    const heroStyle = useAnimatedStyle(() => isLandscape ? { opacity: 1, transform: [{ translateY: 0 }] } : {
-        opacity: interpolate(scrollY.value, [0, portraitHeroHeight * 0.7], [1, 0], Extrapolation.CLAMP),
-        transform: [{
-            translateY: interpolate(scrollY.value, [0, portraitHeroHeight], [0, -portraitHeroHeight / 2], { extrapolateLeft: Extrapolation.CLAMP }),
-        }],
-    });
-
-    // Helper to get high-resolution poster
-    const getHighResPoster = useCallback((url: string) => {
-        if (!url || url === 'N/A') { return url; }
-        // Replaces _SX300.jpg, _SY1000.jpg, _CR0,0,0,0.jpg etc with .jpg
-        return url.replace(/_S[XY]\d+(?:_CR\d+,\d+,\d+,\d+)?.*?\.jpg$/i, '.jpg');
-    }, []);
-
-    const initPage = useCallback(async () => {
-        setDetailsLoading(true);
-        try {
-            const classification = await ContentDetector.classify(videoName, true);
-            if (classification.omdbData) {
-                setMovieDetails(classification.omdbData);
-            }
-        } catch (error) {
-            console.warn(`${LOG_PREFIX} Failed to load details:`, error);
-        } finally {
-            setDetailsLoading(false);
-        }
+    useEffect(() => {
+        ContentDetector.classify(videoName, true)
+            .then(c => { if (c.omdbData) { setMovieDetails(c.omdbData); } })
+            .catch(error => console.warn(`${LOG_PREFIX} Failed to load details:`, error));
     }, [videoName]);
 
-    useEffect(() => {
-        initPage();
-    }, [initPage]);
+    // Where it stopped, as the player will resume it.
+    const entry = useVideoHistoryStore(s => s.getVideoHistory(videoPath, videoName));
+    const at = entry ? getResumablePosition(entry.lastPausedPosition, entry.duration) : null;
 
     // With haptics, the player looks for an SDH subtitle in the background; its tags only shape them.
-    function navigateToPlayer(withHaptics: boolean) {
+    const play = (opts: { haptics?: boolean; startOver?: boolean; recap?: boolean } = {}) => {
         navigation.navigate('VideoPlayer', {
             videoPath,
             videoName,
@@ -98,231 +65,180 @@ export default function PlayerDetailScreen() {
             bucketId,
             videoSort,
             imdbId: movieDetails?.imdbID,
-            playMode: withHaptics ? 'with-haptics' : 'normal',
+            playMode: opts.haptics ? 'with-haptics' : 'normal',
             startPosition,
             external,
+            startOver: opts.startOver,
+            recap: opts.recap,
         });
-    }
+    };
 
     const [plotOpen, setPlotOpen] = useState(false);
     const [plotClamped, setPlotClamped] = useState(false);
-    const poster = known(movieDetails?.Poster);
-    const rottenTomatoes = movieDetails?.Ratings?.find(r => r.Source === 'Rotten Tomatoes')?.Value;
-    const imdbRating = known(movieDetails?.imdbRating);
-    const meta = movieDetails
-        ? [known(movieDetails.Year), known(movieDetails.Rated), known(movieDetails.Runtime), known(movieDetails.Genre)?.split(',').map(g => g.trim()).join(', ')]
-            .filter(Boolean)
-            .join('  ·  ')
-        : '';
-    const credits = movieDetails
-        ? [{ label: 'Director', value: known(movieDetails.Director) }, { label: 'Starring', value: known(movieDetails.Actors) }]
-            .filter(c => c.value)
-        : [];
+    const onPlotLayout = useCallback((lines: number) => { if (!plotOpen) { setPlotClamped(lines > 4); } }, [plotOpen]);
 
-    const actions = (
-        <View style={[styles.actions, IS_TV && styles.actionsTv]}>
-            <Button label="Play" icon="play" variant="primary" size="lg" onPress={() => navigateToPlayer(false)} />
-            {hapticsEnabled && !IS_TV && (
-                <Button label="Play with haptics" badge="Experimental" size="lg" onPress={() => navigateToPlayer(true)} />
+    const poster = known(movieDetails?.Poster);
+    const { thumbnail } = useThumbnail(poster ? undefined : videoPath);
+    const picture = poster ? highRes(poster) : thumbnail ?? undefined;
+    const title = movieDetails?.Title ?? videoName;
+    const plot = known(movieDetails?.Plot);
+    const imdbRating = known(movieDetails?.imdbRating);
+    const info = movieDetails
+        ? joinMeta(known(movieDetails.Year), known(movieDetails.Runtime), known(movieDetails.Genre)?.split(',').map(g => g.trim()).join(', '))
+        : '';
+    const director = known(movieDetails?.Director);
+    const starring = known(movieDetails?.Actors);
+    const fileLine = joinMeta(albumName, !!file?.width && !!file?.height && qualityOfSize(file.width, file.height), !!file?.size && formatFileSize(file.size));
+    // Recap as the player offers it: far enough in, and a title or folder to look the story up by.
+    const canRecap = RECAP_AVAILABLE && at !== null && at > 120 && (!!movieDetails?.imdbID || !!albumName);
+
+    const main = at !== null && entry ? (
+        <ResumeButton
+            label="Resume"
+            sub={`${minutesLeft(at, entry.duration)} · from ${clockTime(at)}`}
+            progress={resumeProgress(at, entry.duration) ?? 0}
+            onPress={() => play()}
+            preferFocus
+            block={!IS_TV}
+        />
+    ) : (
+        <Button label="Play" icon="play" variant="primary" size="lg" block={!IS_TV} preferFocus onPress={() => play()} style={IS_TV && styles.tvButton} />
+    );
+
+    const infoLine = (!!info || !!imdbRating) && (
+        <View style={styles.infoLine}>
+            {!!info && <Text style={[type.caption, styles.infoText]} numberOfLines={1}>{info}</Text>}
+            {!!imdbRating && (
+                <View style={styles.rating} accessibilityLabel={`IMDb ${imdbRating}`}>
+                    <ImdbIcon size={16} />
+                    <Text style={[type.caption, styles.infoText]}>{imdbRating}</Text>
+                </View>
             )}
         </View>
     );
 
-    return (
-        <View style={[styles.container, { backgroundColor: colors.background }]}>
-            {/* The remote has its own Back, and leaving this out makes Play the first thing D-pad focus finds. */}
-            {!IS_TV && <IconButton
-                icon="chevron-left"
-                iconSize={22}
-                onPress={() => navigation.goBack()}
-                accessibilityLabel="Back"
-                fill={colors.card}
-                style={[styles.floatingBack, { top: insets.top + 4 }]}
-            />}
-
-            {/* Hero behind the content. In portrait it rises at half the scroll speed and fades, with
-                the fade pinned to its own bottom edge, so the picture's edge never slides across it. */}
-            <Reanimated.View style={[
-                styles.heroContainer,
-                { backgroundColor: colors.card },
-                isLandscape ? styles.heroLandscape : { height: portraitHeroHeight },
-                heroStyle,
-            ]}>
-                {poster ? (
-                    <>
-                        <Image source={{ uri: poster }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                        <Reanimated.Image
-                            source={{ uri: getHighResPoster(poster) }}
-                            style={[StyleSheet.absoluteFill, imageStyle]}
-                            resizeMode="cover"
-                            onLoad={() => {
-                                imageOpacity.value = withTiming(1, { duration: motion.fadeOut });
-                            }}
-                        />
-                    </>
-                ) : (
-                    <View style={styles.heroPlaceholder}>
-                        {detailsLoading
-                            ? <ActivityIndicator size="large" color={colors.textSecondary} />
-                            : <Feather name="film" size={48} color={colors.textTertiary} />}
+    if (IS_TV) {
+        return (
+            <View style={styles.flex}>
+                <View style={styles.tvPicture}>
+                    {!!picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                </View>
+                <Gradient horizontal colors={['#000', '#000', 'rgba(0,0,0,0.85)', 'rgba(0,0,0,0.25)', 'rgba(0,0,0,0)']} locations={[0, 0.19, 0.32, 0.62, 0.8]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+                <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.85)']} locations={[0.6, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+                <View style={styles.tvInfo}>
+                    <Text style={[styles.tvTitle, { color: colors.text }]} numberOfLines={2} accessibilityRole="header">{title}</Text>
+                    {infoLine}
+                    {!!plot && <Text style={[type.body, styles.tvPlot]} numberOfLines={3}>{plot}</Text>}
+                    <View style={styles.tvButtons}>
+                        {main}
+                        {at !== null && <Button label="Start over" icon="rotate-ccw" onPress={() => play({ startOver: true })} style={styles.tvButton} />}
+                        {canRecap && <Button label="Recap" icon="file-text" onPress={() => play({ recap: true })} style={styles.tvButton} />}
                     </View>
-                )}
-                {!isLandscape && (
-                    <Gradient
-                        colors={[`${colors.background}00`, colors.background]}
-                        style={styles.fade}
-                        pointerEvents="none"
-                    />
-                )}
-                {/* TV: the poster melts into the page instead of ending on a hard edge. */}
-                {IS_TV && (
-                    <Gradient
-                        horizontal
-                        colors={[`${colors.background}00`, colors.background]}
-                        style={styles.fadeTv}
-                        pointerEvents="none"
-                    />
-                )}
-            </Reanimated.View>
+                    {(!!director || !!starring) && <Text style={[type.caption, styles.tvCredits, { color: colors.textTertiary }]} numberOfLines={1}>{joinMeta(director, starring)}</Text>}
+                    {!!fileLine && <Text style={[type.caption, { color: colors.textTertiary }]} numberOfLines={1}>{fileLine}</Text>}
+                </View>
+            </View>
+        );
+    }
 
-            <Reanimated.ScrollView
-                style={styles.scrollView}
-                contentContainerStyle={styles.scrollContent}
-                showsVerticalScrollIndicator={false}
-                scrollEventThrottle={16}
-                onScroll={onScroll}
-            >
-                {!isLandscape && <View style={{ height: portraitHeroHeight - FADE_HEIGHT / 2 }} />}
+    const tiles = [
+        at !== null && { label: 'Start over', icon: 'rotate-ccw' as const, onPress: () => play({ startOver: true }) },
+        canRecap && { label: 'Recap', icon: 'file-text' as const, onPress: () => play({ recap: true }) },
+        hapticsEnabled && { label: 'Haptics', icon: 'activity' as const, onPress: () => play({ haptics: true }) },
+    ].filter(t => !!t);
+    const credits = [
+        { label: 'Director', value: director },
+        { label: 'Starring', value: starring },
+        { label: 'File', value: fileLine, faint: true },
+    ].filter(c => c.value);
 
-                <View style={[
-                    styles.content,
-                    // Transparent in portrait: a solid block here would cut a hard edge across the hero's fade.
-                    { backgroundColor: isLandscape ? colors.background : 'transparent', minHeight: isLandscape ? height : height * 0.6 },
-                    isLandscape && [styles.contentLandscape, { paddingTop: insets.top + metrics.space.xl }],
-                    IS_TV && styles.contentTv,
-                ]}>
-                    <Text style={[type.title, styles.movieTitle, { color: colors.text }]}>
-                        {movieDetails?.Title ?? videoName}
-                    </Text>
-
-                    {(!!meta || !!imdbRating || !!rottenTomatoes) && (
-                        <View style={styles.metaBlock}>
-                            {!!meta && (
-                                <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={2}>{meta}</Text>
-                            )}
-                            {(!!imdbRating || !!rottenTomatoes) && (
-                                <View style={styles.ratingRow}>
-                                    {imdbRating && (
-                                        <View style={styles.ratingItem} accessibilityLabel={`IMDb ${imdbRating}`}>
-                                            <ImdbIcon size={18} />
-                                            <Text style={[type.label, styles.tnum, { color: colors.text }]}>{imdbRating}</Text>
-                                        </View>
-                                    )}
-                                    {rottenTomatoes && (
-                                        <View style={styles.ratingItem} accessibilityLabel={`Rotten Tomatoes ${rottenTomatoes}`}>
-                                            <RottenTomatoesIcon size={18} />
-                                            <Text style={[type.label, styles.tnum, { color: colors.text }]}>{rottenTomatoes}</Text>
-                                        </View>
-                                    )}
-                                </View>
-                            )}
+    return (
+        <View style={[styles.flex, { backgroundColor: colors.background }]}>
+            <ScrollView contentContainerStyle={{ paddingBottom: metrics.space.xxl + insets.bottom }} showsVerticalScrollIndicator={false}>
+                <View style={{ height: Math.min(width * 470 / 390, 560, height), backgroundColor: colors.surfaceVariant }}>
+                    {!!picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                    {!picture && <View style={styles.placeholder}><Feather name="film" size={48} color={colors.textTertiary} /></View>}
+                    <Gradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.85)', '#000']} locations={[0, 0.22, 0.45, 0.8, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+                    <View style={styles.name}>
+                        <Text style={styles.title} accessibilityRole="header">{title}</Text>
+                        {infoLine}
+                    </View>
+                </View>
+                <View style={styles.body}>
+                    {main}
+                    {tiles.length > 0 && (
+                        <View style={styles.tiles}>
+                            {tiles.map(t => (
+                                <Touchable key={t.label} onPress={t.onPress} accessibilityLabel={t.label} style={[styles.tile, { backgroundColor: colors.fill }]}>
+                                    <Feather name={t.icon} size={20} color={colors.text} />
+                                    <Text style={[type.caption, styles.tileLabel, { color: colors.text }]}>{t.label}</Text>
+                                </Touchable>
+                            ))}
                         </View>
                     )}
-
-                    {actions}
-
-                    {!!known(movieDetails?.Plot) && (
-                        <View style={styles.plot}>
+                    {!!plot && (
+                        <View>
                             <Text
-                                style={[type.body, styles.plotText, { color: colors.textSecondary }]}
+                                style={[type.body, styles.plot, { color: colors.textSecondary }]}
                                 numberOfLines={plotOpen ? undefined : 4}
-                                onTextLayout={e => {
-                                    if (!plotOpen) { setPlotClamped(e.nativeEvent.lines.length > 4); }
-                                }}
+                                onTextLayout={e => onPlotLayout(e.nativeEvent.lines.length)}
                             >
-                                {movieDetails?.Plot}
+                                {plot}
                             </Text>
                             {(plotClamped || plotOpen) && (
-                                <Button
-                                    variant="ghost"
-                                    label={plotOpen ? 'Less' : 'More'}
-                                    onPress={() => setPlotOpen(o => !o)}
-                                    style={styles.more}
-                                />
+                                <Button variant="ghost" label={plotOpen ? 'Less' : 'More'} onPress={() => setPlotOpen(o => !o)} style={styles.more} />
                             )}
                         </View>
                     )}
-
-                    {credits.map(c => (
-                        <View key={c.label} style={styles.creditRow}>
-                            <Text style={[type.caption, styles.creditLabel, { color: colors.textSecondary }]}>{c.label}</Text>
-                            <Text style={[type.body, styles.creditValue, { color: colors.text }]}>{c.value}</Text>
+                    {credits.length > 0 && (
+                        <View style={styles.credits}>
+                            {credits.map(c => (
+                                <View key={c.label} style={styles.creditRow}>
+                                    <Text style={[type.caption, styles.creditLabel, { color: colors.textTertiary }]}>{c.label}</Text>
+                                    <Text style={[type.body, styles.creditValue, { color: c.faint ? colors.textSecondary : colors.text }]}>{c.value}</Text>
+                                </View>
+                            ))}
                         </View>
-                    ))}
+                    )}
                 </View>
-            </Reanimated.ScrollView>
+            </ScrollView>
+            <IconButton
+                icon="arrow-left"
+                onPress={navigation.goBack}
+                accessibilityLabel="Back"
+                color="#fff"
+                fill="rgba(0,0,0,0.45)"
+                style={[styles.back, { top: insets.top + metrics.space.sm }]}
+            />
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1 },
-
-    floatingBack: {
-        position: 'absolute',
-        left: 8, // 48 dp box, so the 40 dp circle sits 12 from the edge
-        zIndex: 10,
-    },
-
-    scrollView: { flex: 1 },
-    scrollContent: { paddingBottom: 40 },
-    heroContainer: {
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-    },
-    heroLandscape: { width: '40%', height: '100%', right: undefined },
-    heroPlaceholder: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: FADE_HEIGHT },
-    fadeTv: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '35%' },
-    content: {
-        paddingHorizontal: metrics.space.xl,
-        paddingBottom: 100,
-    },
-    contentLandscape: { marginLeft: '40%' },
-    // TV: centred in the height, inside the overscan margins (48 dp sides, 27 dp top and bottom),
-    // with room to breathe.
-    contentTv: {
-        justifyContent: 'center',
-        paddingLeft: metrics.space.xxl,
-        paddingRight: 48 + metrics.space.xxl,
-        paddingTop: 27 + metrics.space.xl,
-        paddingBottom: 27 + metrics.space.xl,
-    },
-
-    movieTitle: { marginBottom: metrics.space.sm },
-    metaBlock: { gap: metrics.space.sm },
-    ratingRow: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
-    ratingItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    tnum: { fontVariant: ['tabular-nums'] },
-
-    actions: {
-        gap: metrics.space.sm,
-        marginTop: metrics.space.md,
-        marginBottom: metrics.space.xl,
-    },
-    // TV: Play is a button, not a bar across the column.
-    actionsTv: { alignSelf: 'flex-start', minWidth: 280, marginTop: metrics.space.xl, marginBottom: metrics.space.xxl },
-
-    plot: { marginBottom: metrics.space.lg },
-    plotText: { lineHeight: 21 },
+    flex: { flex: 1 },
+    back: { position: 'absolute', left: metrics.space.sm },
+    placeholder: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+    name: { position: 'absolute', left: metrics.gutter, right: metrics.gutter, bottom: 8, gap: 8 },
+    title: { fontSize: 32, lineHeight: 38, fontWeight: '700', letterSpacing: -0.6, color: '#fff' },
+    infoLine: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    infoText: { color: 'rgba(255,255,255,0.78)', flexShrink: 1 },
+    rating: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    body: { gap: 12, paddingHorizontal: metrics.gutter, paddingTop: 14 },
+    tiles: { flexDirection: 'row', gap: 8 },
+    tile: { flex: 1, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', gap: 6 },
+    tileLabel: { fontWeight: '500' },
+    plot: { marginTop: 6, lineHeight: 21 },
     more: { alignSelf: 'flex-start', marginLeft: -metrics.space.lg },
-    creditRow: { flexDirection: 'row', gap: metrics.space.lg, paddingVertical: metrics.space.sm },
+    credits: { gap: 10, marginTop: 4 },
+    creditRow: { flexDirection: 'row', gap: 12, alignItems: 'baseline' },
     creditLabel: { width: 72 },
     creditValue: { flex: 1 },
+    // TV (board tv-detail): picture at the right, the title, details and buttons at the left.
+    tvPicture: { position: 'absolute', top: 0, right: 0, bottom: 0, width: '81%' },
+    tvInfo: { position: 'absolute', left: 48, top: 70, width: 560, gap: 12 },
+    tvTitle: { fontSize: 44, lineHeight: 50, fontWeight: '700', letterSpacing: -1 },
+    tvPlot: { color: 'rgba(255,255,255,0.75)' },
+    tvButtons: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 },
+    tvButton: { height: 60, paddingHorizontal: 24 },
+    tvCredits: { marginTop: 14 },
 });

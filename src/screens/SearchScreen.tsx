@@ -85,6 +85,7 @@ export default function SearchScreen() {
             contentUri: video.uri,
             albumName: video.album,
             bucketId: video.bucketId,
+            file: { size: video.size, width: video.width, height: video.height },
         });
     }, [navigation]);
 

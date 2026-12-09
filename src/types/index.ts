@@ -154,6 +154,8 @@ export type RootStackParamList = {
         // Seconds: the opening app's resume point, passed on to the player
         startPosition?: number;
         external?: ExternalOpen;
+        // The file's size and picture, for the page's File line (folder · 1080p · 1.2 GB)
+        file?: { size: number; width?: number; height?: number };
     };
     VideoPlayer: {
         videoPath: string;
@@ -170,6 +172,8 @@ export type RootStackParamList = {
         startPosition?: number;
         // Start over: play from the beginning, not where it stopped
         startOver?: boolean;
+        // Recap (the video page): open the recap at once
+        recap?: boolean;
         external?: ExternalOpen;
         // Started from a folder's "Play all": plays through even with auto-play next off
         playAll?: boolean;

@@ -138,6 +138,8 @@ type RouteParams = {
     previous?: boolean;
     /** Start over: from the beginning, not where it stopped. */
     startOver?: boolean;
+    /** Recap (the video page): the recap opens once the video and its subtitles are ready. */
+    recap?: boolean;
 };
 
 type Props = {
@@ -197,6 +199,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         fromPip,
         addon,
         startOver,
+        recap: recapAsked,
     } = route.params;
 
     // "The.Boys.S05E04.1080p" → "The Boys" + "S5 E4", as in the library.
@@ -708,6 +711,16 @@ export default function VideoPlayerScreen({ route }: Props) {
         resumeModalData,
         handleResumeModalAction,
     } = resume;
+
+    // Recap from the video page: once, when the video shows and its subtitles are checked. Not
+    // possible here, it says so as the Recap button in the player would.
+    const recapPending = useRef(!!recapAsked);
+    const { recapChecked, handleRecapTrigger } = recap;
+    useEffect(() => {
+        if (!recapPending.current || !recapChecked || !player.state.isVideoLoaded) { return; }
+        recapPending.current = false;
+        handleRecapTrigger();
+    }, [recapChecked, handleRecapTrigger, player.state.isVideoLoaded]);
 
     // Where the end credits start, in seconds, once native has found them (a chapter or the
     // frames). Up next shows from there, and stopping in the credits counts as watched.
