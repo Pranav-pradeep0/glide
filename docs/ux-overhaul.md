@@ -620,6 +620,12 @@ choice); still to do with the owner present.
     subtitle/audio tabs, Music's tabs (seasons already). After 0.4 s (`CHOOSE_WAIT_MS`): Discover's
     types, a catalog's genres, Telegram's folders. Settings values and player options (speed,
     enhancement, haptics, EQ) still need OK. Search had no addon button: nothing to remove.
+  - B6 built (TV Discover, board 3 tv-discover-b): no "Discover" heading; a fixed band at the top
+    shows the focused title (34 bold, details, 2 plot lines; first poster until the remote reaches
+    one) over its wide picture (88% wide, 300 high, faded left and down; the picture follows after
+    the remote rests 0.3 s); the list starts at 188 dp: Search as the first chip, a thin line, the
+    type chips, then Continue watching and the rows. Discover's posters (phone too) have no name or
+    year under them (owner, 2026-12-08: clean posters), so the first row fits; phone posters 118 dp.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

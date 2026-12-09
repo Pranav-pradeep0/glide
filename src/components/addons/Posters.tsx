@@ -15,8 +15,8 @@ import type { RootStackParamList } from '@/types';
 import { IS_TV } from '@/utils/tv';
 import { imageSource } from '@/services/addons/http';
 
-/** 112 dp on phones, 136 on TV (S4); landscape tiles keep the poster's height band. */
-const BASE = IS_TV ? 136 : 112;
+/** 118 dp on phones, 136 on TV (S4, board page 3); landscape tiles keep the poster's height band. */
+const BASE = IS_TV ? 136 : 118;
 export const tileWidth = (shape: PosterShape) => (shape === 'landscape' ? Math.round(BASE * 16 / 9) : BASE);
 const GAP = IS_TV ? metrics.space.xl : metrics.space.md;
 // TV: room above and below for the focused tile's 8% grow, which the list would clip.
@@ -37,10 +37,12 @@ interface PosterProps {
     onPress: (item: MetaPreview) => void;
     /** TV: the D-pad reached this tile (S8 shows its details). */
     onFocusItem?: (item: MetaPreview) => void;
+    /** The picture alone, no name or year under it (Discover's rows, board page 3). */
+    bare?: boolean;
 }
 
 /** A tile with the addon's picture (downscaled to the tile, 7.5), else its name on a fill; name and year under it. */
-export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem }: PosterProps) {
+export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem, bare }: PosterProps) {
     const { colors } = useTheme();
     const [failed, setFailed] = useState(false);
     const picture = !failed && item.poster;
@@ -68,10 +70,12 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
                     <Text style={[type.label, styles.fallback, { color: colors.text }]} numberOfLines={4}>{item.name}</Text>
                 )}
             </View>
-            <View>
-                <Text style={[type.caption, { color: colors.text }, tvFocused && styles.bold]} numberOfLines={1}>{item.name}</Text>
-                <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{item.releaseInfo ?? ' '}</Text>
-            </View>
+            {!bare && (
+                <View>
+                    <Text style={[type.caption, { color: colors.text }, tvFocused && styles.bold]} numberOfLines={1}>{item.name}</Text>
+                    <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{item.releaseInfo ?? ' '}</Text>
+                </View>
+            )}
             </>)}
         </Touchable>
     );
@@ -92,19 +96,19 @@ export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: s
     );
 }
 
-const rowHeight = (shape: PosterShape) => tileWidth(shape) * TILE_RATIO[shape] + metrics.space.sm + TEXT_H + FOCUS_ROOM * 2;
+const rowHeight = (shape: PosterShape, bare?: boolean) => tileWidth(shape) * TILE_RATIO[shape] + (bare ? 0 : metrics.space.sm + TEXT_H) + FOCUS_ROOM * 2;
 
 /** A lazy horizontal row of posters (7.5: only the tiles near the screen are drawn). */
-export function PosterRow({ items, shape, onPress, onFocusItem }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem'> & { items: MetaPreview[] }) {
+export function PosterRow({ items, shape, onPress, onFocusItem, bare }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem' | 'bare'> & { items: MetaPreview[] }) {
     const width = tileWidth(shape);
     return (
-        <View style={{ height: rowHeight(shape) }}>
+        <View style={{ height: rowHeight(shape, bare) }}>
             <PictureRow>
             <FlashList
                 horizontal
                 data={items}
                 keyExtractor={i => `${i.type}/${i.id}`}
-                renderItem={({ item }) => <PosterCard item={item} shape={shape} width={width} onPress={onPress} onFocusItem={onFocusItem} />}
+                renderItem={({ item }) => <PosterCard item={item} shape={shape} width={width} onPress={onPress} onFocusItem={onFocusItem} bare={bare} />}
                 ItemSeparatorComponent={Gap}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.rowContent}
@@ -117,13 +121,13 @@ export function PosterRow({ items, shape, onPress, onFocusItem }: Pick<PosterPro
 const Gap = () => <View style={{ width: GAP }} />;
 
 /** Grey tiles while a row loads. */
-export function SkeletonRow({ shape = 'poster' }: { shape?: PosterShape }) {
+export function SkeletonRow({ shape = 'poster', bare }: { shape?: PosterShape; bare?: boolean }) {
     const { colors } = useTheme();
     const pulse = usePulseStyle();
     const width = tileWidth(shape);
     return (
         <Animated.View
-            style={[styles.skeleton, { height: rowHeight(shape) }, pulse]}
+            style={[styles.skeleton, { height: rowHeight(shape, bare) }, pulse]}
             accessible
             accessibilityRole="progressbar"
             accessibilityLabel="Loading"

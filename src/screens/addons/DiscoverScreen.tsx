@@ -1,13 +1,14 @@
 // Discover (docs/addons.md S4, S8): rows from the user's addons, type chips, search, See all. On TV
 // the focused poster's details sit above the rows.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
-import { Chip, CHOOSE_WAIT_MS, focusColors, Touchable } from '@/components/ui';
+import { Chip, CHOOSE_WAIT_MS, Gradient, Touchable } from '@/components/ui';
+import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, timeLabel } from '@/components/VideoRow';
 import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
@@ -38,7 +39,7 @@ export default function DiscoverScreen() {
     const rows = useMemo(() => active && discoverRows(active), [active]);
     const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
     const [kind, setKind] = useState<string | null>(null);
-    // TV (S8): the poster the D-pad is on; it stays shown while focus is on a button or chip.
+    // TV (S8): the poster the D-pad is on; the band keeps it while focus is on a chip.
     const [spot, setSpot] = useState<MetaPreview | null>(null);
     const onFocusItem = IS_TV ? setSpot : undefined;
     const asked = useRef(new Set<string>());
@@ -125,67 +126,92 @@ export default function DiscoverScreen() {
                     addon={oneAddon ? undefined : row.addonName}
                     onSeeAll={items.length > 0 ? () => navigation.navigate('Catalog', { row }) : undefined}
                 />
-                {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} />
+                {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} bare />
                     : 'error' in l ? <RowError onRetry={() => retry(row)} />
-                    : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onFocusItem={onFocusItem} />}
+                    : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onFocusItem={onFocusItem} bare />}
             </View>
         );
     }, [loaded, navigation, retry, openTitle, onFocusItem, oneAddon]);
 
-    const search = (
-        <Touchable
-            onPress={() => navigation.navigate('DiscoverSearch')}
-            scaleTo={IS_TV ? 1 : 0.98}
-            accessibilityLabel="Search films and shows"
-            style={[IS_TV ? styles.searchTv : styles.search, { backgroundColor: colors.cardElevated }]}
-        >
-            {tvFocused => (<>
-                <Feather name="search" size={18} color={focusColors(colors, tvFocused).textSecondary} />
-                <Text style={[type.body, { color: tvFocused ? colors.onPrimary : colors.textTertiary }]}>{IS_TV ? 'Search' : 'Search films and shows'}</Text>
-            </>)}
-        </Touchable>
+    const typeChipList = chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} chooseOnFocus={CHOOSE_WAIT_MS} />);
+    const resumeRow = resumeShown.length > 0 && (
+        <View style={styles.row}>
+            <RowHeader title="Continue watching" />
+            <PosterRow items={resumeShown} shape="poster" onPress={openResume} onFocusItem={onFocusItem} bare />
+        </View>
     );
-    // TV: a small Search button at the left, right above the rows: Up from a poster reaches it (on
-    // the right, beside the title, the side rail was nearer and took the focus). Small, so the
-    // first row fits on screen (docs/ux-overhaul.md §12.6).
+    const empty = (
+        <EmptyState
+            icon="compass"
+            text="Your addons have nothing to show right now"
+            action="Manage addons"
+            onAction={() => navigation.navigate('Addons')}
+        />
+    );
+
+    // TV (board 3 tv-discover-b): a band at the top shows the focused title over its picture, never
+    // empty; under it Search is the first pill of the filters line, then the rows, the first fully on screen.
+    if (IS_TV) {
+        return (
+            <View style={[styles.flex, { backgroundColor: colors.background }]}>
+                {!nothing && <Band item={spot ?? resumeShown[0] ?? firstItem} />}
+                {nothing ? empty : (
+                    <FlashList
+                        data={rows === null ? [] : shown}
+                        keyExtractor={rowId}
+                        renderItem={renderRow}
+                        extraData={loaded}
+                        ListHeaderComponent={
+                            <View style={styles.top}>
+                                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
+                                    <Chip label="Search" icon="search" onPress={() => navigation.navigate('DiscoverSearch')} accessibilityLabel="Search films and shows" />
+                                    {chips.length > 0 && <View style={[styles.divider, { backgroundColor: colors.fillStrong }]} />}
+                                    {typeChipList}
+                                </ScrollView>
+                                {resumeRow}
+                            </View>
+                        }
+                        ListEmptyComponent={rows === null ? <SkeletonRow bare /> : null}
+                        style={styles.tvList}
+                        contentContainerStyle={styles.list}
+                        showsVerticalScrollIndicator={false}
+                    />
+                )}
+            </View>
+        );
+    }
+
     const header = (
         <View style={styles.top}>
-            {search}
+            <Touchable
+                onPress={() => navigation.navigate('DiscoverSearch')}
+                scaleTo={0.98}
+                accessibilityLabel="Search films and shows"
+                style={[styles.search, { backgroundColor: colors.cardElevated }]}
+            >
+                <Feather name="search" size={18} color={colors.textSecondary} />
+                <Text style={[type.body, { color: colors.textTertiary }]}>Search films and shows</Text>
+            </Touchable>
             {chips.length > 0 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
-                    {chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} chooseOnFocus={CHOOSE_WAIT_MS} />)}
+                    {typeChipList}
                 </ScrollView>
             )}
-            {resumeShown.length > 0 && (
-                <View style={styles.row}>
-                    <RowHeader title="Continue watching" />
-                    <PosterRow items={resumeShown} shape="poster" onPress={openResume} onFocusItem={onFocusItem} />
-                </View>
-            )}
+            {resumeRow}
         </View>
     );
 
     return (
         <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
             <ListHeader title="Discover" />
-            {/* Before the D-pad reaches a poster: the first one, so the band is never empty. */}
-            {IS_TV && !nothing && <Spotlight item={spot ?? resumeShown[0] ?? firstItem} />}
-            {nothing ? (
-                <EmptyState
-                    icon="compass"
-                    text="Your addons have nothing to show right now"
-                    action="Manage addons"
-                    onAction={() => navigation.navigate('Addons')}
-                />
-            ) : (
+            {nothing ? empty : (
                 <FlashList
                     data={rows === null ? [] : shown}
                     keyExtractor={rowId}
                     renderItem={renderRow}
                     extraData={loaded}
                     ListHeaderComponent={header}
-                    ListEmptyComponent={rows === null ? <SkeletonRow /> : null}
-                    // Room above the first item for its focus ring, which the list would clip.
+                    ListEmptyComponent={rows === null ? <SkeletonRow bare /> : null}
                     contentContainerStyle={styles.list}
                     showsVerticalScrollIndicator={false}
                 />
@@ -194,39 +220,50 @@ export default function DiscoverScreen() {
     );
 }
 
-// One line of plot: with two, the first row was 18 dp too tall for the screen, so focusing it on
-// open scrolled the list and cut Search off at the top. Part 6 of the board redoes this band.
-const SPOT_LINES = 1;
-const SPOT_H = (type.heading.lineHeight ?? 24) + (type.caption.lineHeight ?? 16) + (type.body.lineHeight ?? 20) * SPOT_LINES + metrics.space.xs * 2;
+/** Board 960×540: the band's text from 40 dp, the filters line at 196, the picture 300 high. */
+const BAND = { textTop: 40, list: 188, picture: 300 };
+/** The picture follows the remote once it rests, so passing posters don't each load a backdrop. */
+const PICTURE_WAIT_MS = 300;
 
-/** TV (S8): the focused poster's name, year · type · genres · rating and plot; a fixed height, so the rows don't jump. */
-function Spotlight({ item }: { item: MetaPreview | null }) {
+/** TV: the focused title's name, year · type · genres · rating and two lines of plot over its wide picture. */
+function Band({ item }: { item: MetaPreview | null }) {
     const { colors } = useTheme();
-    const info = item && joinMeta(item.releaseInfo, typeLabel(item.type), item.genres.slice(0, 3).join(', '), item.imdbRating && `★ ${item.imdbRating}`);
+    const [picture, setPicture] = useState(item?.background);
+    useEffect(() => {
+        const t = setTimeout(() => setPicture(item?.background), PICTURE_WAIT_MS);
+        return () => clearTimeout(t);
+    }, [item?.background]);
+    const info = item && joinMeta(item.releaseInfo, typeLabel(item.type), item.genres.slice(0, 2).join(', '), item.imdbRating && `★ ${item.imdbRating}`);
     return (
-        <View style={styles.spot} accessibilityLiveRegion="polite">
-            {item && <>
-                <Text style={[type.heading, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
-                {!!info && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{info}</Text>}
-                {!!item.description && <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={SPOT_LINES}>{item.description}</Text>}
-            </>}
+        <View style={StyleSheet.absoluteFill} pointerEvents="none">
+            <View style={styles.bandPicture}>
+                {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0)']} locations={[0, 0.3, 0.65]} style={StyleSheet.absoluteFill} />
+                <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)', colors.background]} locations={[0.4, 0.7, 1]} style={StyleSheet.absoluteFill} />
+            </View>
+            <View style={styles.bandText} accessibilityLiveRegion="polite">
+                {item && <>
+                    <Text style={[styles.bandTitle, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
+                    {!!info && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{info}</Text>}
+                    {!!item.description && <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={2}>{item.description}</Text>}
+                </>}
+            </View>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    spot: { height: SPOT_H, gap: metrics.space.xs, paddingHorizontal: metrics.gutter, maxWidth: '70%', overflow: 'hidden' },
+    bandPicture: { position: 'absolute', top: 0, right: 0, width: '88%', height: BAND.picture },
+    bandText: { position: 'absolute', left: metrics.gutter, top: BAND.textTop, width: 420, gap: metrics.space.sm },
+    bandTitle: { fontSize: 34, lineHeight: 40, fontWeight: '700', letterSpacing: -0.5 },
+    tvList: { position: 'absolute', top: BAND.list, left: 0, right: 0, bottom: 0 },
+    divider: { width: 1, height: 22, alignSelf: 'center', marginHorizontal: 4 },
     flex: { flex: 1 },
-    top: { gap: metrics.space.md, paddingBottom: metrics.space.lg },
+    top: { gap: IS_TV ? 12 : metrics.space.md, paddingBottom: IS_TV ? 12 : metrics.space.lg },
     search: {
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.md,
         height: 48, marginHorizontal: metrics.gutter, paddingHorizontal: metrics.space.lg,
         borderRadius: metrics.radius.pill,
-    },
-    searchTv: {
-        alignSelf: 'flex-start', marginLeft: metrics.gutter,
-        flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm,
-        height: 40, paddingHorizontal: metrics.space.lg, borderRadius: metrics.radius.pill,
     },
     list: { paddingTop: IS_TV ? metrics.space.sm : 0, paddingBottom: metrics.space.xxl + metrics.overscanY },
     chipScroll: { flexGrow: 0 },
