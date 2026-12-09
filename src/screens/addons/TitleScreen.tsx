@@ -15,6 +15,7 @@ import { EmptyState, ProgressLine, joinMeta, progressOf } from '@/components/Vid
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
 import { runtimeOf, TvSeries } from '@/components/addons/TvSeries';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
+import { Bones } from '@/components/Skeleton';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
@@ -252,8 +253,10 @@ export default function TitleScreen({ navigation, route }: Props) {
                 </View>
                 <View style={[styles.tvInfo, { width: windowWidth * 0.45 }]}>
                     <Text style={[styles.tvTitle, { color: colors.text }]} numberOfLines={2} accessibilityRole="header">{meta.name}</Text>
-                    {!!info && <Text style={[type.caption, { color: colors.textSecondary }]}>{info}</Text>}
-                    {!!meta.description && <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={3}>{meta.description}</Text>}
+                    {details.loading ? <InfoBone color={colors.fillStrong} />
+                        : !!info && <Text style={[type.caption, { color: colors.textSecondary }]}>{info}</Text>}
+                    {meta.description ? <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={3}>{meta.description}</Text>
+                        : details.loading && <DescriptionBones color={colors.fillStrong} />}
                     <View style={styles.tvButtons}>
                         {noSources ? (
                             <Text style={[type.body, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
@@ -330,7 +333,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         );
     }
 
-    const description = !!meta.description && (
+    const description = !meta.description ? details.loading && <DescriptionBones color={colors.fillStrong} /> : (
         <Touchable onPress={() => setMore(m => !m)} scaleTo={1} accessibilityLabel={more ? 'Show less' : 'Show more'} accessibilityHint={meta.description}>
             {tvFocused => <Text style={[type.body, { color: focusColors(colors, tvFocused).textSecondary }]} numberOfLines={more ? undefined : 3}>{meta.description}</Text>}
         </Touchable>
@@ -367,14 +370,16 @@ export default function TitleScreen({ navigation, route }: Props) {
     // foot, Back and Save over it; then Play (or Resume with its ring), what Play plays, the plot,
     // the credits, and the sources or episodes.
     const button = mainButton(meta, entries);
+    // A series reads as a film until its episodes come: laid out as the series it is meanwhile.
+    const seriesLoading = details.loading && kind === 'series';
     const header = !channel ? (
         <View>
-            <View style={{ height: Math.min(windowWidth * (film ? 470 : 440) / 390, 560), backgroundColor: colors.surfaceVariant }}>
+            <View style={{ height: Math.min(windowWidth * (film && !seriesLoading ? 470 : 440) / 390, 560), backgroundColor: colors.surfaceVariant }}>
                 {picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
                 <Gradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.85)', '#000']} locations={[0, 0.22, 0.45, 0.8, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
                 <View style={styles.phoneName}>
                     <Text style={styles.phoneTitle} accessibilityRole="header">{meta.name}</Text>
-                    {!!info && <Text style={[type.caption, styles.phoneInfo]}>{info}</Text>}
+                    {details.loading ? <InfoBone color={OVER_PICTURE_BONE} /> : !!info && <Text style={[type.caption, styles.phoneInfo]}>{info}</Text>}
                 </View>
             </View>
             <View style={styles.phoneBody}>
@@ -393,7 +398,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                     </Text>
                 )}
                 {sourceList}
-                {!film && (
+                {(!film || seriesLoading) && (
                     // Seasons as Netflix, Max and Hulu show them (owner, 2026-12-09; board page 1b):
                     // "Season 1 ▾" on the Episodes line, opening the seasons with episode counts.
                     <View style={[styles.episodesHead, styles.episodesHeadRow]}>
@@ -484,6 +489,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                 renderItem={renderEpisode}
                 extraData={history}
                 ListHeaderComponent={header}
+                ListEmptyComponent={seriesLoading ? <EpisodeBones color={colors.fillStrong} /> : null}
                 contentContainerStyle={{ paddingBottom: metrics.space.xxl + insets.bottom + metrics.overscanY }}
                 showsVerticalScrollIndicator={false}
             />
@@ -571,6 +577,42 @@ function SeasonButton({ meta, seasons: list, season, onChoose }: { meta: Meta | 
     );
 }
 
+/** The white-on-picture text's bone (as the dark theme's fillStrong). */
+const OVER_PICTURE_BONE = 'rgba(255, 255, 255, 0.16)';
+const DESCRIPTION_WIDTHS = ['100%', '92%', '60%'] as const;
+
+/** The info line while the details load: one caption-height bone. */
+function InfoBone({ color }: { color: string }) {
+    return <Bones><View style={[styles.infoBone, { backgroundColor: color }]} /></Bones>;
+}
+
+/** The plot while the details load: three body lines. */
+function DescriptionBones({ color }: { color: string }) {
+    return (
+        <Bones>
+            {DESCRIPTION_WIDTHS.map(w => <View key={w} style={[styles.bodyBone, { width: w, backgroundColor: color }]} />)}
+        </Bones>
+    );
+}
+
+/** A series' episodes while the details load: four rows shaped as the real ones. */
+function EpisodeBones({ color }: { color: string }) {
+    const bone = { backgroundColor: color };
+    return (
+        <Bones>
+            {[0, 1, 2, 3].map(i => (
+                <View key={i} style={styles.episode}>
+                    <View style={[styles.thumb, bone]} />
+                    <View style={styles.flex}>
+                        <View style={[styles.rowBone, bone]} />
+                        <View style={[styles.captionBone, bone]} />
+                    </View>
+                </View>
+            ))}
+        </Bones>
+    );
+}
+
 const styles = StyleSheet.create({
     topFade: { position: 'absolute', left: 0, right: 0, top: 0 },
     resuming: { gap: metrics.space.md, padding: metrics.gutter },
@@ -594,6 +636,11 @@ const styles = StyleSheet.create({
         alignItems: 'center', justifyContent: 'center',
     },
     progress: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+    // Bones at the text's cap height, centred in its line box (caption 16, body and row 20).
+    infoBone: { width: '56%', height: 9, marginVertical: 3.5, borderRadius: metrics.radius.xs },
+    bodyBone: { height: 10, marginVertical: 5, borderRadius: metrics.radius.xs },
+    rowBone: { width: '70%', height: 11, marginVertical: 4.5, borderRadius: metrics.radius.xs },
+    captionBone: { width: '30%', height: 9, marginVertical: 3.5, borderRadius: metrics.radius.xs },
     back: { position: 'absolute', left: metrics.space.sm },
     save: { position: 'absolute', right: metrics.space.sm },
     phoneName: { position: 'absolute', left: metrics.gutter, right: metrics.gutter, bottom: 8, gap: 6 },
