@@ -23,7 +23,7 @@ NativeModules.GlideSecrets = {
     },
 };
 
-const { AddonService, clearAddonCache } = require('../../src/services/addons/AddonService');
+const { AddonService, allAnswers, clearAddonCache } = require('../../src/services/addons/AddonService');
 const { TIMEOUTS, USER_AGENT } = require('../../src/services/addons/http');
 const { activeAddons, useAddonStore } = require('../../src/store/addonStore');
 const { buildSources } = require('../../src/services/addons/streams');
@@ -409,6 +409,8 @@ describe('playing a title from the mock (Session 6)', () => {
         expect(requests.map(r => r.path)).toEqual(['/films/stream/series/gm:show:2:1.json']);
         expect(pick.source.stream.bingeGroup).toBe('mock|720p');
         expect(pick.answers.length).toBeGreaterThan(0);
+        // Its backups are known from the moment it is picked, not only once every addon has answered.
+        expect(allAnswers(pick.source.stream.url)).toBe(pick.answers);
         // No source like last time's: let the user choose.
         expect(await AddonService.pick(meta, next, { addonId: 'someone.else', bingeGroup: 'x' }, addonId)).toBeNull();
     });

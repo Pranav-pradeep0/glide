@@ -100,7 +100,7 @@ import type { AddonPlayContext } from '@/services/addons/types';
 import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
-import { AddonService, allAnswers } from '@/services/addons/AddonService';
+import { AddonService, allAnswers, onAnswers } from '@/services/addons/AddonService';
 import { fallbackParams, refreshedParams, sameFile, withAllBackups, fasterParams, historyKey, insteadParams, sourceLine, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
 import { LinkChecks, checkedLinks, hostOf, markFailed, markNoSeek } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
@@ -1316,7 +1316,12 @@ export default function VideoPlayerScreen({ route }: Props) {
     const everyBackup = useCallback((p: RouteParams) => (addon ? withAllBackups(p, allAnswers(p.videoPath),
         rankContext({ type: addon.type, id: addon.metaId, runtime: durationShared.value > 0 ? `${Math.round(durationShared.value / 60)} min` : addon.runtime }))
         : p), [addon, durationShared]);
-    const params = useMemo(() => (why ? everyBackup(route.params) : route.params), [why, everyBackup, route.params]);
+    // Up next's pick plays as soon as last time's addon answers: when it fails before the slower
+    // addons have, their sources are its backups. Each answer while nothing is left to try looks again.
+    const [answersSeen, setAnswersSeen] = React.useState(0);
+    const params = useMemo(() => (why ? everyBackup(route.params) : route.params),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [why, everyBackup, route.params, answersSeen]);
     // A refused link may be old (HdHub hands out links past their expiry): ask its addon once more for
     // the same file before moving on, mid-film too (the next player opens at the place). Once per
     // link, so a fresh link refused too moves on. Not for a server's own limit: asking again won't help.
@@ -1381,9 +1386,11 @@ export default function VideoPlayerScreen({ route }: Props) {
     // The error card's "Try instead": the next source left (board page 2).
     const instead = hop ? undefined : params.addon?.fallback?.[0];
     const switching = hop?.addon?.tries ? switchText(hop.addon, autoNext ? left ?? SWITCH_DELAY_S : undefined) : null;
+    const waitingForBackups = atStart && !hop && !!allAnswers(videoPath)?.some(a => a.state === 'loading');
+    useEffect(() => (waitingForBackups ? onAnswers(() => setAnswersSeen(n => n + 1)) : undefined), [waitingForBackups]);
     // Nothing left to try: the list, saying why.
     const tried = (addon?.tries?.n ?? 1) > 1;
-    const giveUp = atStart && !hop && !refreshing && (tried || why === 'notReady');
+    const giveUp = atStart && !hop && !refreshing && !waitingForBackups && (tried || why === 'notReady');
     useEffect(() => {
         if (giveUp && addon) { chooseSource(addon.videoId, tried ? 'failed' : 'notReady'); }
     }, [giveUp, addon, tried, chooseSource]);

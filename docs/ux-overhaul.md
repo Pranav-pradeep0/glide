@@ -668,6 +668,11 @@ choice); still to do with the owner present.
     right (the board has none; kept so delete isn't lost). TV focus in the player is now the white
     fill, as off the player (chosen grey bold). Not yet seen on the TV. Not done: "Matches this
     video", Original/Dubbed (the app can't tell them yet).
+  - D13 built: Up next already carried backups (since 6c85fb5), but only the other addons' sources
+    once every addon had answered. A next-episode source that failed fast (before the slower addons
+    answered) had none and gave up. Now the pick's answers are kept current as each addon answers
+    (`setLate`), and the player waits for addons still answering before giving up, trying their
+    sources when they come (`onAnswers`). jest: backups known at pick time. Not tested on a device.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

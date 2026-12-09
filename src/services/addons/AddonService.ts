@@ -13,10 +13,21 @@ import { baseOf, hostOf, normalizeLink, resourceUrl } from './url';
 /** A source picked without asking, and every answer so far (its fallbacks come from them). */
 export interface Picked { source: Source; answers: Answer[] }
 
-/** Every addon's answer for the source a pick started, once all have answered ([AddonService.pick]). */
+/** The addons' answers so far for the source a pick started ([AddonService.pick]): kept up to date as
+ *  the slower ones answer, so a pick that fails fast still finds the backups answered by then. */
 let late: { url: string; answers: Answer[] } | undefined;
 /** What all the addons answered for this picked link, if they have; its backups are worked out from these. */
 export const allAnswers = (url: string) => (late?.url === url ? late.answers : undefined);
+const lateListeners = new Set<() => void>();
+/** Called as each slower addon answers for the pick. */
+export function onAnswers(fn: () => void): () => void {
+    lateListeners.add(fn);
+    return () => { lateListeners.delete(fn); };
+}
+function setLate(next: { url: string; answers: Answer[] }) {
+    late = next;
+    lateListeners.forEach(f => f());
+}
 
 export type Preview =
     | {
@@ -239,14 +250,15 @@ export const AddonService = {
                 onStart: asked => { answers = asked.map(a => ({ ...a, state: 'loading' })); },
             }, r => {
                 answers = answers.map(a => (a.addonId !== r.addonId ? a : 'error' in r ? { ...r, state: 'error' } : { ...r, state: 'done' }));
+                if (picked) { setLate({ url: picked.stream.url!, answers }); }
                 const p = picked ?? autoPick(answers, last, true, ctx);
                 if (p && !picked) {
                     trace('play', `resume pick: ${p.addonName} ${p.quality} ${short(p.stream.url)} (last time: ${last?.addonId ?? '-'} ${last?.bingeGroup ?? last?.quality ?? ''}); ${answers.filter(a => a.state === 'loading').length} addons still answering`);
-                    picked = p; resolve({ source: p, answers });
+                    picked = p; setLate({ url: p.stream.url!, answers }); resolve({ source: p, answers });
                 }
             }, own.signal).then(() => {
                 const p = picked ?? autoPick(answers, last, true, ctx);
-                if (p) { late = { url: p.stream.url!, answers }; trace('play', `all addons answered for the pick: ${answers.map(a => `${a.addonName}=${a.state}`).join(' ')}`); }
+                if (p) { setLate({ url: p.stream.url!, answers }); trace('play', `all addons answered for the pick: ${answers.map(a => `${a.addonName}=${a.state}`).join(' ')}`); }
                 if (!p) { trace('play', 'resume pick: last source not found, showing the list'); }
                 resolve(p && { source: p, answers });
             }, () => resolve(null));
