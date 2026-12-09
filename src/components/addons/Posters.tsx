@@ -7,7 +7,7 @@ import Svg, { ClipPath, Defs, FeColorMatrix, FeGaussianBlur, Filter, G, Image as
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Button, IconButton, PictureRow, Touchable } from '@/components/ui';
-import { usePulseStyle } from '@/components/Skeleton';
+import { Bones, usePulseStyle } from '@/components/Skeleton';
 import { useTheme } from '@/hooks/useTheme';
 import { TILE_RATIO } from '@/services/addons/discover';
 import type { MetaPreview, PosterShape } from '@/services/addons/types';
@@ -208,6 +208,25 @@ export function SkeletonRow({ shape = 'poster', bare }: { shape?: PosterShape; b
     );
 }
 
+const HEADER_BONES = [148, 112, 176];
+
+/** Discover before the addons answer: three rows, each a header bone over grey tiles. */
+export function SkeletonRows({ bare }: { bare?: boolean }) {
+    const { colors } = useTheme();
+    return (
+        <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
+            {HEADER_BONES.map(w => (
+                <View key={w} style={styles.skeletonRow} importantForAccessibility="no-hide-descendants">
+                    <Bones style={styles.header}>
+                        <View style={[styles.headerBone, { width: w, backgroundColor: colors.fillStrong }]} />
+                    </Bones>
+                    <SkeletonRow bare={bare} />
+                </View>
+            ))}
+        </View>
+    );
+}
+
 /** A row whose addon didn't answer (S4): "Not responding · Retry", as everywhere an addon fails. */
 export function RowError({ onRetry }: { onRetry: () => void }) {
     const { colors } = useTheme();
@@ -240,6 +259,9 @@ const styles = StyleSheet.create({
         paddingHorizontal: metrics.gutter, paddingVertical: FOCUS_ROOM,
         marginTop: -FOCUS_PULL,
     },
+    // As Discover's rows: header, gap, tiles; the bone is the section title's cap height.
+    skeletonRow: { gap: IS_TV ? metrics.space.sm : metrics.space.md, paddingBottom: metrics.space.xl },
+    headerBone: { height: 13, marginVertical: 4.5, borderRadius: metrics.radius.xs },
     error: {
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.md,
         paddingHorizontal: metrics.gutter, paddingVertical: metrics.space.md,

@@ -6,11 +6,12 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chip, CHOOSE_WAIT_MS } from '@/components/ui';
 import { EmptyState, ListHeader } from '@/components/VideoRow';
-import { PosterCard, RowError, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
+import { PosterCard, RowError, useOpenTitle } from '@/components/addons/Posters';
+import { Bones } from '@/components/Skeleton';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService, type Pager } from '@/services/addons/AddonService';
-import { tileShape } from '@/services/addons/discover';
-import type { MetaPreview } from '@/services/addons/types';
+import { TILE_RATIO, tileShape } from '@/services/addons/discover';
+import type { MetaPreview, PosterShape } from '@/services/addons/types';
 import { metrics } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
@@ -89,7 +90,7 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
                     {genres.map(g => <Chip key={g} label={g} selected={genre === g} onPress={() => pickGenre(g)} chooseOnFocus={CHOOSE_WAIT_MS} />)}
                 </ScrollView>
             )}
-            {first && paged.loading ? <SkeletonRow shape={shape} />
+            {first && paged.loading ? <GridSkeleton shape={shape} />
                 : first && paged.error ? <EmptyState icon="alert-circle" text="Not responding" action="Retry" onAction={more} />
                 : first && paged.ended ? <EmptyState text={genre ? `Nothing in ${genre}` : 'Nothing here right now'} />
                 : (
@@ -112,6 +113,27 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
     );
 }
 
+/** Three rows of grey posters with their name and year lines, laid out as the grid. */
+function GridSkeleton({ shape }: { shape: PosterShape }) {
+    const { colors } = useTheme();
+    const bone = { backgroundColor: colors.fillStrong };
+    return (
+        <View style={[styles.flex, styles.skeleton]} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
+            <Bones style={[styles.grid, styles.skeletonGrid]}>
+                {Array.from({ length: COLUMNS * 3 }, (_, i) => (
+                    <View key={i} style={[styles.cell, styles.skeletonCell]}>
+                        <View style={[styles.tile, { aspectRatio: 1 / TILE_RATIO[shape] }, bone]} />
+                        <View>
+                            <View style={[styles.name, bone]} />
+                            <View style={[styles.year, bone]} />
+                        </View>
+                    </View>
+                ))}
+            </Bones>
+        </View>
+    );
+}
+
 const styles = StyleSheet.create({
     flex: { flex: 1 },
     chipScroll: { flexGrow: 0 },
@@ -120,4 +142,11 @@ const styles = StyleSheet.create({
     grid: { paddingHorizontal: metrics.gutter - HALF_GAP, paddingTop: IS_TV ? metrics.space.md : 0 },
     cell: { paddingHorizontal: HALF_GAP, paddingBottom: metrics.space.lg },
     spinner: { padding: metrics.space.lg },
+    skeleton: { overflow: 'hidden' },
+    skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+    // PosterCard: tile, then two caption lines (bones at the text's cap height in its 16 dp line).
+    skeletonCell: { width: `${100 / COLUMNS}%`, gap: metrics.space.sm },
+    tile: { borderRadius: metrics.radius.md },
+    name: { width: '80%', height: 9, marginVertical: 3.5, borderRadius: metrics.radius.xs },
+    year: { width: '36%', height: 9, marginVertical: 3.5, borderRadius: metrics.radius.xs },
 });

@@ -12,7 +12,7 @@ import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { ContinueCards, DiscoverHero, FEATURED } from '@/components/addons/DiscoverHero';
 import { minutesLeft } from '@/utils/playbackResume';
-import { FocusGlow, PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
+import { FocusGlow, PosterRow, RowError, RowHeader, SkeletonRow, SkeletonRows, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
@@ -210,7 +210,7 @@ export default function DiscoverScreen() {
                                 {resumeRow}
                             </View>
                         }
-                        ListEmptyComponent={rows === null ? <SkeletonRow bare /> : noRows ? empty : null}
+                        ListEmptyComponent={rows === null ? <SkeletonRows bare /> : noRows ? empty : null}
                         style={styles.tvList}
                         contentContainerStyle={styles.list}
                         showsVerticalScrollIndicator={false}
@@ -269,7 +269,7 @@ export default function DiscoverScreen() {
                     renderItem={renderRow}
                     extraData={loaded}
                     ListHeaderComponent={header}
-                    ListEmptyComponent={rows === null ? <SkeletonRow bare /> : noRows ? empty : null}
+                    ListEmptyComponent={rows === null ? <SkeletonRows bare /> : noRows ? empty : null}
                     contentContainerStyle={styles.list}
                     showsVerticalScrollIndicator={false}
                 />
