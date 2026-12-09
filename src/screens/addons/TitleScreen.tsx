@@ -13,6 +13,7 @@ import Feather from '@react-native-vector-icons/feather';
 import { Button, focusColors, Gradient, IconButton, ListGroup, ListRow, MenuChip, ResumeButton, Sheet, Touchable } from '@/components/ui';
 import { Loader } from '@/components/Loader';
 import { EmptyState, ProgressLine, joinMeta, progressOf } from '@/components/VideoRow';
+import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
 import { runtimeOf, TvSeries } from '@/components/addons/TvSeries';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
@@ -131,11 +132,11 @@ export default function TitleScreen({ navigation, route }: Props) {
     const channel = !!meta && isChannel(meta);
     // The player also gets the next sources, tried when this one fails to start (docs/ux-overhaul.md §6):
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.
-    const play = useCallback((source: Source, video?: Video, answers: Answer[] | null | undefined = filmSources.answers) => {
+    const play = useCallback((source: Source, video?: Video, answers: Answer[] | null | undefined = filmSources.answers, startOver?: boolean) => {
         if (!meta) { return; }
         trace('play', `PLAY ${meta.name}${video ? ` S${video.season}E${video.episode}` : ''}: ${traceSource(source, ranking)}`);
         const fallback = isChannel(meta) ? nextFeed(answers ?? [], source) : nextSources(answers ?? [], source, ranking);
-        navigation.navigate('VideoPlayer', playerParams(meta, video, source, fallback));
+        navigation.navigate('VideoPlayer', { ...playerParams(meta, video, source, fallback), startOver });
     }, [navigation, meta, filmSources.answers, ranking]);
     const playFromSheet = useCallback((source: Source, video?: Video, answers?: Answer[] | null) => {
         closeSheet();
@@ -210,6 +211,28 @@ export default function TitleScreen({ navigation, route }: Props) {
         }, !saved);
     };
 
+    // More (board 6, "More on addon films and series"): Start over, Mark as watched and Remove from
+    // Recents for the video Resume plays; only once it has been played.
+    const [moreOpen, setMoreOpen] = useState(false);
+    const moreEntry = meta && main && !channel ? history.get(historyKey(meta.type, main.videoId)) : undefined;
+    const hasMore = !!moreEntry && (moreEntry.viewCount > 0 || moreEntry.lastPausedPosition > 0);
+    const startOver = () => {
+        if (!meta || !main) { return; }
+        if (best) { play(best, filmSources.video, undefined, true); return; }
+        // Sources not in yet: the player finds last time's, as Resume from Continue watching does.
+        navigation.navigate('VideoPlayer', { videoPath: '', videoName: meta.name, startOver: true, find: { type: meta.type, id: meta.id, videoId: main.videoId, preview: preview ?? meta } });
+    };
+    const moreSheet = hasMore && (
+        <VideoOptionsBottomSheet
+            visible={moreOpen}
+            video={moreEntry}
+            onClose={() => setMoreOpen(false)}
+            onPlay={startOver}
+            onStartOver={startOver}
+            onClearHistory={() => confirmRemove(moreEntry.videoPath, moreEntry.videoName)}
+        />
+    );
+
     // A live channel opens on Resuming while its feed is found. Other resumes go straight to the
     // player, which finds the source itself (ResumeFinder).
     if (resuming) { return <Resuming title={meta?.name ?? preview?.name} channel onCancel={stopResuming} />; }
@@ -281,9 +304,11 @@ export default function TitleScreen({ navigation, route }: Props) {
                             onPress={toggleSaved}
                             accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
                         />
+                        {hasMore && <IconButton icon="more-horizontal" variant="filled" onPress={() => setMoreOpen(true)} accessibilityLabel="More" />}
                     </View>
                     {!!best && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{playLine(best)}</Text>}
                 </View>
+                {moreSheet}
                 <SourceSheet
                     request={panel && !details.loading ? { videoId: filmVideoId(meta), at: sheet?.at ?? 0, notice: sheet?.notice } : undefined}
                     meta={meta}
@@ -313,12 +338,14 @@ export default function TitleScreen({ navigation, route }: Props) {
                     onMain={() => (best ? play(best, filmSources.video) : main && openSheet(main.videoId))}
                     saved={saved}
                     onToggleSaved={toggleSaved}
+                    onMore={hasMore ? () => setMoreOpen(true) : undefined}
                     seasons={seasonList}
                     season={season}
                     onSeason={setPicked}
                     history={history}
                     onEpisode={v => openSheet(v.id)}
                 />
+                {moreSheet}
                 <SourceSheet
                     request={details.loading || resuming ? undefined : sheet}
                     meta={meta}
@@ -515,9 +542,20 @@ export default function TitleScreen({ navigation, route }: Props) {
                     accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
                     color="#fff"
                     fill="rgba(0,0,0,0.45)"
+                    style={[styles.save, hasMore && styles.saveBesideMore, { top: insets.top + metrics.space.sm }]}
+                />
+            )}
+            {!IS_TV && hasMore && (
+                <IconButton
+                    icon="more-horizontal"
+                    onPress={() => setMoreOpen(true)}
+                    accessibilityLabel="More"
+                    color="#fff"
+                    fill="rgba(0,0,0,0.45)"
                     style={[styles.save, { top: insets.top + metrics.space.sm }]}
                 />
             )}
+            {moreSheet}
             {/* Once the details are in, so the addons are asked once, with the episode's own ids. */}
             <SourceSheet
                 request={details.loading || film || resuming ? undefined : sheet}
@@ -644,6 +682,8 @@ const styles = StyleSheet.create({
     captionBone: { width: '30%', height: 9, marginVertical: 3.5, borderRadius: metrics.radius.xs },
     back: { position: 'absolute', left: metrics.space.sm },
     save: { position: 'absolute', right: metrics.space.sm },
+    // More takes the corner; Save sits just left of it.
+    saveBesideMore: { right: metrics.space.sm + metrics.touch },
     phoneName: { position: 'absolute', left: metrics.gutter, right: metrics.gutter, bottom: 8, gap: 6 },
     phoneTitle: { fontSize: 32, lineHeight: 38, fontWeight: '700', letterSpacing: -0.6, color: '#fff' },
     phoneInfo: { color: 'rgba(255,255,255,0.78)' },

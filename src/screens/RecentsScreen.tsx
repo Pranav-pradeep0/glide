@@ -254,6 +254,7 @@ export default function RecentsScreen() {
             onShare={selectedLocal ? () => shareVideo(selectedVideo.contentUri ?? selectedVideo.videoPath) : undefined}
             onDelete={selectedLocal ? handleDelete : undefined}
             onClearHistory={handleClearHistoryItem}
+            onStartOver={() => selectedVideo && playNow(selectedVideo, true)}
         />
     );
 

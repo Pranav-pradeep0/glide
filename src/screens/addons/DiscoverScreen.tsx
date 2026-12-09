@@ -11,6 +11,7 @@ import Feather from '@react-native-vector-icons/feather';
 import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { ContinueCards, DiscoverHero, FEATURED } from '@/components/addons/DiscoverHero';
+import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { minutesLeft } from '@/utils/playbackResume';
 import { FocusGlow, PosterRow, RowError, RowHeader, SkeletonRow, SkeletonRows, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
@@ -49,6 +50,19 @@ export default function DiscoverScreen() {
     const tvList = useRef<React.ComponentRef<typeof FlashList<Row>>>(null);
     const asked = useRef(new Set<string>());
     const history = useVideoHistoryStore(s => s.history);
+    // A Continue watching card's More (phone: on the picture; TV: hold OK): Start over, Mark as watched, Remove.
+    const [moreKey, setMoreKey] = useState<string | null>(null);
+    const moreEntry = moreKey ? history.get(moreKey) ?? null : null;
+    const moreSheet = (
+        <VideoOptionsBottomSheet
+            visible={!!moreEntry}
+            video={moreEntry}
+            onClose={() => setMoreKey(null)}
+            onPlay={() => moreEntry && NavigationService.handleVideoNavigation(navigation, moreEntry.videoPath)}
+            onStartOver={() => moreEntry && NavigationService.handleVideoNavigation(navigation, moreEntry.videoPath, { startOver: true })}
+            onClearHistory={() => moreEntry && confirmRemove(moreEntry.videoPath, moreEntry.videoName)}
+        />
+    );
     // Continue watching (8.4): addon titles from history, newest first, saved ones too.
     const resume = useMemo(() => continueWatching([...history.values()]), [history]);
     const resumeItems = useMemo(() => resume.map((e): MetaPreview => {
@@ -155,6 +169,7 @@ export default function DiscoverScreen() {
                 items={resumeShown}
                 entries={resume}
                 onOpen={openResume}
+                onMore={setMoreKey}
                 onFocusItem={i => { setSpot(i); tvList.current?.scrollToOffset({ offset: 0, animated: true }); }}
             />
         </View>
@@ -216,6 +231,7 @@ export default function DiscoverScreen() {
                         showsVerticalScrollIndicator={false}
                     />
                 )}
+                {moreSheet}
             </View>
         );
     }
@@ -254,7 +270,7 @@ export default function DiscoverScreen() {
             {cards.length > 0 && (
                 <View style={styles.row}>
                     <RowHeader title="Continue watching" />
-                    <ContinueCards items={cards} onOpen={key => NavigationService.handleVideoNavigation(navigation, key)} />
+                    <ContinueCards items={cards} onOpen={key => NavigationService.handleVideoNavigation(navigation, key)} onMore={setMoreKey} />
                 </View>
             )}
         </View>
@@ -274,6 +290,7 @@ export default function DiscoverScreen() {
                     showsVerticalScrollIndicator={false}
                 />
             )}
+            {moreSheet}
         </View>
     );
 }
@@ -306,10 +323,12 @@ const CARD = { w: 240, h: 135 };
 const CARD_GAP = 24;
 
 /** TV Continue watching (board 3, Discover B): the wide picture with its progress, the name and time left under it. */
-function TvContinueRow({ items, entries, onOpen, onFocusItem }: {
+function TvContinueRow({ items, entries, onOpen, onMore, onFocusItem }: {
     items: MetaPreview[];
     entries: ReturnType<typeof continueWatching>;
     onOpen: (item: MetaPreview) => void;
+    /** Hold OK: the card's More menu (its history key). */
+    onMore: (key: string) => void;
     onFocusItem: (item: MetaPreview) => void;
 }) {
     const { colors } = useTheme();
@@ -331,7 +350,7 @@ function TvContinueRow({ items, entries, onOpen, onFocusItem }: {
                     const a = e?.addon;
                     const line = e && joinMeta(a?.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, minutesLeft(e.lastPausedPosition, e.duration));
                     return (
-                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onFocus={() => { onFocusItem(item); focusAt(i); }} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
+                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onLongPress={e ? () => onMore(e.videoPath) : undefined} onFocus={() => { onFocusItem(item); focusAt(i); }} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
                             {on => (<>
                                 {(on || Math.abs(i - focused) === 1) && !!picture && <FocusGlow uri={picture} width={CARD.w} height={CARD.h} shown={on} />}
                                 <View style={[styles.cardTvPicture, { backgroundColor: colors.surfaceVariant }]}>

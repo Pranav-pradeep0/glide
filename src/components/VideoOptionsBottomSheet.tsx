@@ -4,11 +4,11 @@ import { View, Text, StyleSheet, ScrollView, Image, NativeModules } from 'react-
 import Feather from '@react-native-vector-icons/feather';
 import { useTheme } from '@/hooks/useTheme';
 import { VideoFile, VideoHistoryEntry } from '@/types';
-import { formatDuration, formatFileSize } from '@/utils/formatUtils';
+import { clockTime, formatDuration, formatFileSize } from '@/utils/formatUtils';
 import { useThumbnail } from '@/hooks/useThumbnails';
 import { ListGroup, ListRow, Sheet, showDialog } from '@/components/ui';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
-import { getResumablePosition, isFinished } from '@/utils/playbackResume';
+import { getResumablePosition, isFinished, minutesLeft } from '@/utils/playbackResume';
 import { metrics, type } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
 import { isTelegram, TelegramService, useTelegramSaves } from '@/services/TelegramService';
@@ -26,6 +26,8 @@ interface VideoOptionsProps {
     onShare?: () => void;
     onDelete?: () => void;
     onClearHistory?: () => void;
+    /** Start over: plays from the beginning. Left out: the saved place goes to 0, then Play. */
+    onStartOver?: () => void;
 }
 
 interface ExtendedMeta {
@@ -36,6 +38,14 @@ interface ExtendedMeta {
     loading: boolean;
 }
 
+
+/** Remove from Recents, asking first (Recents' own words). */
+export function confirmRemove(path: string, name: string) {
+    showDialog(`Remove "${name}" from Recents?`, undefined, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: () => useVideoHistoryStore.getState().clearVideoHistory(path) },
+    ]);
+}
 
 /** Delete or cancel a Telegram download, asking first. Shared with the player's download button. */
 export function confirmUnsave(path: string, saved: boolean) {
@@ -57,6 +67,7 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
     onShare,
     onDelete,
     onClearHistory,
+    onStartOver,
 }) => {
     const { colors } = useTheme();
 
@@ -73,7 +84,8 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
     // Telegram: the "folder" is a chat id, and reading metadata would download part of the film.
     const tg = isTelegram(path);
     // An addon title: the "folder" is its type ("movie"), shown as a word ("Movie").
-    const addonType = isAddonKey(path) ? ADDON_TYPES[path.split('/')[2]] : undefined;
+    const addon = isAddonKey(path);
+    const addonType = addon ? ADDON_TYPES[path.split('/')[2]] : undefined;
     const folder = link || tg || isAddonKey(path) ? undefined : path.split('/').slice(0, -1).pop();
     const saves = useTelegramSaves();
     const saved = tg ? saves.find(s => s.uri === path) : undefined;
@@ -155,9 +167,11 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
     };
 
     const folderLabel = folder && smb ? decodeURIComponent(folder) : folder;
-    const metaLine = [duration ? formatDuration(duration) : null, size ? formatFileSize(size) : null, folderLabel ?? addonType]
-        .filter(Boolean)
-        .join(' · ');
+    // An addon title part-watched: where it is, as its Resume button says ("S1 E2 · 6 min left", "9 min left · from 6:12").
+    const left = addon && resumeAt !== null ? minutesLeft(position, watchedDuration) : undefined;
+    const ep = entry?.addon?.episode !== undefined ? `S${entry.addon.season ?? 1} E${entry.addon.episode}` : undefined;
+    const metaLine = left ? (ep ? `${ep} · ${left}` : `${left} · from ${clockTime(position)}`)
+        : [duration ? formatDuration(duration) : null, size ? formatFileSize(size) : null, folderLabel ?? addonType].filter(Boolean).join(' · ');
 
     const details: [string, string | null | undefined][] = [
         ['Duration', duration ? formatDuration(duration) : null],
@@ -172,7 +186,7 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
     ];
 
     return (
-        <Sheet visible={visible} onClose={onClose}>
+        <Sheet visible={visible} onClose={onClose} side={addon}>
             <ScrollView showsVerticalScrollIndicator={false}>
                 <View style={styles.header}>
                     <View style={[styles.thumbnail, { backgroundColor: colors.surfaceVariant }]}>
@@ -191,9 +205,10 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
                 </View>
 
                 <ListGroup inset>
-                    <ListRow icon="play" title={resumeAt !== null ? `Resume from ${formatDuration(resumeAt)}` : 'Play'} onPress={() => handleAction(onPlay)} preferFocus />
+                    {/* An addon title (board 6, More on addon films and series): Start over, Mark as watched, Remove. */}
+                    {!addon && <ListRow icon="play" title={resumeAt !== null ? `Resume from ${formatDuration(resumeAt)}` : 'Play'} onPress={() => handleAction(onPlay)} preferFocus />}
                     {resumeAt !== null && (
-                        <ListRow icon="rotate-ccw" title="Play from start" onPress={() => handleAction(() => { setPosition(0); onPlay(); })} />
+                        <ListRow icon="rotate-ccw" title="Start over" onPress={() => handleAction(onStartOver ?? (() => { setPosition(0); onPlay(); }))} preferFocus={addon} />
                     )}
                     {watchedDuration > 0 && (finished
                         ? <ListRow icon="eye-off" title="Mark as unwatched" onPress={() => handleAction(() => setPosition(0))} />
@@ -215,7 +230,7 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
                     {onDelete && <ListRow icon="trash-2" title="Delete from device" destructive onPress={() => handleAction(onDelete)} />}
                 </ListGroup>
 
-                <ListGroup inset style={styles.details}>
+                {!addon && <ListGroup inset style={styles.details}>
                     <ListRow
                         title="Details"
                         onPress={() => setDetailsOpen(open => !open)}
@@ -225,7 +240,7 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
                         <ListRow key={label} title={label} value={value ?? undefined} />
                     ))}
                     {detailsOpen && extendedMeta.loading && <ListRow title="Reading file…" />}
-                </ListGroup>
+                </ListGroup>}
             </ScrollView>
         </Sheet>
     );

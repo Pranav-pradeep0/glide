@@ -9,7 +9,7 @@ import Animated, { Easing, interpolate, interpolateColor, runOnJS, useAnimatedSt
 import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Polygon } from 'react-native-svg';
-import { Button, Gradient, Touchable } from '@/components/ui';
+import { Button, Gradient, IconButton, Touchable } from '@/components/ui';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { imageSource } from '@/services/addons/http';
@@ -118,17 +118,21 @@ function Featured({ item, width, height, onPlay, onDetails }: {
 }
 
 /** Continue watching on the phone: wide cards with the picture and a small Resume pill ("S1 E2 · 6 min left"). */
-export function ContinueCards({ items, onOpen }: {
+export function ContinueCards({ items, onOpen, onMore }: {
     items: { key: string; name: string; picture?: string; line: string; progress: number }[];
     onOpen: (key: string) => void;
+    /** More on the picture (and a long press): Start over, Mark as watched, Remove. */
+    onMore: (key: string) => void;
 }) {
     const { colors } = useTheme();
     return (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cards}>
             {items.map(i => (
-                <Touchable key={i.key} onPress={() => onOpen(i.key)} accessibilityLabel={`${i.name}, ${i.line}`} style={styles.card}>
+                <Touchable key={i.key} onPress={() => onOpen(i.key)} onLongPress={() => onMore(i.key)} accessibilityLabel={`${i.name}, ${i.line}`} style={styles.card}>
                     <View style={[styles.cardPicture, { backgroundColor: colors.surfaceVariant }]}>
                         {!!i.picture && <Image source={imageSource(i.picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                        <Gradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']} locations={[0, 0.35]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+                        <IconButton icon="more-horizontal" iconSize={20} color="#fff" onPress={() => onMore(i.key)} accessibilityLabel="More" style={styles.cardMore} />
                         <View style={styles.pill}>
                             <Ring progress={i.progress} />
                             <Text style={styles.pillText} numberOfLines={1}>{i.line}</Text>
@@ -175,6 +179,8 @@ const styles = StyleSheet.create({
     cards: { gap: 12, paddingHorizontal: metrics.gutter },
     card: { width: 250, gap: 8 },
     cardPicture: { width: 250, height: 141, borderRadius: 16, overflow: 'hidden' },
+    // Board 6 phone-more-card: top right of the picture, a 40 dp touch box 4 dp in.
+    cardMore: { position: 'absolute', top: 0, right: 0 },
     pill: {
         position: 'absolute', left: 8, bottom: 8, height: 30, paddingLeft: 4, paddingRight: 12, borderRadius: 15,
         flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: 'rgba(255,255,255,0.95)', maxWidth: 234,

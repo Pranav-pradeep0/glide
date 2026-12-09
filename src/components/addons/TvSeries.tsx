@@ -33,6 +33,8 @@ interface Props {
     onMain: () => void;
     saved: boolean;
     onToggleSaved: () => void;
+    /** More (Start over, Mark as watched, Remove): once the show has been played. */
+    onMore?: () => void;
     seasons: number[];
     season: number;
     onSeason: (s: number) => void;
@@ -40,7 +42,7 @@ interface Props {
     onEpisode: (v: Video) => void;
 }
 
-export function TvSeries({ meta, info, picture, button, loading, onMain, saved, onToggleSaved, seasons, season, onSeason, history, onEpisode }: Props) {
+export function TvSeries({ meta, info, picture, button, loading, onMain, saved, onToggleSaved, onMore, seasons, season, onSeason, history, onEpisode }: Props) {
     const { colors } = useTheme();
     const { height } = useWindowDimensions();
     const lessMotion = useLessMotion();
@@ -120,6 +122,9 @@ export function TvSeries({ meta, info, picture, button, loading, onMain, saved, 
                             nextFocusDown={chosenTag}
                             accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
                         />
+                        {onMore && (
+                            <IconButton icon="more-horizontal" variant="filled" onPress={onMore} onFocus={() => setDown(false)} nextFocusDown={chosenTag} accessibilityLabel="More" />
+                        )}
                     </View>
                 </Animated.View>
 
