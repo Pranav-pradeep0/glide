@@ -7,7 +7,7 @@ import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from '
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, Chip, focusColors, ListGroup, ListRow, Segmented, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
+import { Button, Chip, focusColors, ListGroup, ListRow, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
 import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
@@ -213,7 +213,6 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                 </View>
                 {!live && (
                     <View style={[styles.right, styles.headRight]}>
-                        {(answers?.length ?? 0) > 1 && <AddonButton view={view} onChoose={setAddon} onRetry={onRetry} />}
                         {!!onRefresh && !waiting && <RefreshButton onPress={onRefresh} />}
                         <DataSaverSwitch />
                     </View>
@@ -268,7 +267,9 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                     ))}
                 </View>
             )}
-            {!live && view.tabs.length > 0 && <QualityBar tabs={view.tabs} tab={view.tab} onTab={setTab} />}
+            {!live && (view.tabs.length > 0 || (answers?.length ?? 0) > 1) && (
+                <FilterRow view={view} addons={(answers?.length ?? 0) > 1} onTab={setTab} onAddon={setAddon} onRetry={onRetry} />
+            )}
             {view.list.map((s, i) => {
                 const dim = view.dim.get(s.stream.url!);
                 return (
@@ -458,35 +459,28 @@ export function SourceRow({ source, second, right, icon, dim, divider, preferFoc
 }
 
 /**
- * The quality filter (the lists rule, board page 7): All / 4K / 1080p … with counts as the pill bar;
- * over five options, the same colours as a chip row. TV: moving along it chooses (nothing loads).
+ * One filter row (board page 7, approved 2026-12-09): "All addons ▾" first, a thin line, then the
+ * qualities with counts, all chips (the familiar Android filter row); it scrolls sideways when long.
  */
-function QualityBar({ tabs, tab, onTab }: { tabs: SourcesView['tabs']; tab: string | null; onTab: (level: string | null) => void }) {
-    const key = (level: string | null) => level ?? 'all';
-    if (tabs.length <= 5) {
-        return (
-            <Segmented
-                options={tabs.map(t => ({ key: key(t.level), label: t.label, n: t.n }))}
-                value={key(tab)}
-                onChange={k => onTab(k === 'all' ? null : k)}
-                chooseOnFocus
-                style={styles.bar}
-            />
-        );
-    }
+function FilterRow({ view, addons, onTab, onAddon, onRetry }: {
+    view: SourcesView; addons: boolean; onTab: (level: string | null) => void; onAddon: (addonId: string | null) => void; onRetry: (addonId: string) => void;
+}) {
+    const { colors } = useTheme();
     return (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bar} contentContainerStyle={styles.chips}>
-            {tabs.map(t => <Chip key={key(t.level)} label={t.label} count={t.n} selected={t.level === tab} onPress={() => onTab(t.level)} />)}
+            {addons && <AddonChip view={view} onChoose={onAddon} onRetry={onRetry} />}
+            {addons && view.tabs.length > 0 && <View style={[styles.sep, { backgroundColor: colors.border }]} />}
+            {view.tabs.map(t => <Chip key={t.level ?? 'all'} label={t.label} count={t.n} selected={t.level === view.tab} onPress={() => onTab(t.level)} />)}
         </ScrollView>
     );
 }
 
 /**
- * "All addons ▾" (board page 7): a small grey button in the header; the chosen addon's name in white
- * bold. It opens a short Addons list: All addons first, counts, the chosen one ticked; an addon not
- * answering reads "Not responding" with Retry. TV: the list opens on the ticked row.
+ * "All addons ▾", the row's first chip: the chosen addon's name on a white chip (TV: grey, bold). It
+ * opens a short Addons list: All addons first, counts, the chosen one ticked; an addon not answering
+ * reads "Not responding" with Retry. TV: a side panel that opens on the ticked row.
  */
-function AddonButton({ view, onChoose, onRetry }: { view: SourcesView; onChoose: (addonId: string | null) => void; onRetry: (addonId: string) => void }) {
+function AddonChip({ view, onChoose, onRetry }: { view: SourcesView; onChoose: (addonId: string | null) => void; onRetry: (addonId: string) => void }) {
     const { colors } = useTheme();
     const [open, setOpen] = useState(false);
     const chosen = view.addons.find(a => a.addonId === view.addon);
@@ -495,21 +489,23 @@ function AddonButton({ view, onChoose, onRetry }: { view: SourcesView; onChoose:
         onChoose(id);
         setOpen(false);
     };
+    const bg = chosen ? (IS_TV ? colors.stripChosen : colors.primary) : colors.strip;
     return (
         <>
             <Touchable
                 onPress={() => setOpen(true)}
-                scaleTo={1}
+                hitSlop={6}
+                scaleTo={0.94}
                 accessibilityRole="button"
                 accessibilityLabel={`Addon filter, ${label}`}
-                style={[styles.addonButton, { backgroundColor: colors.strip }]}
+                style={[styles.addonChip, { backgroundColor: bg }]}
             >
                 {tvFocused => {
-                    const fg = tvFocused ? colors.onPrimary : chosen ? colors.text : colors.textSecondary;
+                    const fg = tvFocused || (chosen && !IS_TV) ? colors.onPrimary : colors.text;
                     return (
                         <>
-                            <Text style={[styles.addonText, { color: fg }, !!chosen && !tvFocused && styles.bold]} numberOfLines={1}>{label}</Text>
-                            <Feather name="chevron-down" size={16 * TV_SCALE} color={fg} />
+                            <Text style={[type.label, { color: fg }, !!chosen && styles.bold]} numberOfLines={1}>{label}</Text>
+                            <Feather name="chevron-down" size={16} color={fg} />
                         </>
                     );
                 }}
@@ -666,15 +662,15 @@ const styles = StyleSheet.create({
     second: { fontSize: 13 * TV_SCALE, lineHeight: 17 * TV_SCALE, fontVariant: ['tabular-nums'] },
     right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     refresh: { width: 32 * TV_SCALE, height: 32 * TV_SCALE, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-    // Three items on a narrow phone: they wrap under each other rather than squeeze the title.
-    headRight: { alignSelf: 'flex-end', gap: 2, flexShrink: 1, flexWrap: 'wrap', justifyContent: 'flex-end' },
+    headRight: { alignSelf: 'flex-end', gap: 2 },
     saver: { borderRadius: 999, paddingVertical: 4, paddingLeft: 10, paddingRight: 6, marginRight: -6, alignSelf: 'flex-end' },
     track: { width: TRACK_W, height: KNOB + KNOB_GAP * 2, borderRadius: (KNOB + KNOB_GAP * 2) / 2, justifyContent: 'center' },
     knob: { width: KNOB, height: KNOB },
     bar: { flexGrow: 0 },
-    chips: { gap: metrics.space.sm },
-    addonButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 * TV_SCALE, paddingLeft: 12, paddingRight: 10, borderRadius: 999, maxWidth: 180 * TV_SCALE },
-    addonText: { fontSize: 13 * TV_SCALE, lineHeight: 17 * TV_SCALE, fontWeight: '500', flexShrink: 1 },
+    chips: { gap: metrics.space.sm, alignItems: 'center' },
+    // Chip-sized, so the row reads as one set.
+    addonChip: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 34, paddingLeft: 14, paddingRight: 10, borderRadius: 999, maxWidth: 200 },
+    sep: { width: StyleSheet.hairlineWidth * 2, height: 22, marginHorizontal: 2 },
     addonList: { paddingBottom: metrics.space.lg },
     bold: { fontWeight: '700' },
     boneLines: { gap: 8 },
