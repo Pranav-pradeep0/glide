@@ -1,5 +1,5 @@
 // Posters of addon titles and the rows that hold them (docs/addons.md S4, S4b, S4c, S8, 7.5).
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
@@ -42,24 +42,29 @@ interface PosterProps {
     onFocusItem?: (item: MetaPreview) => void;
     /** The picture alone, no name or year under it (Discover's rows, board page 3). */
     bare?: boolean;
+    /** TV: its place in the row, told on focus, so the row can keep the focus near the centre. */
+    index?: number;
+    onFocusAt?: (index: number) => void;
+    /** TV: next to the focused tile, so its glow is drawn ahead, hidden, and shows at once. */
+    warm?: boolean;
 }
 
 /** A tile with the addon's picture (downscaled to the tile, 7.5), else its name on a fill; name and year under it. */
-export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem, bare }: PosterProps) {
+export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem, bare, index, onFocusAt, warm }: PosterProps) {
     const { colors } = useTheme();
     const [failed, setFailed] = useState(false);
     const picture = !failed && item.poster;
     return (
         <Touchable
             onPress={() => onPress(item)}
-            onFocus={onFocusItem && (() => onFocusItem(item))}
+            onFocus={() => { onFocusItem?.(item); if (index !== undefined) { onFocusAt?.(index); } }}
             accessibilityLabel={item.name}
             accessibilityHint={item.releaseInfo}
             tvFocus="picture"
             style={[styles.card, width !== undefined && { width }]}
         >
             {tvFocused => (<>
-            {tvFocused && !!picture && width !== undefined && <FocusGlow uri={picture} width={width} height={width * TILE_RATIO[shape]} />}
+            {(tvFocused || warm) && !!picture && width !== undefined && <FocusGlow uri={picture} width={width} height={width * TILE_RATIO[shape]} shown={tvFocused} />}
             <View style={[styles.tile, { aspectRatio: 1 / TILE_RATIO[shape], backgroundColor: colors.surfaceVariant }]}>
                 {picture ? (
                     <Image
@@ -87,7 +92,8 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
     );
 });
 
-const GLOW = { size: 1.14, blur: 37, radius: 18, saturate: 3, bright: 1.9 };
+// Owner, on the TV (2026-12-09): the board's 60 was too bright there; 50 and lighter.
+const GLOW = { size: 1.08, blur: 34, radius: 18, saturate: 2, bright: 1.4, opacity: 0.75 };
 /** Drawn at a quarter size and scaled up: the blur is 16x cheaper, and a blur loses nothing to the scale. */
 const GLOW_SCALE = 4;
 
@@ -96,7 +102,7 @@ const GLOW_SCALE = 4;
  * of the picture in its own rounded shape, a little bigger than it, behind it. Only the focused tile
  * draws one, once per focus.
  */
-export function FocusGlow({ uri, width, height }: { uri: string; width: number; height: number }) {
+export function FocusGlow({ uri, width, height, shown = true }: { uri: string; width: number; height: number; shown?: boolean }) {
     const k = GLOW_SCALE;
     const w = width * GLOW.size / k;
     const h = height * GLOW.size / k;
@@ -106,7 +112,7 @@ export function FocusGlow({ uri, width, height }: { uri: string; width: number; 
     const H = h + pad * 2;
     const b = GLOW.bright;
     return (
-        <View pointerEvents="none" style={{ position: 'absolute', left: (width - W * k) / 2, top: (height - H * k) / 2, width: W * k, height: H * k }}>
+        <View pointerEvents="none" style={{ position: 'absolute', left: (width - W * k) / 2, top: (height - H * k) / 2, width: W * k, height: H * k, opacity: shown ? GLOW.opacity : 0 }}>
             <View style={{ width: W, height: H, transform: [{ scale: k }], transformOrigin: 'top left' }}>
                 <Svg width={W} height={H}>
                     <Defs>
@@ -149,14 +155,29 @@ const rowHeight = (shape: PosterShape, bare?: boolean) => tileWidth(shape) * TIL
 /** A lazy horizontal row of posters (7.5: only the tiles near the screen are drawn). */
 export function PosterRow({ items, shape, onPress, onFocusItem, bare }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem' | 'bare'> & { items: MetaPreview[] }) {
     const width = tileWidth(shape);
+    const list = useRef<React.ComponentRef<typeof FlashList<MetaPreview>>>(null);
+    // TV: the focused tile, so the row keeps it at the centre (the remote doesn't run to the right edge)
+    // and its neighbours draw their glow ahead.
+    const [focused, setFocused] = useState(-1);
+    const onFocusAt = useCallback((i: number) => {
+        setFocused(i);
+        list.current?.scrollToIndex({ index: i, animated: true, viewPosition: 0.5 });
+    }, []);
     return (
         <View style={{ height: rowHeight(shape, bare), marginTop: -FOCUS_PULL }}>
             <PictureRow>
             <FlashList
+                ref={list}
                 horizontal
                 data={items}
+                extraData={focused}
                 keyExtractor={i => `${i.type}/${i.id}`}
-                renderItem={({ item }) => <PosterCard item={item} shape={shape} width={width} onPress={onPress} onFocusItem={onFocusItem} bare={bare} />}
+                renderItem={({ item, index }) => (
+                    <PosterCard
+                        item={item} shape={shape} width={width} onPress={onPress} onFocusItem={onFocusItem} bare={bare}
+                        index={IS_TV ? index : undefined} onFocusAt={IS_TV ? onFocusAt : undefined} warm={IS_TV && focused >= 0 && Math.abs(index - focused) === 1}
+                    />
+                )}
                 ItemSeparatorComponent={Gap}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.rowContent}

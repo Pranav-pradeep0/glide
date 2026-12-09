@@ -196,8 +196,16 @@ export default function DiscoverScreen() {
                         keyExtractor={rowId}
                         renderItem={renderRow}
                         extraData={loaded}
-                        // Board 3 Discover B: the band, then Continue watching, then the rows; Search is the side menu's.
-                        ListHeaderComponent={resumeRow ? <View style={styles.top}>{resumeRow}</View> : null}
+                        // Board 3 Discover B, filters option a: the band, Search and the type chips, Continue watching, the rows.
+                        ListHeaderComponent={
+                            <View style={styles.top}>
+                                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={[styles.chips, styles.chipsTv]}>
+                                    <SearchChip onPress={() => navigation.navigate('DiscoverSearch')} />
+                                    {typeChipList}
+                                </ScrollView>
+                                {resumeRow}
+                            </View>
+                        }
                         ListEmptyComponent={rows === null ? <SkeletonRow bare /> : noRows ? empty : null}
                         style={styles.tvList}
                         contentContainerStyle={styles.list}
@@ -267,12 +275,31 @@ export default function DiscoverScreen() {
 }
 
 /** Board 960×540: the band's text from 40 dp, the filters line at 196, the picture 300 high. */
-// Discover B (owner, 2026-12-09): title 36, then 16 / 20 / 48 dp down to the first row's title.
-const BAND = { textTop: 40, list: 198, picture: 300 };
+// Discover B (owner, 2026-12-09): title 36, then 16 / 20 dp, the story, 24 dp to Search and the chips.
+const BAND = { textTop: 40, list: 174, picture: 300 };
 /** The picture follows the remote once it rests, so passing posters don't each load a backdrop. */
 const PICTURE_WAIT_MS = 300;
 
+/**
+ * TV (board 3, Discover B, Search option 1, owner 2026-12-09): a round search button at the start of
+ * the chips that opens into "Search" when the remote is on it.
+ */
+function SearchChip({ onPress }: { onPress: () => void }) {
+    const { colors } = useTheme();
+    return (
+        <Touchable onPress={onPress} scaleTo={0.94} accessibilityLabel="Search films and shows" style={[styles.searchChip, { backgroundColor: colors.strip }]}>
+            {focused => (
+                <View style={[styles.searchInner, focused && styles.searchOpen]}>
+                    <Feather name="search" size={16} color={focused ? colors.onPrimary : colors.text} />
+                    {focused && <Text style={[type.label, styles.bold, { color: colors.onPrimary }]} numberOfLines={1}>Search</Text>}
+                </View>
+            )}
+        </Touchable>
+    );
+}
+
 const CARD = { w: 240, h: 135 };
+const CARD_GAP = 24;
 
 /** TV Continue watching (board 3, Discover B): the wide picture with its progress, the name and time left under it. */
 function TvContinueRow({ items, entries, onOpen, onFocusItem }: {
@@ -282,18 +309,27 @@ function TvContinueRow({ items, entries, onOpen, onFocusItem }: {
     onFocusItem: (item: MetaPreview) => void;
 }) {
     const { colors } = useTheme();
+    const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+    const viewWidth = useRef(0);
+    // The focused card stays near the centre (the remote doesn't run to the right edge); its neighbours draw their glow ahead.
+    const [focused, setFocused] = useState(-1);
+    const focusAt = (i: number) => {
+        setFocused(i);
+        const x = metrics.gutter + i * (CARD.w + CARD_GAP) + CARD.w / 2 - viewWidth.current / 2;
+        scroll.current?.scrollTo({ x: Math.max(0, x), animated: true });
+    };
     return (
         <PictureRow>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.cardsTv} contentContainerStyle={styles.cardsTvBody}>
-                {items.map(item => {
+            <ScrollView ref={scroll} onLayout={e => { viewWidth.current = e.nativeEvent.layout.width; }} horizontal showsHorizontalScrollIndicator={false} style={styles.cardsTv} contentContainerStyle={styles.cardsTvBody}>
+                {items.map((item, i) => {
                     const e = entries.find(x => x.addon!.metaId === item.id && x.addon!.type === item.type);
                     const picture = item.background ?? item.poster;
                     const a = e?.addon;
                     const line = e && joinMeta(a?.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, minutesLeft(e.lastPausedPosition, e.duration));
                     return (
-                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onFocus={() => onFocusItem(item)} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
-                            {focused => (<>
-                                {focused && !!picture && <FocusGlow uri={picture} width={CARD.w} height={CARD.h} />}
+                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onFocus={() => { onFocusItem(item); focusAt(i); }} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
+                            {on => (<>
+                                {(on || Math.abs(i - focused) === 1) && !!picture && <FocusGlow uri={picture} width={CARD.w} height={CARD.h} shown={on} />}
                                 <View style={[styles.cardTvPicture, { backgroundColor: colors.surfaceVariant }]}>
                                     {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
                                     {e && <View style={styles.cardTvTrack}><View style={[styles.cardTvFill, { width: `${progressOf(e.duration, e.lastPausedPosition) * 100}%` }]} /></View>}
@@ -344,9 +380,15 @@ const styles = StyleSheet.create({
     bandTitle: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.5 },
     tvList: { position: 'absolute', top: BAND.list, left: 0, right: 0, bottom: 0 },
     divider: { width: 1, height: 22, alignSelf: 'center', marginHorizontal: 4 },
+    // Room for the focused chip's grow, which the line would clip.
+    chipsTv: { paddingVertical: 4, alignItems: 'center' },
+    searchChip: { height: 34, minWidth: 34, borderRadius: metrics.radius.pill, alignItems: 'center', justifyContent: 'center' },
+    searchInner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    searchOpen: { paddingHorizontal: 14 },
+    bold: { fontWeight: '700' },
     cardsTv: { marginTop: -36, flexGrow: 0 },
     // Room for the focused card's grow and glow, which the row would clip; pulled up under the title.
-    cardsTvBody: { gap: 24, paddingHorizontal: metrics.gutter, paddingVertical: 48 },
+    cardsTvBody: { gap: CARD_GAP, paddingHorizontal: metrics.gutter, paddingVertical: 48 },
     cardTv: { width: CARD.w },
     cardTvPicture: { width: CARD.w, height: CARD.h, borderRadius: 8, overflow: 'hidden', justifyContent: 'flex-end' },
     cardTvTrack: { height: 4, backgroundColor: 'rgba(255,255,255,0.25)' },
@@ -359,7 +401,7 @@ const styles = StyleSheet.create({
     firstButtons: { alignSelf: 'stretch', gap: 8, marginTop: 16 },
     firstButtonsTv: { flexDirection: 'row', gap: 8, marginTop: 16 },
     firstNote: { marginTop: IS_TV ? 20 : 16 },
-    top: { gap: IS_TV ? 12 : metrics.space.md, paddingBottom: IS_TV ? 12 : metrics.space.lg },
+    top: { gap: IS_TV ? 20 : metrics.space.md, paddingBottom: IS_TV ? 12 : metrics.space.lg },
     list: { paddingTop: IS_TV ? metrics.space.sm : 0, paddingBottom: metrics.space.xxl + metrics.overscanY },
     chipScroll: { flexGrow: 0 },
     chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },
