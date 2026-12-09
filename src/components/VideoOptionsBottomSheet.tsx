@@ -12,6 +12,10 @@ import { getResumablePosition, isFinished } from '@/utils/playbackResume';
 import { metrics, type } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
 import { isTelegram, TelegramService, useTelegramSaves } from '@/services/TelegramService';
+import { isAddonKey } from '@/services/addons/play';
+
+/** One addon title's type, as a word. */
+const ADDON_TYPES: Record<string, string> = { movie: 'Movie', series: 'Series', channel: 'Channel', tv: 'TV', anime: 'Anime' };
 
 interface VideoOptionsProps {
     visible: boolean;
@@ -68,7 +72,9 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
     const link = /^https?:/.test(path);
     // Telegram: the "folder" is a chat id, and reading metadata would download part of the film.
     const tg = isTelegram(path);
-    const folder = link || tg ? undefined : path.split('/').slice(0, -1).pop();
+    // An addon title: the "folder" is its type ("movie"), shown as a word ("Movie").
+    const addonType = isAddonKey(path) ? ADDON_TYPES[path.split('/')[2]] : undefined;
+    const folder = link || tg || isAddonKey(path) ? undefined : path.split('/').slice(0, -1).pop();
     const saves = useTelegramSaves();
     const saved = tg ? saves.find(s => s.uri === path) : undefined;
 
@@ -149,7 +155,7 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
     };
 
     const folderLabel = folder && smb ? decodeURIComponent(folder) : folder;
-    const metaLine = [duration ? formatDuration(duration) : null, size ? formatFileSize(size) : null, folderLabel]
+    const metaLine = [duration ? formatDuration(duration) : null, size ? formatFileSize(size) : null, folderLabel ?? addonType]
         .filter(Boolean)
         .join(' · ');
 

@@ -157,7 +157,6 @@ export const BookmarkPanel: React.FC<BookmarkPanelProps> = memo(({
                             formatTime={formatTime}
                         />
                     ))}
-                    <Text style={styles.hint}>Add one from the bookmark button in the top bar.</Text>
                     </>
                 )}
             </ScrollView>
@@ -181,7 +180,6 @@ const styles = StyleSheet.create({
     scrollView: { flex: 1 },
     scrollContent: { paddingBottom: metrics.space.xl },
     flex: { flex: 1 },
-    hint: { ...type.caption, color: colors.textTertiary, marginTop: metrics.space.sm },
     emptyState: { alignItems: 'center', paddingVertical: 64, paddingHorizontal: metrics.space.xl, gap: 6 },
     emptyText: { ...type.heading, color: colors.text },
     emptyButton: { marginTop: metrics.space.lg },

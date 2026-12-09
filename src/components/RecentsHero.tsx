@@ -128,7 +128,9 @@ function RecentCard({ entry, onPress, onLongPress }: { entry: VideoHistoryEntry;
     return (
         <Touchable onPress={onPress} onLongPress={onLongPress} tvFocus="picture" accessibilityLabel={nameOf(entry)} accessibilityHint={leftLine(entry)} style={styles.recent}>
             {tvFocused => (<>
-                <View style={[styles.recentPicture, { backgroundColor: colors.surfaceVariant }]}>
+                {/* No picture: the box itself takes the focus fill, so the card reads as chosen. */}
+                <View style={[styles.recentPicture, { backgroundColor: !picture && tvFocused ? focusColors(colors, true).fill : colors.surfaceVariant }]}>
+                    {!picture && <Feather name="film" size={32} color={tvFocused ? colors.onPrimaryMuted : colors.textTertiary} style={styles.noPicture} />}
                     {!!picture && <Image source={entry.addon ? imageSource(picture) : { uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
                     <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>
                 </View>
@@ -142,6 +144,7 @@ function RecentCard({ entry, onPress, onLongPress }: { entry: VideoHistoryEntry;
 const styles = StyleSheet.create({
     flex: { flex: 1 },
     bold: { fontWeight: '700' },
+    noPicture: { alignSelf: 'center', marginTop: 'auto', marginBottom: 'auto' },
     card: { height: 300, borderRadius: 24, overflow: 'hidden', marginHorizontal: metrics.gutter, marginTop: 4 },
     from: {
         position: 'absolute', left: 14, top: 14, flexDirection: 'row', alignItems: 'center', gap: 6,
