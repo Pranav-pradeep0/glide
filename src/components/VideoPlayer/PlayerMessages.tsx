@@ -174,18 +174,31 @@ export function SwitchingScreen({ picture, title, heading, detail, secondsLeft, 
     const ref = useRef<HostInstance>(null);
     useTvFocusScope(ref, true);
     useEffect(() => { AccessibilityInfo.announceForAccessibility(`${heading}. ${detail}`); }, [heading, detail]);
+    const ring = secondsLeft !== undefined && <CountdownRing seconds={secondsLeft} total={total} />;
+    const headingText = <Text maxFontSizeMultiplier={fs} style={[type.heading, styles.text, styles.waitText]}>{heading}</Text>;
+    const rest = (
+        <>
+            <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary, styles.waitText]}>{detail}</Text>
+            <View style={styles.centerActions}>
+                <Button label="Play next" variant="primary" onPress={onPlayNext} onPlayer />
+                <Button label="All sources" onPress={onAllSources} onPlayer />
+            </View>
+        </>
+    );
     return (
         <Animated.View entering={FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={[styles.full, styles.solid]}>
             <Backdrop uri={picture} kind="dim" />
             <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.cornerTitle]} numberOfLines={1}>{title}</Text>
-            <View ref={ref} collapsable={false} style={styles.center}>
-                {secondsLeft !== undefined && <CountdownRing seconds={secondsLeft} total={total} />}
-                <Text maxFontSizeMultiplier={fs} style={[type.heading, styles.text, styles.centered]}>{heading}</Text>
-                <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary, styles.centered]}>{detail}</Text>
-                <View style={styles.centerActions}>
-                    <Button label="Play next" variant="primary" onPress={onPlayNext} onPlayer />
-                    <Button label="All sources" onPress={onAllSources} onPlayer />
-                </View>
+            {/* Where the loading screen it replaces had its words (owner, 2026-12-09): phone, the heading
+                where the title was (lifted as with "Taking longer than expected"); TV, the same block low left. */}
+            <View ref={ref} collapsable={false} style={[styles.waitBlock, !IS_TV && styles.switchLift]} pointerEvents="box-none">
+                {IS_TV ? <>{ring}{headingText}{rest}</> : (
+                    <>
+                        <View style={styles.above} pointerEvents="box-none">{ring}</View>
+                        {headingText}
+                        <View style={styles.below} pointerEvents="box-none">{rest}</View>
+                    </>
+                )}
             </View>
         </Animated.View>
     );
@@ -341,6 +354,7 @@ const styles = StyleSheet.create({
     row: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
     rowGap: { marginTop: metrics.space.md },
     cornerTitle: { position: 'absolute', left: IS_TV ? 48 : metrics.space.xl, top: IS_TV ? 27 : metrics.space.lg, right: metrics.space.xl, color: 'rgba(255,255,255,0.7)' },
+    switchLift: { transform: [{ translateY: -SLOW_LIFT }] },
     center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: metrics.space.xs, padding: metrics.gutter },
     centerActions: { flexDirection: 'row', gap: metrics.space.sm, marginTop: metrics.space.lg },
     ring: { alignItems: 'center', justifyContent: 'center', marginBottom: metrics.space.md },
