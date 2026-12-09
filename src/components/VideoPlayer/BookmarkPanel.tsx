@@ -7,7 +7,7 @@ import { VideoBookmark } from '@/types';
 import { findActiveBookmarkId } from '@/hooks/video-player/types';
 import { Button, IconButton } from '@/components/ui';
 import { metrics, playerTheme, type } from '@/theme/theme';
-import { PANEL_ROW_BLEED, PanelRow } from './PanelRow';
+import { PanelRow } from './PanelRow';
 import { SidePanel } from './SidePanel';
 
 /** "today", "yesterday", "2 days ago": calendar days, as the board says it. */
@@ -178,9 +178,8 @@ export const BookmarkPanel: React.FC<BookmarkPanelProps> = memo(({
 BookmarkPanel.displayName = 'BookmarkPanel';
 
 const styles = StyleSheet.create({
-    // Reaches 12 into the panel's padding: rows line up with the title, their rounded edges unclipped.
-    scrollView: { flex: 1, marginHorizontal: -PANEL_ROW_BLEED },
-    scrollContent: { paddingBottom: metrics.space.xl, paddingHorizontal: PANEL_ROW_BLEED },
+    scrollView: { flex: 1 },
+    scrollContent: { paddingBottom: metrics.space.xl },
     flex: { flex: 1 },
     hint: { ...type.caption, color: colors.textTertiary, marginTop: metrics.space.sm },
     emptyState: { alignItems: 'center', paddingVertical: 64, paddingHorizontal: metrics.space.xl, gap: 6 },

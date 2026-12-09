@@ -7,7 +7,7 @@ import { joinMeta } from '@/components/VideoRow';
 import { useThumbnail } from '@/hooks/useThumbnails';
 import { metrics, playerTheme, TV_SCALE } from '@/theme/theme';
 import { chapterIndexAt, type Chapter } from '@/utils/chapters';
-import { PANEL_PICTURE, PANEL_ROW_BLEED, PanelRow } from './PanelRow';
+import { PANEL_PICTURE, PanelRow } from './PanelRow';
 import { SidePanel } from './SidePanel';
 
 const { colors } = playerTheme;
@@ -140,9 +140,8 @@ export const ChapterPanel: React.FC<ChapterPanelProps> = memo(({
 ChapterPanel.displayName = 'ChapterPanel';
 
 const styles = StyleSheet.create({
-    // Reaches 12 into the panel's padding: rows line up with the title, their rounded edges unclipped.
-    scrollView: { flex: 1, marginHorizontal: -PANEL_ROW_BLEED },
-    scrollContent: { paddingBottom: metrics.space.xl, paddingHorizontal: PANEL_ROW_BLEED },
+    scrollView: { flex: 1 },
+    scrollContent: { paddingBottom: metrics.space.xl },
     bar: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 3, backgroundColor: 'rgba(255,255,255,0.3)' },
     barFill: { height: 3, backgroundColor: colors.text },
 });

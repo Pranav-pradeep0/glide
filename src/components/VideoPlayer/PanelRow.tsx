@@ -72,8 +72,9 @@ export function PanelRow({
     );
 }
 
-/** The panels' rows bleed into the panel's padding, so the column lines up with the title. */
-export const PANEL_ROW_BLEED = 12;
+/** A row's inner padding. Its fill lines up with the panel's tabs and cards (owner, 2026-12-09: a fill
+ * bleeding to 4 dp from the sheet's edge was too close), the text 12 inside it. */
+export const PANEL_ROW_PAD = 12;
 
 const styles = StyleSheet.create({
     row: {
@@ -81,12 +82,11 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 14,
         paddingVertical: 11,
-        paddingHorizontal: PANEL_ROW_BLEED,
-        marginHorizontal: -PANEL_ROW_BLEED,
+        paddingHorizontal: PANEL_ROW_PAD,
         borderRadius: 14,
         minHeight: 56,
     },
-    divider: { position: 'absolute', top: 0, left: PANEL_ROW_BLEED, right: PANEL_ROW_BLEED, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+    divider: { position: 'absolute', top: 0, left: PANEL_ROW_PAD, right: PANEL_ROW_PAD, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
     lead: { width: 88 * TV_SCALE, fontSize: 15 * TV_SCALE, lineHeight: 19 * TV_SCALE, fontWeight: '600' },
     time: { width: 54 * TV_SCALE, fontVariant: ['tabular-nums'] },
     mid: { flex: 1, minWidth: 0, gap: 2 },
