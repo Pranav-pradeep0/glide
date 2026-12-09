@@ -44,6 +44,9 @@ export default function DiscoverScreen() {
     // TV (S8): the poster the D-pad is on; the band keeps it while focus is on a chip.
     const [spot, setSpot] = useState<MetaPreview | null>(null);
     const onFocusItem = IS_TV ? setSpot : undefined;
+    // TV: a focused row moves up to sit just under the band, so the row (and the name under its
+    // focused poster) is always whole, never half under the screen's bottom edge.
+    const tvList = useRef<React.ComponentRef<typeof FlashList<Row>>>(null);
     const asked = useRef(new Set<string>());
     const history = useVideoHistoryStore(s => s.history);
     // Continue watching (8.4): addon titles from history, newest first, saved ones too.
@@ -126,7 +129,7 @@ export default function DiscoverScreen() {
         const names = (rows ?? []).map(r => r.catalog.name);
         return new Set(names.filter((n, i) => names.indexOf(n) !== i));
     }, [rows]);
-    const renderRow = useCallback(({ item: row }: { item: Row }) => {
+    const renderRow = useCallback(({ item: row, index }: { item: Row; index: number }) => {
         const l = loaded[rowId(row)];
         const items = l && 'items' in l ? l.items : [];
         return (
@@ -138,7 +141,7 @@ export default function DiscoverScreen() {
                 />
                 {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} bare />
                     : 'error' in l ? <RowError onRetry={() => retry(row)} />
-                    : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onFocusItem={onFocusItem} bare />}
+                    : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onFocusItem={onFocusItem && (i => { onFocusItem(i); tvList.current?.scrollToIndex({ index, animated: true }); })} bare />}
             </View>
         );
     }, [loaded, navigation, retry, openTitle, onFocusItem, oneAddon, sharedNames]);
@@ -152,7 +155,7 @@ export default function DiscoverScreen() {
                 items={resumeShown}
                 entries={resume}
                 onOpen={openResume}
-                onFocusItem={setSpot}
+                onFocusItem={i => { setSpot(i); tvList.current?.scrollToOffset({ offset: 0, animated: true }); }}
             />
         </View>
     );
@@ -192,6 +195,7 @@ export default function DiscoverScreen() {
                 {!nothing && <Band item={spot ?? resumeShown[0] ?? firstItem} />}
                 {nothing ? empty : (
                     <FlashList
+                        ref={tvList}
                         data={rows === null ? [] : shown}
                         keyExtractor={rowId}
                         renderItem={renderRow}
