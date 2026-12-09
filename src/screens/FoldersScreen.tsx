@@ -271,7 +271,9 @@ export default function FoldersScreen() {
     // titles sit on the screen gutter.
     const { paddingTop } = listContentStyle(grid);
     const header = (
-        <View style={{ marginHorizontal: -pad }}>
+        // Phone: 16 of the first title's 24 dp sit under the search box instead, so the list scrolls
+        // out of sight a little below it rather than right at its edge (owner, 2026-12-09).
+        <View style={{ marginHorizontal: -pad, marginTop: IS_TV ? 0 : -metrics.space.lg }}>
             {sources}
             {/* y is from the header's top, which sits the list's top padding down. */}
             <View onLayout={e => { foldersY.current = e.nativeEvent.layout.y + paddingTop; }}>
@@ -402,6 +404,7 @@ const styles = StyleSheet.create({
         height: 44,
         marginHorizontal: metrics.gutter,
         marginTop: metrics.space.xs,
+        marginBottom: IS_TV ? 0 : metrics.space.lg,
         paddingHorizontal: metrics.space.lg,
         borderRadius: metrics.radius.pill,
         gap: metrics.space.sm,
