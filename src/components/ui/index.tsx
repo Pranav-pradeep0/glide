@@ -359,19 +359,25 @@ export function Button({
  * ("S1 E2 · 6 min left"). Not started: the play icon alone ("Play", "Play S1 E1"). TV: grey until
  * focused (only the focused control is white).
  */
-export function ResumeButton({ label, sub, progress, onPress, loading, disabled, preferFocus, block, accessibilityLabel, style, ref, onFocus, nextFocusDown }: {
+export function ResumeButton({ label, sub, progress, onPress, loading, disabled, preferFocus, block, accessibilityLabel, style, ref, onFocus, nextFocusDown, onPlayer, compact }: {
     label: string; sub?: string; progress?: number; onPress: () => void; loading?: boolean; disabled?: boolean;
     preferFocus?: boolean; block?: boolean; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
     ref?: React.Ref<React.ComponentRef<typeof View>>; onFocus?: () => void; nextFocusDown?: number;
+    /** On the player: always white (the player keeps its own focus look). */
+    onPlayer?: boolean;
+    /** The player's smaller size (board: Recap, 56 TV / 50 phone). */
+    compact?: boolean;
 }) {
-    const { colors } = useUiTheme();
+    const { colors } = useUiTheme(onPlayer);
     const off = !!(disabled || loading);
-    const height = IS_TV ? 60 : 58;
+    const height = (IS_TV ? 60 : 58) - (compact ? 4 + (IS_TV ? 0 : 4) : 0);
+    const tvGrey = IS_TV && !onPlayer;
     return (
         <Touchable
             ref={ref}
             onFocus={onFocus}
             nextFocusDown={nextFocusDown}
+            onPlayer={onPlayer}
             onPress={off ? undefined : onPress}
             disabled={off && !IS_TV}
             preferFocus={preferFocus}
@@ -380,14 +386,14 @@ export function ResumeButton({ label, sub, progress, onPress, loading, disabled,
             accessibilityState={{ disabled: off, busy: !!loading }}
             style={[
                 styles.resume,
-                { height, borderRadius: height / 2, backgroundColor: IS_TV ? colors.fillStrong : colors.primary },
+                { height, borderRadius: height / 2, backgroundColor: tvGrey ? colors.fillStrong : colors.primary },
                 block && styles.block,
                 style,
                 IS_TV && disabled && styles.disabled,
             ]}
         >
             {tvFocused => {
-                const dark = !IS_TV || tvFocused;
+                const dark = !tvGrey || tvFocused;
                 const fg = dark ? colors.onPrimary : colors.text;
                 return (
                     <>

@@ -3,19 +3,17 @@ import {
     StyleSheet,
     View,
     Text,
-    Pressable,
     ScrollView,
     ActivityIndicator,
     useWindowDimensions,
     type HostInstance,
 } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
-import { Button, SheetHeader } from '@/components/ui';
+import { Button, Gradient, IconButton, ResumeButton, Touchable } from '@/components/ui';
 import { useTvFocusScope } from '@/hooks/video-player/useTvRemote';
 import { IS_TV } from '@/utils/tv';
 import { useFadePresence } from '@/hooks/useFadePresence';
-import { PLAYER_BACKDROP } from '@/theme/colors';
-import { metrics, motion, playerTheme, type } from '@/theme/theme';
+import { motion, playerTheme, type } from '@/theme/theme';
 import { parseEmphasis } from '@/utils/markdownEmphasis';
 import { RecapService } from '@/services/RecapService';
 
@@ -23,37 +21,48 @@ const { colors } = playerTheme;
 
 interface RecapModalProps {
     visible: boolean;
-    /** X, backdrop, Back: closes and stays paused. */
+    /** ✕ and Back: closes; the video carries on. */
     onClose: () => void;
     /** The Resume button: closes and plays. */
     onResume: () => void;
+    /** Start over: plays from the beginning. */
+    onStartOver: () => void;
     recapText: string | null; // null means loading
-    videoName: string;
+    /** The film or show ("Previously on {title}"). */
+    title: string;
+    /** "S1 E2 · Elephants Dream · up to 4:53". */
+    line: string;
+    /** Where Resume continues from ("4:53") and how far in that is (the ring). */
+    at: string;
+    progress?: number;
     isLoading?: boolean;
     loadingMessage?: string;
 }
 
 /**
- * Drawn in the player's own window, not a Modal: opening it from Continue watching swaps one
- * overlay for another without a new window, and it stays mounted so both fades play.
- * Back is the player screen's.
+ * Recap (board page 2b): the paused picture stays on the left, the recap reads on the right, then
+ * Resume (from where you were) and Start over. Shows while the recap loads with Skip and resume.
+ * Drawn in the player's own window, not a Modal, and stays mounted so both fades play. Back is the
+ * player screen's.
  */
 export const RecapModal: React.FC<RecapModalProps> = memo(({
     visible,
     onClose,
     onResume,
+    onStartOver,
     recapText,
-    videoName,
+    title,
+    line,
+    at,
+    progress,
     isLoading = false,
     loadingMessage,
 }) => {
-    const { width, height } = useWindowDimensions();
+    const { width } = useWindowDimensions();
     // Keyed by text, so a new recap can be reported again without a reset effect.
     const [reported, setReported] = useState<{ text: string; status: 'sending' | 'sent' | 'failed' } | null>(null);
     const reportStatus = reported && reported.text === recapText ? reported.status : null;
     const spans = useMemo(() => (recapText ? parseEmphasis(recapText) : []), [recapText]);
-    // D-pad focus: the same ring the shared Touchable draws.
-    const [reportFocused, setReportFocused] = useState(false);
 
     // TV: the remote starts on Resume and stays in here until it closes.
     const overlayRef = useRef<HostInstance>(null);
@@ -65,32 +74,30 @@ export const RecapModal: React.FC<RecapModalProps> = memo(({
 
     const report = (text: string) => {
         setReported({ text, status: 'sending' });
-        RecapService.reportRecap(text, videoName).then(ok => setReported({ text, status: ok ? 'sent' : 'failed' }));
+        RecapService.reportRecap(text, title).then(ok => setReported({ text, status: ok ? 'sent' : 'failed' }));
     };
 
-    const isLandscape = width > height;
     const showLoading = isLoading || recapText === null;
-    const contentWidth = isLandscape ? Math.min(width * 0.7, 600) : Math.min(width * 0.9, 500);
-    const scrollMaxHeight = isLandscape ? height * 0.45 : height * 0.5;
+    const panelWidth = Math.min(width, IS_TV ? 470 : 420);
 
     return (
         <Animated.View
             ref={overlayRef}
             collapsable={false}
-            style={[styles.overlay, fade.style]}
+            style={[StyleSheet.absoluteFill, fade.style]}
             pointerEvents={visible ? 'auto' : 'none'}
             accessibilityViewIsModal
         >
-            <Pressable
-                focusable={!IS_TV}
-                accessible={!IS_TV}
-                style={StyleSheet.absoluteFill}
-                onPress={onClose}
-                accessibilityRole="button"
-                accessibilityLabel="Close recap"
-            />
-            <View style={[styles.card, { width: contentWidth, maxHeight: height * 0.85 }]}>
-                <SheetHeader title={videoName} onClose={onClose} onPlayer />
+            <Gradient horizontal colors={['rgba(0,0,0,0.35)', 'rgba(0,0,0,0.75)', 'rgba(0,0,0,0.92)']} locations={[0, 0.45, 0.7]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+            <View style={[styles.panel, { width: panelWidth }]}>
+                <View style={styles.head}>
+                    <View style={styles.flex}>
+                        <Text style={styles.caption}>Previously on</Text>
+                        <Text style={styles.title} numberOfLines={2} accessibilityRole="header">{title}</Text>
+                        {!!line && <Text style={[styles.caption, styles.line]} numberOfLines={1}>{line}</Text>}
+                    </View>
+                    {!IS_TV && <IconButton icon="x" onPress={onClose} accessibilityLabel="Close" iconSize={18} onPlayer fill="rgba(255,255,255,0.1)" />}
+                </View>
 
                 {showLoading ? (
                     <View style={styles.loading} accessibilityLiveRegion="polite">
@@ -98,44 +105,46 @@ export const RecapModal: React.FC<RecapModalProps> = memo(({
                         <Text style={styles.loadingText}>{loadingMessage ?? 'Preparing your recap…'}</Text>
                     </View>
                 ) : (
-                    <ScrollView style={{ maxHeight: scrollMaxHeight }} showsVerticalScrollIndicator={false}>
+                    <ScrollView style={styles.flex} showsVerticalScrollIndicator={false}>
                         <Animated.Text entering={FadeIn.duration(motion.fadeIn)} style={styles.recapText}>
                             {spans.map((span, i) => (span.bold || span.italic
                                 ? <Text key={i} style={span.bold ? styles.bold : styles.italic}>{span.text}</Text>
                                 : span.text
                             ))}
                         </Animated.Text>
-                        <Text style={styles.disclosure}>
-                            Written by AI from the subtitles. It can be wrong or contain spoilers.
-                        </Text>
-                        <Pressable
-                            onPress={() => report(recapText)}
-                            disabled={reportStatus === 'sending' || reportStatus === 'sent'}
-                            hitSlop={metrics.space.sm}
-                            accessibilityRole="button"
-                            onFocus={() => setReportFocused(true)}
-                            onBlur={() => setReportFocused(false)}
-                            style={[styles.reportRow, reportFocused && styles.focused]}
-                        >
-                            <Text style={styles.reportText}>
-                                {reportStatus === 'sent' ? 'Reported. Thanks.'
-                                    : reportStatus === 'sending' ? 'Reporting…'
-                                    : reportStatus === 'failed' ? 'Could not send. Tap to try again.'
-                                    : 'Report this recap'}
-                            </Text>
-                        </Pressable>
+                        <View style={styles.note}>
+                            <Text style={styles.disclosure}>Written by AI from the subtitles. It may be wrong.</Text>
+                            <Touchable
+                                onPress={() => report(recapText)}
+                                disabled={reportStatus === 'sending' || reportStatus === 'sent'}
+                                hitSlop={12}
+                                scaleTo={1}
+                                onPlayer
+                                accessibilityRole="button"
+                            >
+                                <Text style={[styles.disclosure, styles.report]}>
+                                    {reportStatus === 'sent' ? 'Reported. Thanks.'
+                                        : reportStatus === 'sending' ? 'Reporting…'
+                                        : reportStatus === 'failed' ? 'Could not send. Tap to try again.'
+                                        : 'Report'}
+                                </Text>
+                            </Touchable>
+                        </View>
                     </ScrollView>
                 )}
 
-                <View ref={resumeRef} collapsable={false}>
-                    <Button
-                        label={showLoading ? 'Skip and resume' : 'Resume'}
-                        variant="primary"
-                        size="lg"
-                        icon="play"
-                        onPress={onResume}
-                        onPlayer
-                    />
+                <View style={styles.buttons}>
+                    <View ref={resumeRef} collapsable={false}>
+                        <ResumeButton
+                            label={showLoading ? 'Skip and resume' : 'Resume'}
+                            sub={`From ${at}`}
+                            progress={progress ?? 0}
+                            onPress={onResume}
+                            onPlayer
+                            compact
+                        />
+                    </View>
+                    <Button label="Start over" size="lg" onPress={onStartOver} onPlayer style={styles.startOver} />
                 </View>
             </View>
         </Animated.View>
@@ -144,34 +153,33 @@ export const RecapModal: React.FC<RecapModalProps> = memo(({
 
 RecapModal.displayName = 'RecapModal';
 
+const BUTTON = IS_TV ? 56 : 50;
+
 const styles = StyleSheet.create({
-    overlay: {
-        ...StyleSheet.absoluteFill,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: PLAYER_BACKDROP,
+    flex: { flex: 1 },
+    panel: {
+        position: 'absolute',
+        right: 0,
+        top: 0,
+        bottom: 0,
+        paddingTop: IS_TV ? 42 : 22,
+        paddingBottom: IS_TV ? 32 : 22,
+        paddingLeft: IS_TV ? 32 : 22,
+        paddingRight: IS_TV ? 48 : 22,
+        gap: IS_TV ? 14 : 10,
     },
-    card: {
-        backgroundColor: colors.cardElevated,
-        borderRadius: metrics.radius.card,
-        paddingHorizontal: metrics.space.lg,
-        paddingTop: metrics.space.md,
-        paddingBottom: metrics.space.lg,
-        gap: metrics.space.lg,
-    },
-    loading: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: metrics.space.sm,
-        paddingVertical: metrics.space.xl,
-    },
+    head: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+    caption: { ...type.caption, color: colors.textSecondary },
+    line: { marginTop: 2 },
+    title: { fontSize: IS_TV ? 26 : 20, lineHeight: IS_TV ? 32 : 26, fontWeight: '700', letterSpacing: -0.3, color: colors.text },
+    loading: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
     loadingText: { ...type.body, color: colors.textSecondary },
-    recapText: { ...type.body, color: colors.text, fontSize: 16, lineHeight: 24 },
-    disclosure: { ...type.caption, color: colors.textSecondary, marginTop: metrics.space.md },
-    reportRow: { alignSelf: 'flex-start', minHeight: 48, justifyContent: 'center' },
-    focused: { outlineWidth: metrics.focus.ring, outlineOffset: 2, outlineColor: colors.primary, borderRadius: metrics.radius.sm },
-    reportText: { ...type.caption, color: colors.textSecondary, textDecorationLine: 'underline' },
-    bold: { fontWeight: '700' },
+    recapText: { ...type.body, color: 'rgba(255,255,255,0.82)', lineHeight: IS_TV ? 26 : 24 },
+    bold: { fontWeight: '600', color: colors.text },
     italic: { fontStyle: 'italic' },
+    note: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6, marginTop: IS_TV ? 14 : 10 },
+    disclosure: { ...type.caption, color: colors.textTertiary },
+    report: { textDecorationLine: 'underline' },
+    buttons: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    startOver: { height: BUTTON, borderRadius: BUTTON / 2, paddingHorizontal: 22 },
 });

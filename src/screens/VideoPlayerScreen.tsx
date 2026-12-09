@@ -49,6 +49,7 @@ import { TrackSelector } from '@/components/TrackSelector';
 import { FloatingSyncPanel } from '@/components/FloatingSyncPanel';
 import { useSubtitleAutoSync } from '@/hooks/video-player/useSubtitleAutoSync';
 import { RecapModal } from '@/components/VideoPlayer/RecapModal';
+import { clockTime } from '@/utils/formatUtils';
 import { RESUMED_CARD_MS } from '@/hooks/video-player/useResumePlayback';
 import { getResumablePosition } from '@/utils/playbackResume';
 
@@ -1189,6 +1190,10 @@ export default function VideoPlayerScreen({ route }: Props) {
     const handleToggleShake = useCallback(() => updateSettings({ shakeEnabled: !shakeEnabled }), [updateSettings, shakeEnabled]);
     const handleResumeRestart = useCallback(() => handleResumeModalAction('restart'), [handleResumeModalAction]);
     const handleResumeRecap = useCallback(() => handleResumeModalAction('recap'), [handleResumeModalAction]);
+    const handleRecapStartOver = useCallback(() => {
+        closeRecap();
+        handleResumeModalAction('restart');
+    }, [closeRecap, handleResumeModalAction]);
 
     // The panel shows the value; the hold chip is for the hold gesture.
     const handlePlaybackRateChange = useCallback((rate: number) => {
@@ -2224,8 +2229,12 @@ export default function VideoPlayerScreen({ route }: Props) {
                         visible={recapVisible}
                         onClose={closeRecap}
                         onResume={closeRecap}
+                        onStartOver={handleRecapStartOver}
                         recapText={recapText}
-                        videoName={cleanTitle || albumName || videoName}
+                        title={cleanTitle || albumName || displayTitle.title}
+                        line={[displayTitle.detail, `up to ${clockTime(promptPosition)}`].filter(Boolean).join(' · ')}
+                        at={clockTime(promptPosition)}
+                        progress={player.state.duration > 0 ? promptPosition / player.state.duration : undefined}
                         isLoading={isGeneratingRecap}
                         loadingMessage={recapLoadingMessage}
                     />

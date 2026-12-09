@@ -602,6 +602,12 @@ choice); still to do with the owner present.
     (`nextFocusLeft/Down`); Back from the episodes returns to Resume. Episode rows: picture 176×99,
     "2. Name", "11 min · 6 min left" / **Watched** (grey picture, white tick, full bar), 2 story lines.
     Episode length = the played length, else the title's runtime. `mainButton()` (play.ts, jest).
+  - A2 built: `RecapModal` redone to board 2b. The paused video stays on the left under a dark fade;
+    the right panel (470 TV / 420 phone) has "Previously on", the title, "S1 E2 · up to 4:53", the
+    recap, "Written by AI from the subtitles. It may be wrong. Report", then Resume (ring, "From
+    4:53"; "Skip and resume" while it loads) and Start over (new: plays from the start). Phone: ✕ at
+    the top right; TV: Back closes, the remote starts on Resume. `ResumeButton` gained `onPlayer`
+    (always white) and `compact`.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
