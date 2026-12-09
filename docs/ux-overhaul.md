@@ -696,6 +696,14 @@ choice); still to do with the owner present.
     a delete button (not on the board); the player's TV focus is now white everywhere in the
     player (Back, the top bar, the panels), which needs a look on the TV; Up next waits for the
     slower addons before showing the list; the end-of-file fetch opens a second connection.
+  - **Phone check (2026-12-09, afternoon):** every phone screen measured in dp against its board
+    frame (uiautomator bounds ÷ 2.9875); findings and numbers in `reports/phone-check-3.2.997.md`.
+    Fixed and rechecked on the phone: Recents empty space and row words, Discover row spacing and
+    same-named rows, film/series info line and episode lines, source rows touching, a top fade under
+    Back/Save, "0:27" clocks, audio channels/format reaching the info line and Audio rows (the load
+    handler dropped them), panel rows aligned and rounded (lists clipped them square), the Resumed
+    card hidden under panels, a series whose episodes don't load no longer shown as a film. Open
+    points are listed at the end of that report. TV checked in parallel: `reports/tv-check-3.2.997.md`.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
