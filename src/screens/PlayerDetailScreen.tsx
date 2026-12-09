@@ -148,6 +148,7 @@ export default function PlayerDetailScreen() {
         // "Haptics" alone and a pulse line read as nothing (owner, 2026-12-09): say it plays, draw a shaking phone.
         hapticsEnabled && { label: 'Play with haptics', icon: 'vibrate' as const, onPress: () => play({ haptics: true }) },
     ].filter(t => !!t);
+    const hapticsOnly = !IS_TV && tiles.length === 1 && tiles[0].icon === 'vibrate';
     const credits = [
         { label: 'Director', value: director },
         { label: 'Starring', value: starring },
@@ -167,8 +168,17 @@ export default function PlayerDetailScreen() {
                     </View>
                 </View>
                 <View style={styles.body}>
-                    {main}
-                    {tiles.length > 0 && (
+                    {/* Nothing to resume and no Recap: Play and Play with haptics share one row (owner, 2026-12-09). */}
+                    {hapticsOnly ? (
+                        <View style={styles.inlineRow}>
+                            <View style={styles.flex}>{main}</View>
+                            <Touchable onPress={tiles[0].onPress} accessibilityLabel={tiles[0].label} style={[styles.inlineHaptics, { backgroundColor: colors.fill }]}>
+                                <VibrateIcon color={colors.text} size={18} />
+                                <Text style={[type.label, { color: colors.text }]} numberOfLines={1}>{tiles[0].label}</Text>
+                            </Touchable>
+                        </View>
+                    ) : main}
+                    {tiles.length > 0 && !hapticsOnly && (
                         <View style={styles.tiles}>
                             {tiles.map(t => (
                                 <Touchable key={t.label} onPress={t.onPress} accessibilityLabel={t.label} style={[styles.tile, { backgroundColor: colors.fill }]}>
@@ -227,6 +237,8 @@ const styles = StyleSheet.create({
     rating: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     body: { gap: 12, paddingHorizontal: metrics.gutter, paddingTop: 14 },
     tiles: { flexDirection: 'row', gap: 8 },
+    inlineRow: { flexDirection: 'row', gap: 8 },
+    inlineHaptics: { flex: 1, height: 48, borderRadius: 24, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12 },
     tile: { flex: 1, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', gap: 6 },
     tileLabel: { fontWeight: '500', textAlign: 'center' },
     plot: { marginTop: 6, lineHeight: 21 },
