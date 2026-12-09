@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Image, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
@@ -9,6 +9,7 @@ import { useThumbnail } from '@/hooks/useThumbnails';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { metrics, motion, playerTheme, type } from '@/theme/theme';
 import { useTvFocusScope } from '@/hooks/video-player/useTvRemote';
+import { useCollapse } from './collapse';
 
 const { colors } = playerTheme;
 
@@ -73,35 +74,17 @@ export function UpNextCard({ name, path, image, endsAt, inCredits, onPlay, onDis
     const lift = useSharedValue(bottom);
     useEffect(() => { lift.value = withTiming(bottom, { duration: motion.fadeIn }); }, [bottom, lift]);
     const liftStyle = useAnimatedStyle(() => ({ bottom: lift.value + metrics.space.lg }));
+    const { onLayout, collapse, bodyStyle, closeStyle } = useCollapse(onDismiss);
+    const secs = useSecondsLeft(endsAt);
+    // "S1 E3 · Name" for an episode; a film's year stays off the line.
+    const episode = !!detail && /^[SE]\d/.test(detail);
 
-    const art = (
+    const still = (
         <View style={styles.thumb}>
             {thumbnail
                 ? <Image source={{ uri: thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                : <Feather name="video" size={22} color={colors.textTertiary} />}
+                : <Feather name="video" size={18} color={colors.textTertiary} />}
             {progress > 0 && <ProgressLine progress={progress} style={styles.progress} />}
-            {onPlay && (
-                <View style={styles.playDisc}>
-                    {endsAt !== null && (
-                        <Svg width={RING} height={RING} style={StyleSheet.absoluteFill}>
-                            <AnimatedCircle
-                                cx={RING / 2}
-                                cy={RING / 2}
-                                r={RADIUS}
-                                stroke={colors.text}
-                                strokeWidth={2.5}
-                                strokeLinecap="round"
-                                fill="none"
-                                strokeDasharray={CIRCUMFERENCE}
-                                animatedProps={ringProps}
-                                // Start at 12 o'clock and drain clockwise.
-                                transform={`rotate(-90 ${RING / 2} ${RING / 2})`}
-                            />
-                        </Svg>
-                    )}
-                    <Feather name="play" size={18} color={colors.text} style={styles.playGlyph} />
-                </View>
-            )}
         </View>
     );
 
@@ -111,38 +94,88 @@ export function UpNextCard({ name, path, image, endsAt, inCredits, onPlay, onDis
             collapsable={false}
             entering={FadeIn.duration(motion.fadeIn)}
             exiting={FadeOut.duration(motion.fadeOut)}
-            style={[styles.card, { right: right + metrics.gutter }, liftStyle]}
+            style={[styles.wrap, { right: right + metrics.gutter }, liftStyle]}
         >
-            {onPlay
-                ? <Touchable onPress={onPlay} onPlayer scaleTo={0.96} accessibilityRole="button" accessibilityLabel={`Play ${title} now`}>{art}</Touchable>
-                : art}
-            <View style={styles.info}>
-                <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[type.caption, styles.heading]}>Up next</Text>
-                <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[type.body, styles.title]} numberOfLines={2}>{title}</Text>
-                {detail ? <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[type.caption, styles.detail]} numberOfLines={1}>{detail}</Text> : null}
-            </View>
-            {onDismiss && (
-                <IconButton icon="x" iconSize={18} onPress={onDismiss} accessibilityLabel={inCredits ? 'Watch credits' : endsAt === null ? 'Close' : 'Cancel autoplay'} onPlayer style={styles.dismiss} />
-            )}
+            <Animated.View style={[styles.card, closeStyle]}>
+                <Animated.View style={[styles.body, bodyStyle]}>
+                    <View onLayout={onLayout} style={styles.inner}>
+                        {onPlay
+                            ? <Touchable onPress={onPlay} onPlayer scaleTo={0.96} accessibilityRole="button" accessibilityLabel={`Play ${title} now`}>{still}</Touchable>
+                            : still}
+                        <View style={styles.info}>
+                            <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[type.caption, styles.heading]} numberOfLines={1}>
+                                {secs > 0 ? `${episode ? 'Next episode' : 'Up next'} in ${secs} s` : 'Up next'}
+                            </Text>
+                            <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[type.body, styles.title]} numberOfLines={1}>
+                                {episode ? `${detail} · ${title}` : title}
+                            </Text>
+                        </View>
+                        {onPlay && (
+                            <Touchable onPress={onPlay} onPlayer scaleTo={0.9} focusRingInside accessibilityRole="button" accessibilityLabel={`Play ${title} now`} style={styles.playTarget}>
+                                {endsAt !== null && (
+                                    <Svg width={RING} height={RING} style={StyleSheet.absoluteFill}>
+                                        <Circle cx={RING / 2} cy={RING / 2} r={RADIUS} stroke={colors.fill} strokeWidth={2.5} fill="none" />
+                                        <AnimatedCircle
+                                            cx={RING / 2}
+                                            cy={RING / 2}
+                                            r={RADIUS}
+                                            stroke={colors.text}
+                                            strokeWidth={2.5}
+                                            strokeLinecap="round"
+                                            fill="none"
+                                            strokeDasharray={CIRCUMFERENCE}
+                                            animatedProps={ringProps}
+                                            // Start at 12 o'clock and drain clockwise.
+                                            transform={`rotate(-90 ${RING / 2} ${RING / 2})`}
+                                        />
+                                    </Svg>
+                                )}
+                                <View style={styles.playDisc}>
+                                    <Feather name="play" size={15} color={colors.background} style={styles.playGlyph} />
+                                </View>
+                            </Touchable>
+                        )}
+                    </View>
+                </Animated.View>
+                {onDismiss && (
+                    <IconButton icon="x" iconSize={18} fill={colors.fill} onPress={collapse} accessibilityLabel={inCredits ? 'Watch credits' : endsAt === null ? 'Close' : 'Cancel autoplay'} onPlayer style={styles.close} />
+                )}
+            </Animated.View>
         </Animated.View>
     );
 }
 
+/** Whole seconds until `endsAt`, ticking once a second; 0 without a countdown. */
+function useSecondsLeft(endsAt: number | null) {
+    const left = () => (endsAt === null ? 0 : Math.ceil(Math.max(0, endsAt - Date.now()) / 1000));
+    const [secs, setSecs] = useState(left);
+    useEffect(() => {
+        setSecs(left());
+        if (endsAt === null) { return; }
+        const timer = setInterval(() => setSecs(left()), 1000);
+        return () => clearInterval(timer);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [endsAt]);
+    return secs;
+}
+
 const styles = StyleSheet.create({
+    wrap: { position: 'absolute', maxWidth: '90%' },
+    // Compact (board page 2b, 2026-12-09): one slim row, the still, the episode, Play and ✕.
     card: {
-        position: 'absolute',
-        width: 340,
-        maxWidth: '90%',
         flexDirection: 'row',
         alignItems: 'center',
-        gap: metrics.space.md,
         padding: metrics.space.sm,
+        gap: metrics.space.sm,
         borderRadius: metrics.radius.lg,
         backgroundColor: colors.cardElevated,
     },
+    // Clips its content from the left as it narrows, so the row folds into the ✕.
+    body: { flexShrink: 1, flexDirection: 'row', justifyContent: 'flex-end', overflow: 'hidden' },
+    inner: { flexShrink: 0, width: 290, flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
     thumb: {
-        width: 128,
-        height: 72,
+        width: 96,
+        height: 54,
         borderRadius: metrics.radius.sm,
         overflow: 'hidden',
         backgroundColor: colors.surfaceVariant,
@@ -150,20 +183,20 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     progress: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+    info: { flex: 1, gap: 2 },
+    heading: { color: colors.textSecondary },
+    title: { color: colors.text, fontWeight: '600' },
+    playTarget: { width: RING, height: RING, borderRadius: RING / 2, alignItems: 'center', justifyContent: 'center' },
     playDisc: {
-        width: RING,
-        height: RING,
-        borderRadius: RING / 2,
-        backgroundColor: 'rgba(0,0,0,0.5)',
+        width: RING - 12,
+        height: RING - 12,
+        borderRadius: (RING - 12) / 2,
+        backgroundColor: colors.text,
         alignItems: 'center',
         justifyContent: 'center',
     },
     // The play triangle's visual centre sits left of its box.
     playGlyph: { marginLeft: 2 },
-    info: { flex: 1, gap: 2 },
-    heading: { color: colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.6 },
-    title: { color: colors.text },
-    detail: { color: colors.textTertiary },
-    // 48 dp box: pull it into the corner padding so the glyph stays where it was.
-    dismiss: { alignSelf: 'flex-start', marginTop: -4, marginRight: -4 },
+    // 48 dp box around the 40 dp circle: pull it in so the card stays slim.
+    close: { margin: -4 },
 });

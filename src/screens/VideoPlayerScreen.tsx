@@ -1549,6 +1549,9 @@ export default function VideoPlayerScreen({ route }: Props) {
     skipsRef.current = skips;
     const [skipIndex, setSkipIndex] = React.useState(-1);
     const [skipEarly, setSkipEarly] = React.useState(false);
+    // ✕ on Skip intro / recap: that chapter plays on without the prompt.
+    const [skipClosed, setSkipClosed] = React.useState(-1);
+    useEffect(() => { setSkipClosed(-1); }, [skips]);
 
     const handlePlayerProgress = player.handleProgress;
     const handleProgress = useCallback((data: PlayerProgressData) => {
@@ -2053,10 +2056,11 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            {!pipPresentationActive && skipIndex >= 0 && !ui.state.locked && !upNextShown && (controlsShown || skipEarly) && (
+            {!pipPresentationActive && skipIndex >= 0 && skipIndex !== skipClosed && !ui.state.locked && !upNextShown && (controlsShown || skipEarly) && (
                 <SkipChapterButton
                     kind={skips[skipIndex].kind}
                     onSkip={() => { player.commitSeek(skips[skipIndex].end); }}
+                    onClose={() => setSkipClosed(skipIndex)}
                     bottom={effectiveInsets.bottom + (controlsShown ? 96 : 0)}
                     right={effectiveInsets.right}
                 />
