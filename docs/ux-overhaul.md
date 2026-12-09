@@ -553,6 +553,13 @@ choice); still to do with the owner present.
   the owner's review of the updated frames; the proposals above.
 - **Test build:** 3.2.993 (`assembleBench`), for the owner's phone check of the strip, the sources
   list, the Addons list and the season bar.
+- **Seasons redone (owner, later 2026-12-09: the pill bar for seasons is "not a familiar design").**
+  Research: `reports/Season picker research - phone 2026-12-09.md` and `... - TV 2026-12-09.md`.
+  Board page 1b now follows Netflix: phone = a "Season 1 ▾" button under Episodes (Netflix, Max,
+  Hulu, Paramount+, Crunchyroll, Stremio, new Plex) opening the app's sheet (seasons, episode counts,
+  tick); TV = seasons in a column at the left, episodes listed at the right (Netflix, Peacock), Up/Down
+  in the column chooses at once, the column scrolls for any number of seasons. Waiting for approval.
+  The season pill bar built in b453540 is to be replaced once approved.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
