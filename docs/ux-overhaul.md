@@ -568,6 +568,31 @@ choice); still to do with the owner present.
   Seasons: "Season 1 ▾" on the Episodes line at the right (owner), opening a sheet titled with the
   show's name: seasons, episode counts, tick (TV: side panel on the ticked row). The TV season column
   (board 1b) comes with part 3. The pill bar (`Segmented`) stays for real tabs of two to four.
+- **Later the same day (owner):** the filter row always shows (one addon, one quality too), no
+  separator; addon and Season chips are the shared `MenuChip` (6d6f5b3, 3.2.995). The faint
+  see-through Skip/Up next proposal was rejected ("trash"); the owner wants compact prompts. Built
+  (f713782, 3.2.996, not yet seen running): **Skip intro / Skip recap** = small dark card, white
+  button + ✕ (✕ closes it for that chapter); **Up next** = one slim row (96×54 still, "Next episode in
+  8 s" / "S1 E3 · Name", Play with the countdown ring, ✕). ✕ folds the body into the ✕, then the ✕
+  shrinks away (`VideoPlayer/collapse.ts`). Board page 2b frames tv/phone-skip-v2 and -upnext-v2 are
+  the approved ones; the notch / no-still frames were alternatives not chosen.
+- **The full remaining plan (owner, 2026-12-09), done one by one while the owner is away, then one
+  joint TV + phone test and wrap-up.** Status is kept here as each lands:
+  - A1 TV series page: seasons column left, episodes right (board 1b TV frames).
+  - A2 Recap screen, board 2b `tv-recap` / `phone-recap` (today's app: old `RecapModal`).
+  - A3 Phone film page top section, board 1 `phone-title` (today: old header).
+  - A4 "Not responding · Retry" instead of "Couldn't load" (Posters row, CatalogScreen, search).
+  - A5 TV lists choose as the remote moves (0.4 s wait where a choice loads); no addon chip on search.
+  - B6 TV Discover (`tv-discover-b`): top band with the focused title, Search first in the filters,
+    first row fully on screen. B7 phone Discover (`phone-discover`). B8 first run (`tv/phone-firstrun`:
+    "Discover films and shows", Add addon / Learn more). B9 Recents (`tv/phone-recents`). B10 video
+    page (`tv/phone-detail`).
+  - C11 player info line + "Ends at" (`tv/phone-playing`). C12 player panels (board 2c + page 7
+    `pr-*`), white TV focus in the player.
+  - D13 Up next: a failed auto-picked source tries the next. D14 re-ask an addon whose links all
+    expired (HdHub). D15 slow PixelDrain opening.
+  - Then: joint TV (192.168.1.35) + phone (192.168.1.39:<port>) test incl. Recommended v2, word list
+    approval, release notes, 4.0.0.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
