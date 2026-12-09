@@ -437,11 +437,14 @@ export function EmptyState({
     action,
     onAction,
     icon = 'film',
+    preferFocus = true,
 }: {
     text: string;
     action?: string;
     onAction?: () => void;
     icon?: IconName;
+    /** TV: the action takes the remote when it shows. Off under a search box: it would take focus from the box. */
+    preferFocus?: boolean;
 }) {
     const { colors } = useTheme();
     return (
@@ -450,7 +453,7 @@ export function EmptyState({
                 <Feather name={icon} size={32} color={colors.textSecondary} />
             </View>
             <Text style={[type.row, styles.emptyText, { color: colors.text }]}>{text}</Text>
-            {action && onAction && <Button label={action} variant="primary" onPress={onAction} preferFocus />}
+            {action && onAction && <Button label={action} variant="primary" onPress={onAction} preferFocus={preferFocus} />}
         </View>
     );
 }

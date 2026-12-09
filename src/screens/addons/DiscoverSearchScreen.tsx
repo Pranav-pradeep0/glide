@@ -56,9 +56,11 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
     const rows = useMemo(() => (active ? searchRows(active) : []), [active]);
     // Only TV channels or events searchable (owner's wording, 2026-12-07): say why no film shows up.
     const noFilmSearch = active !== null && !rows.some(r => r.catalog.type === 'movie' || r.catalog.type === 'series');
-    // Like Discover's empty screen: the line and Manage addons.
+    // Like Discover's empty screen: the line and Manage addons. It doesn't take the TV remote: it
+    // shows under the results as they come and took focus from the box, so Down from the box seemed
+    // to skip the first result and land on it (TV check, 2026-12-09).
     const noFilmSearchState = (
-        <EmptyState icon="search" text="None of your addons can search films and shows" action="Manage addons" onAction={() => navigation.navigate('Addons')} />
+        <EmptyState icon="search" text="None of your addons can search films and shows" action="Manage addons" onAction={() => navigation.navigate('Addons')} preferFocus={false} />
     );
 
     const onChange = (v: string) => {
