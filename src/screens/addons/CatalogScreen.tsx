@@ -1,10 +1,11 @@
 // See all (docs/addons.md S4b): one row as a grid, genre chips, endless paging (5.4).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chip, CHOOSE_WAIT_MS } from '@/components/ui';
+import { Loader } from '@/components/Loader';
 import { EmptyState, ListHeader } from '@/components/VideoRow';
 import { PosterCard, RowError, useOpenTitle } from '@/components/addons/Posters';
 import { Bones } from '@/components/Skeleton';
@@ -92,7 +93,10 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
             )}
             {first && paged.loading ? <GridSkeleton shape={shape} />
                 : first && paged.error ? <EmptyState icon="alert-circle" text="Not responding" action="Retry" onAction={more} />
-                : first && paged.ended ? <EmptyState text={genre ? `Nothing in ${genre}` : 'Nothing here right now'} />
+                : first && paged.ended ? <EmptyState text={genre ? `Nothing in ${genre}` : 'Nothing here right now'}
+                    // Back to every genre. TV: Down from the chips reaches it; it doesn't take the remote
+                    // from the chips, which choose as the remote moves.
+                    action={genre ? 'Show all' : undefined} onAction={() => pickGenre(undefined)} preferFocus={false} />
                 : (
                     <FlashList
                         data={paged.items}
@@ -104,7 +108,7 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
                         onEndReached={paged.loading || paged.ended || paged.error ? undefined : more}
                         onEndReachedThreshold={1}
                         ListFooterComponent={paged.error ? <RowError onRetry={more} />
-                            : paged.loading ? <ActivityIndicator color={colors.primary} style={styles.spinner} /> : null}
+                            : paged.loading ? <Loader fullScreen={false} /> : null}
                         contentContainerStyle={[styles.grid, { paddingBottom: metrics.space.xxl + insets.bottom + metrics.overscanY }]}
                         showsVerticalScrollIndicator={false}
                     />
@@ -141,7 +145,6 @@ const styles = StyleSheet.create({
     // TV: room for the first row's focus ring and grow.
     grid: { paddingHorizontal: metrics.gutter - HALF_GAP, paddingTop: IS_TV ? metrics.space.md : 0 },
     cell: { paddingHorizontal: HALF_GAP, paddingBottom: metrics.space.lg },
-    spinner: { padding: metrics.space.lg },
     skeleton: { overflow: 'hidden' },
     skeletonGrid: { flexDirection: 'row', flexWrap: 'wrap' },
     // PosterCard: tile, then two caption lines (bones at the text's cap height in its 16 dp line).

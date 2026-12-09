@@ -743,7 +743,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: 2,
     },
     alphabetText: {
-        fontSize: 10,
+        fontSize: 12,
         fontWeight: '600',
     },
     albumGridCell: {

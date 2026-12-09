@@ -275,7 +275,7 @@ export const QuickSettingsPanel: React.FC<QuickSettingsPanelProps> = memo((props
                 {props.onToggleVideoEnhancement && (
                     <ListRow
                         icon="droplet"
-                        title="Color enhancement"
+                        title="Colour enhancement"
                         toggle={{ value: !!props.videoEnhancement, onChange: props.onToggleVideoEnhancement }}
                         onPlayer
                     />
@@ -301,7 +301,7 @@ export const QuickSettingsPanel: React.FC<QuickSettingsPanelProps> = memo((props
                                 step={0.1}
                                 format={v => `${Math.round(v * 100)}%`}
                                 onChange={v => props.onSetVideoEnhancementStrength?.(v)}
-                                accessibilityLabel="Color enhancement strength"
+                                accessibilityLabel="Colour enhancement strength"
                                 onPlayer
                             />
                         ) : <View style={styles.sliderRow}>
@@ -317,7 +317,7 @@ export const QuickSettingsPanel: React.FC<QuickSettingsPanelProps> = memo((props
                                 minimumTrackTintColor={colors.primary}
                                 maximumTrackTintColor={colors.fillStrong}
                                 thumbTintColor={colors.primary}
-                                accessibilityLabel="Color enhancement strength"
+                                accessibilityLabel="Colour enhancement strength"
                             />
                             <Text style={[type.body, styles.valueText]}>{Math.round(enhancement.shown * 100)}%</Text>
                         </View>}

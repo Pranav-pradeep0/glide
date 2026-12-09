@@ -5,7 +5,7 @@
 // Telegram's order, Saved Messages first); a chat's videos with the library's rows and cards.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-    ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Linking, ScrollView, ScrollViewInstance, StyleSheet, Text, TextInput, TextInputProps, View,
+    Image, Keyboard, KeyboardAvoidingView, Linking, ScrollView, ScrollViewInstance, StyleSheet, Text, TextInput, TextInputProps, View,
 } from 'react-native';
 import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -742,7 +742,7 @@ export function TelegramChatScreen({ route, navigation }: NativeStackScreenProps
                     onEndReached={() => { if (dragged.current) { dragged.current = false; load(false); } }}
                     onEndReachedThreshold={1}
                     ListFooterComponent={!more ? null : busy
-                        ? <ActivityIndicator style={styles.footer} color={colors.primary} />
+                        ? <Loader fullScreen={false} />
                         : <Button label="Load more" variant="ghost" onPress={() => load(false)} />}
                     contentContainerStyle={listContentStyle(grid, insets.bottom)}
                     showsVerticalScrollIndicator={false}
@@ -786,5 +786,4 @@ const styles = StyleSheet.create({
     chatText: { flex: 1, gap: 2 },
     chatLine: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm },
     grow: { flex: 1 },
-    footer: { padding: metrics.space.lg },
 });

@@ -910,16 +910,17 @@ const styles = StyleSheet.create({
         // On the 40 dp circle's corner, inside IconButton's 48 dp box.
         top: 4,
         right: 4,
-        width: 16,
-        height: 16,
-        borderRadius: 8,
+        width: 18,
+        height: 18,
+        borderRadius: 9,
         // Ringed so it stays legible over the repeat glyph, which is the same accent colour.
         borderWidth: 1.5,
         alignItems: 'center',
         justifyContent: 'center',
     },
     repeatBadgeText: {
-        fontSize: 9,
+        fontSize: 12,
+        lineHeight: 14,
         fontWeight: '700',
     },
     bottomBar: {

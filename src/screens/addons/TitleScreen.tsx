@@ -11,6 +11,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, focusColors, Gradient, IconButton, ListGroup, ListRow, MenuChip, ResumeButton, Sheet, Touchable } from '@/components/ui';
+import { Loader } from '@/components/Loader';
 import { EmptyState, ProgressLine, joinMeta, progressOf } from '@/components/VideoRow';
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
 import { runtimeOf, TvSeries } from '@/components/addons/TvSeries';
@@ -217,7 +218,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         return (
             <View style={[styles.flex, styles.center, { backgroundColor: colors.background }]}>
                 {failed ? <EmptyState icon="alert-circle" text="Couldn't load this title" action="Back" onAction={navigation.goBack} />
-                    : <ActivityIndicator color={colors.primary} />}
+                    : <Loader fullScreen={false} />}
             </View>
         );
     }

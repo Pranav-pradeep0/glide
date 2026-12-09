@@ -11,21 +11,20 @@ interface LoaderProps {
     fullScreen?: boolean;
 }
 
-export function Loader({ size = 'medium', text, fullScreen = true }: LoaderProps) {
+/** A spinner says what it is doing: a still one (animations off) otherwise reads as stuck (docs/ux-overhaul.md Session 4). */
+export function Loader({ size = 'medium', text = 'Loading', fullScreen = true }: LoaderProps) {
     const { colors } = useTheme();
 
     return (
         <View
             style={fullScreen ? [styles.fullScreen, { backgroundColor: colors.background }] : styles.inline}
             accessibilityRole="progressbar"
-            accessibilityLabel={text ?? 'Loading'}
+            accessibilityLabel={text}
         >
             <ActivityIndicator size={size === 'large' ? 'large' : 'small'} color={colors.primary} />
-            {text && (
-                <Text style={[size === 'large' ? type.body : type.caption, styles.text, { color: colors.textSecondary }]}>
-                    {text}
-                </Text>
-            )}
+            <Text style={[size === 'large' ? type.body : type.caption, styles.text, { color: colors.textSecondary }]}>
+                {text}
+            </Text>
         </View>
     );
 }

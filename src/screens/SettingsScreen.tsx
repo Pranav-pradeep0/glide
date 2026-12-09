@@ -560,7 +560,7 @@ export default function SettingsScreen() {
                         value={settings.subtitleFontWeight}
                         onValueChange={subtitleFontWeight => updateSettings({ subtitleFontWeight })}
                     />
-                    <ChipRow title="Color">
+                    <ChipRow title="Colour">
                         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatchRow}>
                             {SUBTITLE_COLORS.map(color => {
                                 const selected = settings.subtitleColor === color.value;
