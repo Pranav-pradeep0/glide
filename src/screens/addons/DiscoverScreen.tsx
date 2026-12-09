@@ -6,13 +6,13 @@ import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Chip, CHOOSE_WAIT_MS, Gradient, IconButton } from '@/components/ui';
+import { Button, Chip, CHOOSE_WAIT_MS, Gradient, IconButton, PictureRow, Touchable } from '@/components/ui';
 import Feather from '@react-native-vector-icons/feather';
 import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { ContinueCards, DiscoverHero, FEATURED } from '@/components/addons/DiscoverHero';
 import { minutesLeft } from '@/utils/playbackResume';
-import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
+import { FocusGlow, PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
@@ -51,7 +51,7 @@ export default function DiscoverScreen() {
     const resumeItems = useMemo(() => resume.map((e): MetaPreview => {
         const a = e.addon!;
         return {
-            id: a.metaId, type: a.type, name: a.title, poster: a.poster, posterShape: 'poster', genres: [],
+            id: a.metaId, type: a.type, name: a.title, poster: a.poster, background: a.background, posterShape: 'poster', genres: [],
             releaseInfo: joinMeta(a.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, timeLabel(e.duration, e.lastPausedPosition)) || undefined,
         };
     }), [resume]);
@@ -144,10 +144,16 @@ export default function DiscoverScreen() {
     }, [loaded, navigation, retry, openTitle, onFocusItem, oneAddon, sharedNames]);
 
     const typeChipList = chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} chooseOnFocus={CHOOSE_WAIT_MS} />);
+    // TV (board 3, Discover B): wide cards with the addon's wide picture, as on the phone.
     const resumeRow = resumeShown.length > 0 && (
         <View style={styles.row}>
             <RowHeader title="Continue watching" />
-            <PosterRow items={resumeShown} shape="poster" onPress={openResume} onFocusItem={onFocusItem} bare />
+            <TvContinueRow
+                items={resumeShown}
+                entries={resume}
+                onOpen={openResume}
+                onFocusItem={setSpot}
+            />
         </View>
     );
     const empty = (
@@ -190,16 +196,8 @@ export default function DiscoverScreen() {
                         keyExtractor={rowId}
                         renderItem={renderRow}
                         extraData={loaded}
-                        ListHeaderComponent={
-                            <View style={styles.top}>
-                                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
-                                    <Chip label="Search" icon="search" onPress={() => navigation.navigate('DiscoverSearch')} accessibilityLabel="Search films and shows" />
-                                    {chips.length > 0 && <View style={[styles.divider, { backgroundColor: colors.fillStrong }]} />}
-                                    {typeChipList}
-                                </ScrollView>
-                                {resumeRow}
-                            </View>
-                        }
+                        // Board 3 Discover B: the band, then Continue watching, then the rows; Search is the side menu's.
+                        ListHeaderComponent={resumeRow ? <View style={styles.top}>{resumeRow}</View> : null}
                         ListEmptyComponent={rows === null ? <SkeletonRow bare /> : noRows ? empty : null}
                         style={styles.tvList}
                         contentContainerStyle={styles.list}
@@ -269,9 +267,47 @@ export default function DiscoverScreen() {
 }
 
 /** Board 960×540: the band's text from 40 dp, the filters line at 196, the picture 300 high. */
-const BAND = { textTop: 40, list: 188, picture: 300 };
+// Discover B (owner, 2026-12-09): title 36, then 16 / 20 / 48 dp down to the first row's title.
+const BAND = { textTop: 40, list: 198, picture: 300 };
 /** The picture follows the remote once it rests, so passing posters don't each load a backdrop. */
 const PICTURE_WAIT_MS = 300;
+
+const CARD = { w: 240, h: 135 };
+
+/** TV Continue watching (board 3, Discover B): the wide picture with its progress, the name and time left under it. */
+function TvContinueRow({ items, entries, onOpen, onFocusItem }: {
+    items: MetaPreview[];
+    entries: ReturnType<typeof continueWatching>;
+    onOpen: (item: MetaPreview) => void;
+    onFocusItem: (item: MetaPreview) => void;
+}) {
+    const { colors } = useTheme();
+    return (
+        <PictureRow>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.cardsTv} contentContainerStyle={styles.cardsTvBody}>
+                {items.map(item => {
+                    const e = entries.find(x => x.addon!.metaId === item.id && x.addon!.type === item.type);
+                    const picture = item.background ?? item.poster;
+                    const a = e?.addon;
+                    const line = e && joinMeta(a?.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, minutesLeft(e.lastPausedPosition, e.duration));
+                    return (
+                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onFocus={() => onFocusItem(item)} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
+                            {focused => (<>
+                                {focused && !!picture && <FocusGlow uri={picture} width={CARD.w} height={CARD.h} />}
+                                <View style={[styles.cardTvPicture, { backgroundColor: colors.surfaceVariant }]}>
+                                    {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                                    {e && <View style={styles.cardTvTrack}><View style={[styles.cardTvFill, { width: `${progressOf(e.duration, e.lastPausedPosition) * 100}%` }]} /></View>}
+                                </View>
+                                <Text style={[type.row, styles.cardTvName, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
+                                {!!line && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{line}</Text>}
+                            </>)}
+                        </Touchable>
+                    );
+                })}
+            </ScrollView>
+        </PictureRow>
+    );
+}
 
 /** TV: the focused title's name, year · type · genres · rating and two lines of plot over its wide picture. */
 function Band({ item }: { item: MetaPreview | null }) {
@@ -292,8 +328,8 @@ function Band({ item }: { item: MetaPreview | null }) {
             <View style={styles.bandText} accessibilityLiveRegion="polite">
                 {item && <>
                     <Text style={[styles.bandTitle, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
-                    {!!info && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{info}</Text>}
-                    {!!item.description && <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={2}>{item.description}</Text>}
+                    {!!info && <Text style={[type.caption, styles.bandInfo, { color: colors.textSecondary }]} numberOfLines={1}>{info}</Text>}
+                    {!!item.description && <Text style={[type.body, styles.bandStory, { color: colors.textSecondary }]} numberOfLines={1}>{item.description}</Text>}
                 </>}
             </View>
         </View>
@@ -302,10 +338,20 @@ function Band({ item }: { item: MetaPreview | null }) {
 
 const styles = StyleSheet.create({
     bandPicture: { position: 'absolute', top: 0, right: 0, width: '88%', height: BAND.picture },
-    bandText: { position: 'absolute', left: metrics.gutter, top: BAND.textTop, width: 420, gap: metrics.space.sm },
-    bandTitle: { fontSize: 34, lineHeight: 40, fontWeight: '700', letterSpacing: -0.5 },
+    bandText: { position: 'absolute', left: metrics.gutter, top: BAND.textTop, width: 560 },
+    bandInfo: { marginTop: 16 },
+    bandStory: { marginTop: 20 },
+    bandTitle: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.5 },
     tvList: { position: 'absolute', top: BAND.list, left: 0, right: 0, bottom: 0 },
     divider: { width: 1, height: 22, alignSelf: 'center', marginHorizontal: 4 },
+    cardsTv: { marginTop: -36, flexGrow: 0 },
+    // Room for the focused card's grow and glow, which the row would clip; pulled up under the title.
+    cardsTvBody: { gap: 24, paddingHorizontal: metrics.gutter, paddingVertical: 48 },
+    cardTv: { width: CARD.w },
+    cardTvPicture: { width: CARD.w, height: CARD.h, borderRadius: 8, overflow: 'hidden', justifyContent: 'flex-end' },
+    cardTvTrack: { height: 4, backgroundColor: 'rgba(255,255,255,0.25)' },
+    cardTvFill: { height: 4, backgroundColor: '#fff' },
+    cardTvName: { marginTop: metrics.space.sm, fontWeight: '600' },
     flex: { flex: 1 },
     center: { textAlign: 'center' },
     firstRun: { flex: IS_TV ? 1 : undefined, marginTop: IS_TV ? 0 : 120, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: IS_TV ? 120 : 32 },

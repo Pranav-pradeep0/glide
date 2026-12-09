@@ -21,7 +21,7 @@ describe('focusColors', () => {
 describe('pictureOpacity', () => {
     it('dims the rest of the row while one picture has focus', () => {
         expect(pictureOpacity('a', 'a')).toBe(1);
-        expect(pictureOpacity('a', 'b')).toBe(0.5);
+        expect(pictureOpacity('a', 'b')).toBe(0.45);
     });
 
     it('dims nothing when the row has no focus', () => {
@@ -34,7 +34,7 @@ describe('tvGrow', () => {
 
     it('grows buttons 6% and pictures 8%', () => {
         expect(tvGrow('fill', base)).toBe(1.06);
-        expect(tvGrow('picture', base)).toBe(1.08);
+        expect(tvGrow('picture', base)).toBe(1.2);
     });
 
     it('keeps full-width rows and the side rail still', () => {
