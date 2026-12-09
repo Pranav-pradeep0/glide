@@ -637,6 +637,12 @@ choice); still to do with the owner present.
     "Discover films and shows", the line, Add addon (opens Addons with the add sheet; TV focused) and
     Learn more (opens Addons, whose card explains them), "You can hide Discover in Settings › Addons."
     Phone keeps the "Discover" heading above it; TV centres it.
+  - B9 built (board 6, `RecentsHero.tsx`): Recents leads with the last unfinished video. Phone: a
+    300-high card (picture, where it came from, More, "Continue watching", title, Resume with "N min
+    left", Start over), then the sort bar and the list. TV: the picture at right, Resume (focused),
+    Start over, More, then a "Recently watched" row. Start over is a new player param (`startOver`)
+    that skips the saved position. Open point: TV drops the sort and grid/list toggle when there is
+    something to continue (the board has none); with nothing to continue the old list stays.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

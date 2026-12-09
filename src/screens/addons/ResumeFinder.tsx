@@ -71,7 +71,7 @@ function ResumeFinder({ navigation, route }: Props) {
 
     const slow = useAfter(true, SLOW_MS);
     const a = e?.addon;
-    const at = e?.lastPausedPosition ?? 0;
+    const at = route.params.startOver ? 0 : e?.lastPausedPosition ?? 0;
     const season = video?.season ?? a?.season;
     const episode = video?.episode ?? a?.episode;
     return (

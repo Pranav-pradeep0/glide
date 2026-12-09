@@ -168,6 +168,8 @@ export type RootStackParamList = {
         isExternalOpen?: boolean;
         // Seconds: the opening app's resume point (Stremio's)
         startPosition?: number;
+        // Start over: play from the beginning, not where it stopped
+        startOver?: boolean;
         external?: ExternalOpen;
         // Started from a folder's "Play all": plays through even with auto-play next off
         playAll?: boolean;

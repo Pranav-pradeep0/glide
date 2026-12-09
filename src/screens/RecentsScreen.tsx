@@ -16,9 +16,11 @@ import { IconButton, Segmented, showDialog, SortButton } from '@/components/ui';
 import { RecentMusicList } from '@/components/RecentMusicList';
 import { Pager } from '@/components/Pager';
 import {
-    AmbientBackdrop, ContinueCard, EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
-    deleteVideo, getRelativeTime, joinMeta, listContentStyle, progressOf, shareVideo, timeLabel,
+    AmbientBackdrop, EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
+    deleteVideo, getRelativeTime, joinMeta, listContentStyle, progressOf, shareVideo,
 } from '@/components/VideoRow';
+import { leftLine, RecentsHero, TvRecents } from '@/components/RecentsHero';
+import { isAddonKey } from '@/services/addons/play';
 import { metrics } from '@/theme/theme';
 import { isFinished } from '@/utils/playbackResume';
 import { IS_TV } from '@/utils/tv';
@@ -101,6 +103,16 @@ export default function RecentsScreen() {
         NavigationService.handleVideoNavigation(navigation, video.videoPath, replayParams(video));
     }, [navigation]);
 
+    // The lead's Resume and Start over play at once (no video page in between); an addon title's
+    // player finds last time's source first.
+    const playNow = useCallback((video: VideoHistoryEntry, startOver: boolean) => {
+        if (isAddonKey(video.videoPath) || NavigationService.isNetworkStream(video.videoPath)) {
+            NavigationService.handleVideoNavigation(navigation, video.videoPath, { ...replayParams(video), startOver });
+        } else {
+            navigation.navigate('VideoPlayer', { videoPath: video.videoPath, contentUri: video.contentUri, ...replayParams(video), startOver });
+        }
+    }, [navigation]);
+
     const handleOpenOptions = useCallback((video: VideoHistoryEntry) => {
         setSelectedVideo(video);
         setOptionsVisible(true);
@@ -141,7 +153,7 @@ export default function RecentsScreen() {
     const pad = listContentStyle(grid).paddingHorizontal;
 
     const metaFor = useCallback((item: VideoHistoryEntry) => joinMeta(
-        timeLabel(item.duration, item.lastPausedPosition),
+        leftLine(item),
         sortBy === 'views'
             ? `${item.viewCount} view${item.viewCount === 1 ? '' : 's'}`
             : getRelativeTime(item.lastWatchedTime),
@@ -174,27 +186,15 @@ export default function RecentsScreen() {
     const sort = <SortButton options={SORT_OPTIONS} value={sortBy} onChange={setSortBy} />;
     const header = (
         <View style={{ marginHorizontal: -pad }}>
-            {/* With a video to continue, the sort sits on its title's line: no row just for it. */}
-            {!hero && <View style={styles.filterBar}>
-                <View style={styles.chipScroll} />
-                {sort}
-            </View>}
+            {/* The last unfinished video leads (board page 6): Resume and Start over. */}
             {hero && <>
-                <SectionTitle title="Continue watching">{sort}</SectionTitle>
-                <ContinueCard
-                    item={hero}
-                    path={hero.videoPath}
-                    name={hero.videoName}
-                    meta={timeLabel(hero.duration, hero.lastPausedPosition) ?? ''}
-                    progress={progressOf(hero.duration, hero.lastPausedPosition)}
-                    thumbnailTime={hero.stopFrameMs}
-                    source
-                    onPress={handleVideoPress}
-                    onMore={handleOpenOptions}
-                    preferFocus
-                />
+                <RecentsHero entry={hero} onResume={() => playNow(hero, false)} onStartOver={() => playNow(hero, true)} onMore={() => handleOpenOptions(hero)} />
                 <View style={styles.heroGap} />
             </>}
+            <View style={styles.filterBar}>
+                <View style={styles.chipScroll} />
+                {sort}
+            </View>
         </View>
     );
 
@@ -231,6 +231,37 @@ export default function RecentsScreen() {
         />
     ));
     const renderMusic = () => <RecentMusicList />;
+
+    const options = (
+        <VideoOptionsBottomSheet
+            visible={optionsVisible}
+            video={selectedVideo}
+            onClose={() => setOptionsVisible(false)}
+            onPlay={() => selectedVideo && handleVideoPress(selectedVideo)}
+            // A share or an app link: nothing on this device to share or delete.
+            onShare={selectedLocal ? () => shareVideo(selectedVideo.contentUri ?? selectedVideo.videoPath) : undefined}
+            onDelete={selectedLocal ? handleDelete : undefined}
+            onClearHistory={handleClearHistoryItem}
+        />
+    );
+
+    // TV with a video to continue (board 6 tv-recents): the TV page layout, Recently watched below.
+    if (IS_TV && hero) {
+        return (
+            <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+                <TvRecents
+                    entry={hero}
+                    rest={history.filter(e => e !== hero)}
+                    onResume={() => playNow(hero, false)}
+                    onStartOver={() => playNow(hero, true)}
+                    onMore={() => handleOpenOptions(hero)}
+                    onOpen={handleVideoPress}
+                    onMoreFor={handleOpenOptions}
+                />
+                {options}
+            </View>
+        );
+    }
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
@@ -269,16 +300,7 @@ export default function RecentsScreen() {
                 />
             )}
 
-            <VideoOptionsBottomSheet
-                visible={optionsVisible}
-                video={selectedVideo}
-                onClose={() => setOptionsVisible(false)}
-                onPlay={() => selectedVideo && handleVideoPress(selectedVideo)}
-                // A share or an app link: nothing on this device to share or delete.
-                onShare={selectedLocal ? () => shareVideo(selectedVideo.contentUri ?? selectedVideo.videoPath) : undefined}
-                onDelete={selectedLocal ? handleDelete : undefined}
-                onClearHistory={handleClearHistoryItem}
-            />
+            {options}
         </View>
     );
 }

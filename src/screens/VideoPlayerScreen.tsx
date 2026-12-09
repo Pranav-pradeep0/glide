@@ -136,6 +136,8 @@ type RouteParams = {
     fromPip?: boolean;
     /** Opened by Previous: the screen slides in from the left. */
     previous?: boolean;
+    /** Start over: from the beginning, not where it stopped. */
+    startOver?: boolean;
 };
 
 type Props = {
@@ -194,6 +196,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         videoSort,
         fromPip,
         addon,
+        startOver,
     } = route.params;
 
     // "The.Boys.S05E04.1080p" → "The Boys" + "S5 E4", as in the library.
@@ -351,7 +354,8 @@ export default function VideoPlayerScreen({ route }: Props) {
         const history = inExternalPlayer && NavigationService.isNetworkStream(videoPath) ? null : getVideoHistory(historyPath, videoName);
         if (history) {
             return {
-                resumePosition: getResumablePosition(
+                // Start over (Recents, the video page): from the beginning, the rest as last time.
+                resumePosition: startOver ? null : getResumablePosition(
                     history.lastPausedPosition,
                     history.duration
                 ),
@@ -371,7 +375,7 @@ export default function VideoPlayerScreen({ route }: Props) {
             };
         }
         return { resumePosition: null };
-    }, [videoPath, historyPath, videoName, getVideoHistory, inExternalPlayer]);
+    }, [videoPath, historyPath, videoName, getVideoHistory, inExternalPlayer, startOver]);
 
     // Get initial state once
     const {

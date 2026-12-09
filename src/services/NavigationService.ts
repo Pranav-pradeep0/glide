@@ -44,7 +44,7 @@ export class NavigationService {
                 if (r.sheet && !isChannel(entry.addon)) {
                     // The film page goes under it, so Back (and Cancel) land there, as before.
                     navigation.navigate('Title', { ...r, sheet: undefined });
-                    navigation.navigate('VideoPlayer', { videoPath: '', videoName: entry.addon.title, find: { type: r.type, id: r.id, videoId: r.sheet.videoId, preview: r.preview } });
+                    navigation.navigate('VideoPlayer', { videoPath: '', videoName: entry.addon.title, startOver: extraParams.startOver, find: { type: r.type, id: r.id, videoId: r.sheet.videoId, preview: r.preview } });
                 } else {
                     navigation.navigate('Title', r);
                 }
