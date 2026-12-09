@@ -1,7 +1,7 @@
 # What's next (as of 2026-12-09 evening) — read this when the owner asks "what's next"
 
 Done (late 2026-12-09): Resuming question, line under Resume, TV search Down fix (not seen on the TV),
-Session 4 leftovers. Waiting: the owner's OK on the More menu mockups (board page 6), then build it.
+Session 4 leftovers. More menu built (phone checked). TV check of search Down and the More panel when the owner says so.
 
 ## Needs the TV (only when the owner says so at that moment)
 - Check TV Discover B: glow (50, lighter), centred focus, focused row scrolls up whole, round Search + chips, glow neighbours pre-drawn.

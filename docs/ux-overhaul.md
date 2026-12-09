@@ -741,8 +741,11 @@ choice); still to do with the owner present.
     `Loader` always says "Loading" (bare spinners in catalog paging, title loading, Telegram use it).
   - More on addon pages and cards: mocked on board page 6 ("More on addon films and series
     (proposal)": TV page + side panel, phone page + sheet, phone Continue watching card). Menu:
-    Start over, Mark as watched (unwatched when watched), Remove from Recents. **Waiting for the
-    owner's OK; no code yet.**
+    Start over, Mark as watched (unwatched when watched), Remove from Recents. Approved by the owner
+    ("Start over" also replaces "Play from start" in the local-video menu) and built: the shared
+    `VideoOptionsBottomSheet` shows only those three for an addon title (TV: the side panel, starting
+    on Start over); More shows once the title's Resume video has been played. Seen on the phone (card
+    and film page; Start over started at 0:00). TV not checked.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
