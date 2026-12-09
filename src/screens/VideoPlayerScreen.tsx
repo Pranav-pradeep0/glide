@@ -2284,8 +2284,8 @@ export default function VideoPlayerScreen({ route }: Props) {
                 </View>
             )}
 
-            {/* Resumed: it plays at once; Start over and Recap for a few seconds (board page 2). */}
-            {!pipPresentationActive && !noResume && resumeModalVisible && started && !upNextShown && !recapVisible && resumeModalData && (
+            {/* Resumed: it plays at once; Start over and Recap for a few seconds (board page 2). Under an open panel it hides. */}
+            {!pipPresentationActive && !noResume && resumeModalVisible && started && !upNextShown && !recapVisible && !anyPanelOpen(ui.state) && resumeModalData && (
                 <ResumedCard
                     at={resumeModalData.formattedTime}
                     line={[displayTitle.detail, displayTitle.title].filter(Boolean).join(' · ')}

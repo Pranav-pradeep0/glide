@@ -19,7 +19,7 @@ import { isAbortError } from '../utils/network';
 import { LANGUAGES } from '../utils/languages';
 import { VerticalSlider } from './VerticalSlider';
 import { Button, Chip, IconButton, ListGroup, ListRow, Segmented } from './ui';
-import { PanelRow } from './VideoPlayer/PanelRow';
+import { PANEL_ROW_BLEED, PanelRow } from './VideoPlayer/PanelRow';
 import { audioFormat } from '@/utils/audioFormat';
 import { SidePanel } from './VideoPlayer/SidePanel';
 import { TvStepper } from './ui/TvStepper';
@@ -730,7 +730,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         const presetName = props.equalizerPreset === 'custom' ? 'Custom' : (preset ? preset.name : 'Flat');
         const bands = props.equalizerPreset === 'custom' || !preset ? (props.equalizerBands ?? []) : preset.values;
         return (
-            <ScrollView contentContainerStyle={styles.pad} showsVerticalScrollIndicator={false}>
+            <ScrollView style={styles.bleed} contentContainerStyle={styles.pad} showsVerticalScrollIndicator={false}>
                 <ListGroup inset onPlayer style={styles.group}>
                     <ListRow
                         title="Volume leveler"
@@ -808,7 +808,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
     };
 
     const renderSearchOptions = () => (
-        <ScrollView contentContainerStyle={styles.pad} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView style={styles.bleed} contentContainerStyle={styles.pad} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <Text style={styles.label}>Name</Text>
             <View style={styles.input}>
                 <TextInput
@@ -911,7 +911,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
     );
 
     const scroll = (children: React.ReactNode) => (
-        <ScrollView contentContainerStyle={styles.pad} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <ScrollView style={styles.bleed} contentContainerStyle={styles.pad} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             {children}
         </ScrollView>
     );
@@ -994,7 +994,9 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
 });
 
 const styles = StyleSheet.create({
-tabBar: { marginTop: metrics.space.xs, marginBottom: metrics.space.xs },    content: { flex: 1 },    pad: { paddingBottom: metrics.space.xl },    group: { marginTop: metrics.space.md },
+tabBar: { marginTop: metrics.space.xs, marginBottom: metrics.space.xs },    content: { flex: 1 },    pad: { paddingBottom: metrics.space.xl, paddingHorizontal: PANEL_ROW_BLEED },
+    // The list reaches 12 into the panel's padding, so the rows' rounded edges aren't clipped square.
+    bleed: { marginHorizontal: -PANEL_ROW_BLEED },    group: { marginTop: metrics.space.md },
     // The panel's body already has the gutter; the rows bleed 12 into it, so text lines up with the title.
     rows: { marginTop: metrics.space.md },
     section: { fontSize: 11 * TV_SCALE, lineHeight: 16 * TV_SCALE, fontWeight: '600', letterSpacing: 1, textTransform: 'uppercase', color: colors.textTertiary, marginBottom: 2 },    rowBody: { flex: 1, gap: 2 },
