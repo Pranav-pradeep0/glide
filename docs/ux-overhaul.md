@@ -719,6 +719,14 @@ choice); still to do with the owner present.
     border; focus = 12% bigger, lift shadow, poster-colour glow, others dimmed. Poster titles
     centred, Continue watching titles left. Gaps on a 4 dp grid (B: 16/20/48/12/32; A:
     24/28/48/12). **Waiting for the owner to pick A or B**; no app code until then.
+  - **TV poster focus, approved (owner, 2026-12-09): "Squircle, 60"** (board: "TV Discover: how the
+    selected poster stands out"). Selected poster 1.2×, lifted 4 dp, name under it. Others brightness
+    45%, saturation 50%; card corners 8 dp. Glow = blurred copy of the poster (decode tiny once, no
+    live blur): saturation 3×, brightness 1.9×, blur 37 dp, opacity 100%, size 1.37× the poster,
+    corner radius 18 dp before scaling, edge softened 15 dp. Row padding: 48 dp sides, 64 above,
+    56 below, so the glow never clips. Resuming-screen "Previously selected source doesn't work.
+    Switch to {source}?" (Yes / Sources / X = source list) mocked on the board; replaces the spinner
+    on the Resuming screen when last time's copy fails or stalls; not yet approved to build.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
