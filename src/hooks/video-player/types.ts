@@ -572,13 +572,13 @@ export function findActiveBookmarkId(
     return bestId;
 }
 
-/** Seconds to MM:SS, or H:MM:SS from an hour up. */
+/** Seconds to M:SS ("0:27"), or H:MM:SS from an hour up. */
 export const formatTime = (seconds: number): string => {
-    if (!isFinite(seconds) || seconds < 0) { return '00:00'; }
+    if (!isFinite(seconds) || seconds < 0) { return '0:00'; }
     const hrs = Math.floor(seconds / 3600);
     const mins = Math.floor((seconds % 3600) / 60);
     const secs = Math.floor(seconds % 60);
-    const mm = mins < 10 ? `0${mins}` : `${mins}`;
+    const mm = hrs > 0 && mins < 10 ? `0${mins}` : `${mins}`;
     const ss = secs < 10 ? `0${secs}` : `${secs}`;
     return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
 };

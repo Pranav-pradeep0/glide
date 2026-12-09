@@ -41,7 +41,7 @@ const CHAPTER_BUBBLE_WIDTH = 168;
 /** Native snaps the place to the live point within about a segment: any gap left means behind. */
 const LIVE_SLACK = 1;
 
-/** "1:02:03" / "02:03"; -1 is the "no duration yet" sentinel. */
+/** "1:02:03" / "2:03"; -1 is the "no duration yet" sentinel. */
 const formatClock = (val: number) => {
     'worklet';
     if (val < 0) {return '--:--';}
@@ -54,7 +54,7 @@ const formatClock = (val: number) => {
         const mm = m % 60;
         return `${h}:${mm < 10 ? `0${mm}` : mm}:${ss}`;
     }
-    return `${m < 10 ? `0${m}` : m}:${ss}`;
+    return `${m}:${ss}`;
 };
 
 /** "+7:27" / "-0:45". */

@@ -84,13 +84,13 @@ import { AudioTrack } from '../src/types';
 describe('Audio Player Utilities and Store', () => {
     describe('formatDuration for audio tracks', () => {
         it('formats zero or negative durations cleanly', () => {
-            expect(formatDuration(0)).toBe('00:00');
-            expect(formatDuration(-10)).toBe('00:00');
+            expect(formatDuration(0)).toBe('0:00');
+            expect(formatDuration(-10)).toBe('0:00');
         });
 
         it('formats MM:SS correctly for songs under an hour', () => {
-            expect(formatDuration(45)).toBe('00:45');
-            expect(formatDuration(215)).toBe('03:35');
+            expect(formatDuration(45)).toBe('0:45');
+            expect(formatDuration(215)).toBe('3:35');
             expect(formatDuration(3599)).toBe('59:59');
         });
 
