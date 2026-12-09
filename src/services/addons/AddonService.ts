@@ -166,16 +166,20 @@ export const AddonService = {
 
     /** Title details: the first addon (user order) with an answer wins; null if none (5.3). */
     async meta(type: string, id: string, signal?: AbortSignal): Promise<{ meta: Meta; addonId: string } | null> {
+        // A series answer without episodes (a catalog addon's thin copy) yields to a later addon's
+        // full one; it's still used when no addon has episodes.
+        let thin: { meta: Meta; addonId: string } | null = null;
         for (const addon of (await active()).filter(a => handles(a.manifest, 'meta', type, id))) {
             try {
                 const json = await cachedJson(resourceUrl(addon.base, 'meta', type, id), addon.base, TIMEOUTS.meta, signal);
                 const meta = parseMeta(json);
-                if (meta) { return { meta, addonId: addon.id }; }
+                if (meta && (type !== 'series' || meta.videos.length > 0)) { return { meta, addonId: addon.id }; }
+                if (meta) { thin ??= { meta, addonId: addon.id }; }
             } catch (e) {
                 if (signal?.aborted) { throw e; }
             }
         }
-        return null;
+        return thin;
     },
 
     /**

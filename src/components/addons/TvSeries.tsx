@@ -77,7 +77,7 @@ export function TvSeries({ meta, info, picture, button, loading, onMain, saved, 
     const episodes = seasonEpisodes(meta, season);
     // Specials first in the column (board: "the column scrolls, Specials first").
     const column = seasons.includes(0) ? [0, ...seasons.filter(s => s !== 0)] : seasons;
-    const runtime = 'runtime' in meta && meta.runtime && /^\d+\s*min/i.test(meta.runtime) ? `${parseInt(meta.runtime, 10)} min` : undefined;
+    const runtime = runtimeOf(meta);
     const count = episodes.length;
 
     return (
@@ -182,6 +182,10 @@ export function TvSeries({ meta, info, picture, button, loading, onMain, saved, 
         </View>
     );
 }
+
+/** "51 min" from the addon's runtime ("51 min", "51min"); undefined for any other form. */
+export const runtimeOf = (meta: Meta | MetaPreview) =>
+    'runtime' in meta && meta.runtime && /^\d+\s*min/i.test(meta.runtime) ? `${parseInt(meta.runtime, 10)} min` : undefined;
 
 /** One episode: picture, "2. Name", length and time left (or Watched), two lines of story. */
 function Episode({ video: v, entry: e, runtime, leftTo, onFocus, onPress }: {

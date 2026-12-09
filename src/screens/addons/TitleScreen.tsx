@@ -11,9 +11,9 @@ import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, focusColors, Gradient, IconButton, ListGroup, ListRow, MenuChip, ResumeButton, Sheet, Touchable } from '@/components/ui';
-import { EmptyState, ProgressLine, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
+import { EmptyState, ProgressLine, joinMeta, progressOf } from '@/components/VideoRow';
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
-import { TvSeries } from '@/components/addons/TvSeries';
+import { runtimeOf, TvSeries } from '@/components/addons/TvSeries';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
@@ -33,7 +33,7 @@ import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
-import { isFinished } from '@/utils/playbackResume';
+import { isFinished, minutesLabel, minutesLeft } from '@/utils/playbackResume';
 import { IS_TV } from '@/utils/tv';
 import { imageSource } from '@/services/addons/http';
 
@@ -80,7 +80,9 @@ export default function TitleScreen({ navigation, route }: Props) {
     useEffect(() => {
         const abort = new AbortController();
         const none = () => {
-            setDetails(d => d && { ...d, loading: false });
+            // A series' row item has no episodes: kept, the page took it for a film (a Play that
+            // asks for the series id). Dropped, the page says it couldn't load the title.
+            setDetails(d => (kind === 'series' && !(d && 'videos' in d.meta && d.meta.videos.length) ? null : d && { ...d, loading: false }));
             setFailed(true);
         };
         AddonService.meta(kind, id, abort.signal).then(
@@ -225,14 +227,16 @@ export default function TitleScreen({ navigation, route }: Props) {
     const cast = credits(meta);
     const filmLoading = !filmSources.answers || filmSources.answers.some(a => a.state === 'loading');
     const count = 'videos' in meta ? meta.videos.length : 0;
-    const info = joinMeta(
-        meta.releaseInfo,
-        typeLabel(meta.type),
-        !film && `${count} episode${count === 1 ? '' : 's'}`,
-        meta.genres.slice(0, 3).join(', '),
-        'runtime' in meta && meta.runtime,
-        meta.imdbRating && `★ ${meta.imdbRating}`,
-    );
+    // Board: a film "2012 · 12 min · Sci-fi · ★ 6.7", a series "2006–2015 · Series · 2 seasons · ★ 7.4".
+    // The star keeps its number on a wrap (no-break space).
+    const rating = meta.imdbRating && `★ ${meta.imdbRating}`;
+    const info = channel
+        ? joinMeta(meta.releaseInfo, typeLabel(meta.type), meta.genres.slice(0, 3).join(', '), rating)
+        : film
+            ? joinMeta(meta.releaseInfo, runtimeOf(meta), meta.genres[0], rating)
+            : joinMeta(meta.releaseInfo, typeLabel(meta.type),
+                seasonList.length > 0 ? `${seasonList.length} season${seasonList.length === 1 ? '' : 's'}` : `${count} episode${count === 1 ? '' : 's'}`,
+                rating);
 
     // TV film page (§12.8): the picture fills the right of the screen, faded to black at the left and
     // bottom; title, details, plot, then Play / Sources / Save and what Play plays. Its sources are
@@ -448,8 +452,10 @@ export default function TitleScreen({ navigation, route }: Props) {
         const e = history.get(historyKey(meta.type, v.id));
         const watched = !!e && isFinished(e.lastPausedPosition, e.duration);
         const progress = watched ? 1 : progressOf(e?.duration, e?.lastPausedPosition);
-        const when = v.released && /^\d{4}/.exec(v.released)?.[0];
-        const sub = watched ? joinMeta(when, 'Watched') : joinMeta(when, e && timeLabel(e.duration, e.lastPausedPosition));
+        // Board: "Watched · 10 min", "11 min · 6 min left", "15 min"; the year only without a length.
+        const length = e && e.duration > 0 ? minutesLabel(e.duration) : runtimeOf(meta);
+        const when = !length && v.released ? /^\d{4}/.exec(v.released)?.[0] : undefined;
+        const sub = watched ? joinMeta('Watched', length) : joinMeta(length ?? when, e && minutesLeft(e.lastPausedPosition, e.duration));
         const name = v.episode !== undefined ? `${v.episode}. ${v.title}` : v.title;
         return (
             <Touchable onPress={() => openSheet(v.id)} scaleTo={1} stateLayer accessibilityLabel={name} accessibilityHint={sub} style={styles.episode}>
@@ -481,6 +487,8 @@ export default function TitleScreen({ navigation, route }: Props) {
                 contentContainerStyle={{ paddingBottom: metrics.space.xxl + insets.bottom + metrics.overscanY }}
                 showsVerticalScrollIndicator={false}
             />
+            {/* Scrolled, the list ran under Back and Save (black circles on black): a fade keeps them clear. */}
+            {!IS_TV && <Gradient colors={['rgba(0,0,0,0.85)', 'rgba(0,0,0,0)']} style={[styles.topFade, { height: insets.top + 72 }]} pointerEvents="none" />}
             {!IS_TV && (
                 <IconButton
                     icon="arrow-left"
@@ -564,6 +572,7 @@ function SeasonButton({ meta, seasons: list, season, onChoose }: { meta: Meta | 
 }
 
 const styles = StyleSheet.create({
+    topFade: { position: 'absolute', left: 0, right: 0, top: 0 },
     resuming: { gap: metrics.space.md, padding: metrics.gutter },
     centerText: { textAlign: 'center' },
     flex: { flex: 1 },

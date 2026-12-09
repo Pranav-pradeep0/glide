@@ -15,6 +15,7 @@ import { playerColors } from '@/theme/colors';
 import { metrics, type } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
 import { formatDuration } from '@/utils/formatUtils';
+import { minutesLabel } from '@/utils/playbackResume';
 import { FilenameParser } from '@/utils/FilenameParser';
 import { Button, focusColors, Gradient, IconButton, IconName, showDialog, showSnackbar, Touchable } from '@/components/ui';
 import { MediaService } from '@/services/MediaService';
@@ -22,10 +23,10 @@ import { sourceOf } from '@/utils/videoSource';
 
 // ============= HELPERS =============
 
-/** "12:34 left" while partly watched; the full length is the thumbnail's badge. */
+/** "13 min left" while partly watched (board: episode rows); the full length is the thumbnail's badge. */
 export function timeLabel(duration: number, position = 0): string | undefined {
     if (duration > 0 && position > 0 && position < duration) {
-        return `${formatDuration(duration - position)} left`;
+        return `${minutesLabel(duration - position)} left`;
     }
     return undefined;
 }
