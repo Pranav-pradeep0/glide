@@ -185,7 +185,7 @@ export function TvSeries({ meta, info, picture, button, loading, onMain, saved, 
 
 /** "51 min" from the addon's runtime ("51 min", "51min"); undefined for any other form. */
 export const runtimeOf = (meta: Meta | MetaPreview) =>
-    'runtime' in meta && meta.runtime && /^\d+\s*min/i.test(meta.runtime) ? `${parseInt(meta.runtime, 10)} min` : undefined;
+    'runtime' in meta && meta.runtime && /^\d+\s*min/i.test(meta.runtime) ? minutesLabel(parseInt(meta.runtime, 10) * 60) : undefined;
 
 /** One episode: picture, "2. Name", length and time left (or Watched), two lines of story. */
 function Episode({ video: v, entry: e, runtime, leftTo, onFocus, onPress }: {
