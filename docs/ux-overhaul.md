@@ -516,6 +516,44 @@ then step 2 of the plan above (board parts 3, 5-9; the two design topics first).
 selection rule and the addon button into the shared parts with the next board part; then board
 parts 3, 5-9.
 
+**Session 2026-12-09 (owner away for most of it).** TV test of Recommended v2 skipped (owner's
+choice); still to do with the owner present.
+- **Research and audit**: `reports/Design best practices 2026-12-09.md` (skip/up-next overlays,
+  series pages, selection controls; sources linked) and `reports/selection-rule-audit-2026-12-09.md`
+  (every place in `src/` the lists rule touches, file:line, plus nine open questions).
+- **Board, updated (waiting for the owner's review):**
+  - Page 1b Series: seasons drawn to the lists rule (pill bar; TV chosen grey bold). New frames: TV
+    remote on the seasons (Season 2 white, its episodes show), TV/phone with many seasons, TV seasons
+    list. **Proposal from the research**: more than eight seasons → a "Season 3 ▾" button like the
+    addon button, opening a ticked list (Plex users find 20 seasons in a row unusable); six to eight
+    stay a chip row.
+  - Page 2b: **quieter prompts (proposal)**, after the owner's complaint that Skip intro / Up next
+    cover too much: one 40-high see-through pill (black 55%, thin white edge); Skip intro fades to
+    40% after 8 s and stays until the intro ends; Up next loses its picture card: one line "Next
+    episode in 8 s · S1 E3 · Sintel" over Watch credits / Play now, the countdown a fill sweeping
+    across Play now. TV: the pill has the remote (OK acts, Back hides it). No new words.
+  - Page 7: a sticky with the audit's answers (proposed): which control each place gets; Settings
+    cards keep wrapped chips; choose-as-you-move instant where nothing loads, 0.4 s wait where each
+    choice loads (Discover types, Telegram folders); **no addon button on search** (results already
+    come one row per addon; with no addon that can search, the empty state with Manage addons stays);
+    "Not responding · Retry" everywhere an addon fails (replacing "Not answering" and "Couldn't load").
+- **Built (b453540), the approved parts only:** tokens `strip` #2A2A2E, `stripChosen` #4A4A50,
+  `chosenFill` 7% white (light theme: #E4E4E8, #C8C8CE, 5% black). `Segmented` = the pill bar (solid
+  strip, 40 high, 15 words, optional counts `n`, `chooseOnFocus` for TV filters); `Chip` on the strip
+  (optional `count`); `ListRow` chosen = tick + bold + `chosenFill`. These reach every screen using
+  them (Settings, Recents, player panels, Discover). **Sources**: one list best first (ranked, then
+  dead links, then ruled-out ones), the addon first on each grey line (`sourcesView(..., addon)` →
+  `list`, `addon`, `addons`; `groups` gone); the quality filter is the pill bar (chip row past five);
+  "All addons ▾" in the header when two or more addons are asked, opening "Addons" (All addons first,
+  counts, tick; "Name · Not responding" + Retry; TV a side panel); the "Not answering" sections are
+  gone. **Seasons**: up to five, the pill bar beside Episodes (TV chooses as the remote moves); more,
+  a chip row under it. jest green (the owner's local zz-*-tmp tests were already stale).
+- **Not built yet:** the TV player still shows a chosen pill white and its focus as a ring (part 9
+  decides: the board's player panels use white focus); the TV series page itself (part 3) waits for
+  the owner's review of the updated frames; the proposals above.
+- **Test build:** 3.2.993 (`assembleBench`), for the owner's phone check of the strip, the sources
+  list, the Addons list and the season bar.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
