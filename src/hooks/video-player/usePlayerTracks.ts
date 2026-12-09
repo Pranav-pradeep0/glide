@@ -475,10 +475,12 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
         audioTracks.map((track) => ({
             index: track.id,
             type: 'audio' as const,
-            codec: 'audio',
-            language: track.name,
-            title: track.name,
-            isDefault: false,
+            codec: track.codec,
+            language: track.language,
+            title: track.label,
+            name: track.name,
+            channels: track.channels,
+            isDefault: !!track.isDefault,
         })),
         [audioTracks]
     );

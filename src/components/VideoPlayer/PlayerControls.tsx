@@ -20,7 +20,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
     PipIcon, AudioIcon, DownloadIcon, SubtitleIcon, BookmarkListIcon, VisualEnhancementIcon, OrientationLockIcon, NightModeIcon, SkipRingIcon, getResizeModeIcon, getResizeModeLabel, formatRate,
 } from './PlayerIcons';
-import { Button, Gradient, IconButton, Touchable } from '@/components/ui';
+import { Button, focusColors, Gradient, IconButton, Touchable } from '@/components/ui';
 import { haptic } from '@/native/HapticModule';
 import { CLOCK_24 } from '@/native/GlideNative';
 import { clockOf } from '@/utils/formatUtils';
@@ -448,10 +448,12 @@ const SkipButton: FC<{ seconds: number; forward?: boolean; onPress: () => void }
             accessibilityRole="button"
             accessibilityLabel={`${forward ? 'Forward' : 'Back'} ${seconds} seconds`}
         >
-            <Animated.View style={ringStyle}>
-                <SkipRingIcon size={32} forward={forward} />
-            </Animated.View>
-            <Text maxFontSizeMultiplier={metrics.playerFontScale} style={styles.jumpText}>{seconds}</Text>
+            {tvFocused => (<>
+                <Animated.View style={ringStyle}>
+                    <SkipRingIcon size={32} forward={forward} color={focusColors(colors, tvFocused).text} />
+                </Animated.View>
+                <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[styles.jumpText, { color: focusColors(colors, tvFocused).text }]}>{seconds}</Text>
+            </>)}
         </Touchable>
     );
 };
@@ -473,8 +475,10 @@ const GlyphButton: FC<{
         style={styles.glyph}
     >
         {/* On: the icon's filled form plus a dot under it. Quieter than a solid disc. */}
-        {children(colors.text)}
-        {active && <View style={styles.glyphDot} />}
+        {tvFocused => (<>
+            {children(focusColors(colors, tvFocused).text)}
+            {active && <View style={[styles.glyphDot, tvFocused && { backgroundColor: colors.onPrimary }]} />}
+        </>)}
     </Touchable>
 );
 
@@ -709,7 +713,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                         accessibilityLabel={`Playback speed ${formatRate(playbackRate)}`}
                         style={styles.speedChip}
                     >
-                        <Text maxFontSizeMultiplier={metrics.playerFontScale} style={styles.speedText}>{formatRate(playbackRate)}</Text>
+                        {tvFocused => <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[styles.speedText, { color: focusColors(colors, tvFocused).text }]}>{formatRate(playbackRate)}</Text>}
                     </Touchable>
                 )}
                 <IconButton
@@ -738,12 +742,14 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                 <View ref={playRef} collapsable={false}>
                     {/* TV: focused as it mounts, before Android hands the new screen's focus to its first view, the back arrow. */}
                     <Touchable onPress={onTogglePlayPause} onPlayer scaleTo={0.9} preferFocus style={[styles.play, IS_TV && styles.playTv]} accessibilityRole="button" accessibilityLabel={paused ? 'Play' : 'Pause'}>
-                        <Animated.View style={[styles.glyphLayer, playGlyphStyle]}>
-                            <Feather name="play" size={46} color={colors.text} />
-                        </Animated.View>
-                        <Animated.View style={[styles.glyphLayer, pauseGlyphStyle]}>
-                            <Feather name="pause" size={46} color={colors.text} />
-                        </Animated.View>
+                        {tvFocused => (<>
+                            <Animated.View style={[styles.glyphLayer, playGlyphStyle]}>
+                                <Feather name="play" size={46} color={focusColors(colors, tvFocused).text} />
+                            </Animated.View>
+                            <Animated.View style={[styles.glyphLayer, pauseGlyphStyle]}>
+                                <Feather name="pause" size={46} color={focusColors(colors, tvFocused).text} />
+                            </Animated.View>
+                        </>)}
                     </Touchable>
                 </View>
                 {showSeekButtons && !noSeekBar && (
@@ -765,8 +771,10 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                             </View>
                             {behind && onGoLive ? (
                                 <Touchable onPress={onGoLive} onPlayer hitSlop={8} accessibilityRole="button" accessibilityLabel="Go live" style={[styles.speedChip, styles.liveBadge]}>
-                                    <View style={[styles.liveDot, { backgroundColor: colors.textSecondary }]} />
-                                    <Text maxFontSizeMultiplier={metrics.playerFontScale} style={styles.speedText}>Go live</Text>
+                                    {tvFocused => (<>
+                                        <View style={[styles.liveDot, { backgroundColor: focusColors(colors, tvFocused).textSecondary }]} />
+                                        <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[styles.speedText, { color: focusColors(colors, tvFocused).text }]}>Go live</Text>
+                                    </>)}
                                 </Touchable>
                             ) : (
                                 <View style={styles.liveBadge} accessible accessibilityLabel="Live">

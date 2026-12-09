@@ -8,7 +8,7 @@ import { useThumbnail } from '@/hooks/useThumbnails';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { ProgressLine, progressOf } from '@/components/VideoRow';
 import { formatDuration } from '@/utils/formatUtils';
-import { Touchable } from '@/components/ui';
+import { focusColors, Touchable } from '@/components/ui';
 import { metrics, playerTheme, type } from '@/theme/theme';
 import { SidePanel } from './SidePanel';
 
@@ -56,6 +56,7 @@ const PlaylistItem = memo<{
             accessibilityLabel={isCurrent ? `${item.name}, now playing` : `Play ${item.name}`}
             accessibilityState={{ selected: isCurrent }}
         >
+            {tvFocused => (<>
             <View style={styles.thumbnail}>
                 {thumbnail ? (
                     <Image source={{ uri: thumbnail }} style={styles.thumbnailImage} resizeMode="cover" />
@@ -67,15 +68,16 @@ const PlaylistItem = memo<{
 
             <View style={styles.info}>
                 <Text
-                    style={styles.title}
+                    style={[styles.title, { color: focusColors(colors, tvFocused).text }]}
                     numberOfLines={2}
                     ellipsizeMode="tail"
                 >
                     {item.name}
                 </Text>
-                {!!duration && <Text style={styles.duration}>{duration}</Text>}
+                {!!duration && <Text style={[styles.duration, { color: focusColors(colors, tvFocused).textSecondary }]}>{duration}</Text>}
             </View>
-        {isCurrent && <Feather name="check" size={20} color={colors.primary} />}
+        {isCurrent && <Feather name="check" size={20} color={focusColors(colors, tvFocused).text} />}
+            </>)}
         </Touchable>
     );
 }, (prevProps, nextProps) => {

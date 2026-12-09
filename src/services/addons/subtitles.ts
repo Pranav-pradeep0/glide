@@ -74,6 +74,8 @@ export interface AddonSubtitleEntry {
     /** Charset for a non-UTF-8 file (`codePage`). */
     codePage?: string;
     sdh: boolean;
+    /** The language code the addon gave. */
+    lang?: string;
 }
 
 /** The addons' answers as the panel lists them: user order kept, same file only once. */
@@ -87,6 +89,6 @@ export function subtitleEntries(subs: (Subtitle & { addonName: string })[]): Add
         const n = (titles.get(`${s.addonName}\n${base}`) ?? 0) + 1;
         titles.set(`${s.addonName}\n${base}`, n);
         const title = n > 1 ? `${base} ${n}` : base;
-        return [{ name: `${title} · ${s.addonName}`, title, addonName: s.addonName, url: s.url, codePage: codePage(s.lang), sdh: isSdhSubtitle(s) }];
+        return [{ name: `${title} · ${s.addonName}`, title, addonName: s.addonName, url: s.url, codePage: codePage(s.lang), sdh: isSdhSubtitle(s), lang: s.lang }];
     });
 }

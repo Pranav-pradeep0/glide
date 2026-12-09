@@ -1866,8 +1866,12 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 putInt("id", id)
                 putString("name", audioTrackName(mediaTrackGroup.getFormat(index), id))
                 mediaTrackGroup.getFormat(index).language?.let { putString("language", it) }
-                // For the player's info line ("5.1").
-                mediaTrackGroup.getFormat(index).channelCount.takeIf { it > 0 }?.let { putInt("channels", it) }
+                // For the info line ("5.1") and the Audio panel's rows ("Dolby Digital 5.1", "Default").
+                val format = mediaTrackGroup.getFormat(index)
+                format.channelCount.takeIf { it > 0 }?.let { putInt("channels", it) }
+                format.sampleMimeType?.let { putString("codec", it) }
+                format.label?.let { putString("label", it) }
+                putBoolean("isDefault", format.selectionFlags and C.SELECTION_FLAG_DEFAULT != 0)
                 // The container's own track id: [id] is this list's order, which follows the
                 // renderers (an FFmpeg-decoded E-AC-3 lists after platform AAC), not the file's.
                 mediaTrackGroup.getFormat(index).id?.let { putString("formatId", it) }

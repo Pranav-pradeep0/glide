@@ -2,7 +2,7 @@
 import type { ColorScheme } from '@/theme/colors';
 
 /**
- * How a focused touchable shows it on a TV, off the player.
+ * How a focused touchable shows it on a TV (the player too).
  *  - fill: solid accent (white on dark) with dark text, a slight grow and a soft shadow.
  *  - picture: a poster or still grows; the rest of its PictureRow dims to half.
  *  - none: it draws its own focused look (the side rail).

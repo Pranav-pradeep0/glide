@@ -50,7 +50,7 @@ export interface PlayerLoadData {
     videoSize?: { height: number; width: number };
     /** HDR picture (PQ or HLG). */
     hdr?: boolean;
-    audioTracks?: Array<{ id: number; name: string; language?: string; isSelected?: boolean; formatId?: string; channels?: number }>;
+    audioTracks?: Array<NativeAudioTrack>;
     textTracks?: Array<{ id: number; name: string }>;
     subtitleTracks?: Array<{ id: number; name: string; language?: string; isDefault?: boolean }>;
     /** The container's chapters, by start; start in ms, title may be empty. */
@@ -98,6 +98,12 @@ export interface NativeAudioTrack {
     formatId?: string;
     /** Speaker channels: 6 is 5.1. */
     channels?: number;
+    /** The sample MIME type: audio/ac3, audio/mp4a-latm… */
+    codec?: string;
+    /** The container's track title ("Director commentary"). */
+    label?: string;
+    /** The file marks it as the default track. */
+    isDefault?: boolean;
 }
 
 /**

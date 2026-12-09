@@ -5,9 +5,17 @@ import { useAnimatedReaction, runOnJS } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
 import { VideoBookmark } from '@/types';
 import { findActiveBookmarkId } from '@/hooks/video-player/types';
-import { Button, IconButton, Touchable } from '@/components/ui';
+import { Button, IconButton } from '@/components/ui';
 import { metrics, playerTheme, type } from '@/theme/theme';
+import { PanelRow } from './PanelRow';
 import { SidePanel } from './SidePanel';
+
+/** "today", "yesterday", "2 days ago": calendar days, as the board says it. */
+export function savedWhen(at: number, now = Date.now()): string {
+    const day = (t: number) => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000; };
+    const days = Math.round(day(now) - day(at));
+    return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+}
 
 const { colors } = playerTheme;
 
@@ -28,10 +36,11 @@ interface BookmarkPanelProps {
 const BookmarkItem = memo<{
     bookmark: VideoBookmark;
     isActive: boolean;
+    divider: boolean;
     onSelect: (timestamp: number) => void;
     onDelete: (bookmarkId: string) => void;
     formatTime: (seconds: number) => string;
-}>(({ bookmark, isActive, onSelect, onDelete, formatTime }) => {
+}>(({ bookmark, isActive, divider, onSelect, onDelete, formatTime }) => {
     const handleSelect = useCallback(() => {
         onSelect(bookmark.timestamp);
     }, [bookmark.timestamp, onSelect]);
@@ -42,25 +51,21 @@ const BookmarkItem = memo<{
 
     const time = formatTime(bookmark.timestamp);
 
+    // Board 2c: the time in the left column, the name over when it was saved. Delete stays at the right.
     return (
         <View style={styles.row}>
-            <Touchable
-                onPress={handleSelect}
-                scaleTo={1}
-                stateLayer
-                onPlayer
-                style={styles.rowMain}
-                accessibilityRole="button"
-                accessibilityLabel={bookmark.label ? `Jump to ${time}, ${bookmark.label}` : `Jump to ${time}`}
-                accessibilityState={{ selected: isActive }}
-            >
-                <Text style={[styles.time, isActive && styles.timeActive]}>{time}</Text>
-                {!!bookmark.label && (
-                    <Text style={styles.label} numberOfLines={2} ellipsizeMode="tail">
-                        {bookmark.label}
-                    </Text>
-                )}
-            </Touchable>
+            <View style={styles.flex}>
+                <PanelRow
+                    lead={time}
+                    leadKind="time"
+                    title={bookmark.label}
+                    sub={`Saved ${savedWhen(bookmark.createdAt)}`}
+                    divider={divider}
+                    preferFocus={isActive}
+                    onPress={handleSelect}
+                    accessibilityLabel={bookmark.label ? `Jump to ${time}, ${bookmark.label}` : `Jump to ${time}`}
+                />
+            </View>
             <IconButton
                 icon="trash-2"
                 iconSize={16}
@@ -78,6 +83,7 @@ const BookmarkItem = memo<{
         prevProps.bookmark.timestamp === nextProps.bookmark.timestamp &&
         prevProps.bookmark.label === nextProps.bookmark.label &&
         prevProps.isActive === nextProps.isActive &&
+        prevProps.divider === nextProps.divider &&
         prevProps.onSelect === nextProps.onSelect &&
         prevProps.onDelete === nextProps.onDelete
     );
@@ -139,16 +145,20 @@ export const BookmarkPanel: React.FC<BookmarkPanelProps> = memo(({
                         <Button label="Add bookmark here" icon="bookmark" variant="primary" onPress={onAddBookmark} onPlayer style={styles.emptyButton} />
                     </View>
                 ) : (
-                    sortedBookmarks.map((bookmark) => (
+                    <>
+                    {sortedBookmarks.map((bookmark, i) => (
                         <BookmarkItem
                             key={bookmark.id}
                             bookmark={bookmark}
                             isActive={bookmark.id === activeBookmarkId}
+                            divider={i > 0}
                             onSelect={handleSelectAndClose}
                             onDelete={onDeleteBookmark}
                             formatTime={formatTime}
                         />
-                    ))
+                    ))}
+                    <Text style={styles.hint}>Add one from the bookmark button in the top bar.</Text>
+                    </>
                 )}
             </ScrollView>
         </SidePanel>
@@ -169,23 +179,13 @@ BookmarkPanel.displayName = 'BookmarkPanel';
 
 const styles = StyleSheet.create({
     scrollView: { flex: 1 },
-    scrollContent: { paddingBottom: metrics.space.xl },
+    scrollContent: { paddingBottom: metrics.space.xl, paddingHorizontal: metrics.gutter },
+    flex: { flex: 1 },
+    hint: { ...type.caption, color: colors.textTertiary, marginTop: metrics.space.sm },
     emptyState: { alignItems: 'center', paddingVertical: 64, paddingHorizontal: metrics.space.xl, gap: 6 },
     emptyText: { ...type.heading, color: colors.text },
     emptyButton: { marginTop: metrics.space.lg },
     emptySubtext: { ...type.body, color: colors.textSecondary, textAlign: 'center' },
     row: { flexDirection: 'row', alignItems: 'center' },
-    rowMain: {
-        flex: 1,
-        minHeight: 56,
-        justifyContent: 'center',
-        paddingVertical: metrics.space.md,
-        paddingHorizontal: metrics.space.xs,
-        borderRadius: metrics.radius.md,
-        gap: 2,
-    },
-    time: { ...type.row, color: colors.text, fontVariant: ['tabular-nums'] },
-    timeActive: { color: colors.primary },
-    label: { ...type.caption, color: colors.textSecondary },
     delete: { marginLeft: metrics.space.xs },
 });

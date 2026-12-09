@@ -2,7 +2,7 @@ import React, { FC } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { Feather } from '@react-native-vector-icons/feather';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
-import { Touchable } from '@/components/ui';
+import { focusColors, Touchable } from '@/components/ui';
 import { metrics, motion, playerTheme, type } from '@/theme/theme';
 import { HUD_PILL } from '@/theme/colors';
 
@@ -32,8 +32,10 @@ export const LockButton: FC<LockButtonProps> = ({ visible, onUnlock, top, left }
                 accessibilityLabel="Unlock screen"
                 style={styles.chip}
             >
-                <Feather name="lock" size={16} color={colors.text} />
-                <Text maxFontSizeMultiplier={metrics.playerFontScale} style={styles.text}>Tap to unlock</Text>
+                {tvFocused => (<>
+                    <Feather name="lock" size={16} color={focusColors(colors, tvFocused).text} />
+                    <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[styles.text, { color: focusColors(colors, tvFocused).text }]}>Tap to unlock</Text>
+                </>)}
             </Touchable>
         </Animated.View>
     );

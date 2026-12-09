@@ -52,9 +52,8 @@ import { RecapModal } from '@/components/VideoPlayer/RecapModal';
 import { clockTime } from '@/utils/formatUtils';
 import { qualityOfSize } from '@/services/addons/mkv';
 import { languageName } from '@/services/addons/subtitles';
+import { CHANNELS } from '@/utils/audioFormat';
 
-/** Speaker channels as the info line names them; stereo and mono go unsaid. */
-const CHANNELS: Record<number, string> = { 6: '5.1', 7: '6.1', 8: '7.1' };
 import { RESUMED_CARD_MS } from '@/hooks/video-player/useResumePlayback';
 import { getResumablePosition } from '@/utils/playbackResume';
 
@@ -1222,7 +1221,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         displayTitle.detail,
         picture.quality,
         picture.hdr && 'HDR',
-        CHANNELS[playingAudio?.channels ?? 0],
+        (playingAudio?.channels ?? 0) > 2 && CHANNELS[playingAudio!.channels!],
         playingAudio?.language && playingAudio.language !== 'und' && languageName(playingAudio.language),
         addon ? addon.addonName : albumName,
     );
@@ -2161,7 +2160,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     hapticsEnabled={!IS_TV && playMode === 'with-haptics' ? hapticsEnabled : undefined}
                     onToggleHaptics={!IS_TV && playMode === 'with-haptics' ? handleToggleHaptics : undefined}
                     onSetVideoEnhancementStrength={settingsHook.setVideoEnhancementStrength}
-                    audioValue={tracksHook.audioTracksForSelector.find(t => t.index === tracksHook.selectedAudioTrackId)?.title}
+                    audioValue={tracksHook.audioTracksForSelector.find(t => t.index === tracksHook.selectedAudioTrackId)?.name}
                     subtitleValue={tracksHook.subtitleTracksForSelector.find(t => t.index === tracksHook.selectedSubtitleTrackIndex)?.title ?? 'Off'}
                 />
             )}
@@ -2240,7 +2239,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     onSelectBookmark={bookmarksHook.jumpToBookmark}
                     onDeleteBookmark={bookmarksHook.deleteBookmark}
                     onAddBookmark={bookmarksHook.addBookmark}
-                    formatTime={formatTime}
+                    formatTime={clockTime}
                 />
             )}
 
@@ -2254,7 +2253,8 @@ export default function VideoPlayerScreen({ route }: Props) {
                     onClose={handleChapterPanelClose}
                     onBack={openedFromPlayback ? handleBackToPlayback : undefined}
                     onSeek={bookmarksHook.jumpToBookmark}
-                    formatTime={formatTime}
+                    formatTime={clockTime}
+                    duration={player.state.duration}
                 />
             )}
 

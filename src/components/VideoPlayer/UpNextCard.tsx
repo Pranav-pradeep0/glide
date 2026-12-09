@@ -100,7 +100,7 @@ export function UpNextCard({ name, path, image, endsAt, inCredits, onPlay, onDis
                 <Animated.View style={[styles.body, bodyStyle]}>
                     <View onLayout={onLayout} style={styles.inner}>
                         {onPlay
-                            ? <Touchable onPress={onPlay} onPlayer scaleTo={0.96} accessibilityRole="button" accessibilityLabel={`Play ${title} now`}>{still}</Touchable>
+                            ? <Touchable onPress={onPlay} onPlayer scaleTo={0.96} tvFocus="picture" accessibilityRole="button" accessibilityLabel={`Play ${title} now`}>{still}</Touchable>
                             : still}
                         <View style={styles.info}>
                             <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[type.caption, styles.heading]} numberOfLines={1}>
@@ -112,6 +112,7 @@ export function UpNextCard({ name, path, image, endsAt, inCredits, onPlay, onDis
                         </View>
                         {onPlay && (
                             <Touchable onPress={onPlay} onPlayer scaleTo={0.9} focusRingInside accessibilityRole="button" accessibilityLabel={`Play ${title} now`} style={styles.playTarget}>
+                                {tvFocused => (<>
                                 {endsAt !== null && (
                                     <Svg width={RING} height={RING} style={StyleSheet.absoluteFill}>
                                         <Circle cx={RING / 2} cy={RING / 2} r={RADIUS} stroke={colors.fill} strokeWidth={2.5} fill="none" />
@@ -119,7 +120,7 @@ export function UpNextCard({ name, path, image, endsAt, inCredits, onPlay, onDis
                                             cx={RING / 2}
                                             cy={RING / 2}
                                             r={RADIUS}
-                                            stroke={colors.text}
+                                            stroke={tvFocused ? colors.onPrimary : colors.text}
                                             strokeWidth={2.5}
                                             strokeLinecap="round"
                                             fill="none"
@@ -130,9 +131,10 @@ export function UpNextCard({ name, path, image, endsAt, inCredits, onPlay, onDis
                                         />
                                     </Svg>
                                 )}
-                                <View style={styles.playDisc}>
-                                    <Feather name="play" size={15} color={colors.background} style={styles.playGlyph} />
+                                <View style={[styles.playDisc, tvFocused && { backgroundColor: colors.onPrimary }]}>
+                                    <Feather name="play" size={15} color={tvFocused ? colors.primary : colors.background} style={styles.playGlyph} />
                                 </View>
+                                </>)}
                             </Touchable>
                         )}
                     </View>

@@ -657,6 +657,17 @@ choice); still to do with the owner present.
     names its folder there). The time row ends "· Ends at 22:41" in the device's 12/24-hour format
     (native `clock24`), counting the speed. Native API level 37 (load info `hdr`, audio `channels`).
     The controls are otherwise unchanged.
+  - C12 built (board 2c + page 7): one row for the player's panels (`PanelRow`, the sources row
+    layout): a left column, a line over a grey line, a note or ✓ at the right; chosen ticked, bold,
+    faintly filled. Subtitles: language left; source (addon, "Downloaded", track name) over the file
+    name; Off first; "Best match first" over addon and online lists; tabs with counts. Audio: language
+    left; format ("Dolby Digital 5.1", "Stereo · AAC", native now sends codec, label, default) over
+    the track's name and "Default"; the Effects tab is "Sound". Chapters: picture left, name over
+    "1:40 · 3 min 13 s", "Playing" with a bar on the current one (a stream: the time takes the
+    column). Bookmarks: time left, name over "Saved yesterday", the hint line; delete stays at the
+    right (the board has none; kept so delete isn't lost). TV focus in the player is now the white
+    fill, as off the player (chosen grey bold). Not yet seen on the TV. Not done: "Matches this
+    video", Original/Dubbed (the app can't tell them yet).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

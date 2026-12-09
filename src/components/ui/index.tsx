@@ -69,7 +69,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 interface TouchableProps extends Omit<PressableProps, 'style' | 'children'> {
     style?: StyleProp<AnimatedStyle<ViewStyle>>;
-    /** A function gets whether it holds the TV focus (always false on phones and the player), to switch its text to `focusColors`. */
+    /** A function gets whether it holds the TV focus (always false on phones), to switch its text to `focusColors`. */
     children?: React.ReactNode | ((tvFocused: boolean) => React.ReactNode);
     /** Scale while pressed; 1 turns it off (full-width rows use the ripple only). */
     scaleTo?: number;
@@ -79,7 +79,7 @@ interface TouchableProps extends Omit<PressableProps, 'style' | 'children'> {
     focusRingInside?: boolean;
     /** TV: take the D-pad focus when it mounts, e.g. a screen's first item. Only once, see below. */
     preferFocus?: boolean;
-    /** TV, off the player: how focus shows (focus.ts). The player keeps its ring. */
+    /** TV: how focus shows (focus.ts); the player too (board 2c: white focus). */
     tvFocus?: TvFocusStyle;
     onPlayer?: boolean;
     ref?: React.Ref<React.ComponentRef<typeof View>>;
@@ -107,8 +107,8 @@ export function Touchable({
     onPressIn, onPressOut, onLongPress, onFocus, onBlur, disabled, accessibilityRole = 'button', ...rest
 }: TouchableProps) {
     const { colors } = useUiTheme(onPlayer);
-    // The ring as before: phones (keyboard focus) and everything on the player.
-    const ring = !IS_TV || !!onPlayer;
+    // The ring as before on phones (keyboard focus). TV, the player included: the white fill.
+    const ring = !IS_TV;
     const mode = ring ? undefined : tvFocus;
     const row = useContext(PictureRowContext);
     const pictureId = useId();
@@ -304,8 +304,8 @@ export function Button({
     preferFocus, onPlayer, accessibilityLabel, style,
 }: ButtonProps) {
     const { colors } = useUiTheme(onPlayer);
-    // TV (off the player): only the focused control is white, so the main action is grey until focused (§12.8).
-    const tvGrey = IS_TV && !onPlayer;
+    // TV: only the focused control is white, so the main action is grey until focused (§12.8).
+    const tvGrey = IS_TV;
     const bg = variant === 'primary' ? (tvGrey ? colors.fillStrong : colors.primary) : variant === 'ghost' ? 'transparent' : colors.fill;
     const restFg = variant === 'primary' ? (tvGrey ? colors.text : colors.onPrimary)
         : variant === 'destructive' ? colors.error
@@ -363,7 +363,7 @@ export function ResumeButton({ label, sub, progress, onPress, loading, disabled,
     label: string; sub?: string; progress?: number; onPress: () => void; loading?: boolean; disabled?: boolean;
     preferFocus?: boolean; block?: boolean; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
     ref?: React.Ref<React.ComponentRef<typeof View>>; onFocus?: () => void; nextFocusDown?: number;
-    /** On the player: always white (the player keeps its own focus look). */
+    /** On the player (its colours). */
     onPlayer?: boolean;
     /** The player's smaller size (board: Recap, 56 TV / 50 phone). */
     compact?: boolean;
@@ -371,7 +371,7 @@ export function ResumeButton({ label, sub, progress, onPress, loading, disabled,
     const { colors } = useUiTheme(onPlayer);
     const off = !!(disabled || loading);
     const height = (IS_TV ? 60 : 58) - (compact ? 4 + (IS_TV ? 0 : 4) : 0);
-    const tvGrey = IS_TV && !onPlayer;
+    const tvGrey = IS_TV;
     return (
         <Touchable
             ref={ref}
@@ -502,9 +502,9 @@ export function Chip({ label, selected, onPress, icon, count, onPlayer, chooseOn
     const textStyle = useAnimatedStyle(() => ({
         color: interpolateColor(on.value, [0, 1], [colors.text, colors.onPrimary]),
     }));
-    // TV (off the player): plain colours, so the focus fill isn't overdrawn by the animated one;
+    // TV: plain colours, so the focus fill isn't overdrawn by the animated one;
     // selected is grey with bold text, as only the focused control is white (§12.8).
-    const tv = IS_TV && !onPlayer;
+    const tv = IS_TV;
     return (
         <Touchable
             onPress={onPress}
@@ -603,7 +603,7 @@ export function Segmented<K extends string>({ options, value, onChange, position
         sprung.value = withSpring(index, motion.spatial);
     }, [index, sprung]);
     const at = position ?? sprung;
-    const tv = IS_TV && !onPlayer;
+    const tv = IS_TV;
     const moving = useChooseOnFocus(chooseOnFocus);
 
     const [width, setWidth] = useState(0);
@@ -620,7 +620,7 @@ export function Segmented<K extends string>({ options, value, onChange, position
             accessibilityRole="tablist"
         >
             {/* Mounted once the width is known, with its colour: Fabric drops borderRadius when a background is added to an existing view. */}
-            {/* TV (off the player): the chosen segment is grey with bold text; only the focused one is white (§12.8). */}
+            {/* TV: the chosen segment is grey with bold text; only the focused one is white (§12.8). */}
             {width > 0 && <Animated.View style={[styles.segmentIndicator, { backgroundColor: tv ? colors.stripChosen : colors.primary }, indicatorStyle]} />}
             {options.map((o, i) => (
                 <Touchable

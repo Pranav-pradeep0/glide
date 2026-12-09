@@ -19,12 +19,14 @@ import { isAbortError } from '../utils/network';
 import { LANGUAGES } from '../utils/languages';
 import { VerticalSlider } from './VerticalSlider';
 import { Button, Chip, IconButton, ListGroup, ListRow, Segmented } from './ui';
+import { PanelRow } from './VideoPlayer/PanelRow';
+import { audioFormat } from '@/utils/audioFormat';
 import { SidePanel } from './VideoPlayer/SidePanel';
 import { TvStepper } from './ui/TvStepper';
 import { useAppStore } from '../store/appStore';
 import { IS_TV } from '../utils/tv';
 import type { AddonSubtitleEntry } from '../services/addons/subtitles';
-import { metrics, playerTheme, type as typo } from '@/theme/theme';
+import { metrics, playerTheme, TV_SCALE, type as typo } from '@/theme/theme';
 
 const { colors } = playerTheme;
 
@@ -502,54 +504,66 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
     }, [handleSearch]);
 
     // ---- Rows ----
-    // Grouped rows, the same as the Playback panel: options in rounded groups, the chosen one
-    // ticked, actions (browse, sync) in their own group with an icon and a chevron.
+    // Board 2c (the sources row layout): the language in the left column; the source or format over
+    // the file name or the track's role; the chosen one ticked, bold and faintly filled; Off first.
     const trackRow = (item: any, index: number) => {
         const language = languageName(item.language);
-        const title = item.title || language || `Track ${index + 1}`;
-        const detail = language && language.toLowerCase() !== title.toLowerCase() ? language : undefined;
+        const lead = language ?? `Track ${index + 1}`;
+        const selected = selectedTrackIndex === item.index;
+        const name = item.title && item.title.toLowerCase() !== language?.toLowerCase() ? item.title : undefined;
+        const title = type === 'audio' ? audioFormat(item.codec, item.channels) ?? name : name ?? language;
+        const sub = joinCaption(type === 'audio' && title !== name && name, item.isDefault && 'Default');
         return (
-            <ListRow
+            <PanelRow
                 key={item.index ?? `track-${index}`}
+                lead={lead}
                 title={title}
-                caption={joinCaption(detail, item.isDefault && 'Default')}
-                selected={selectedTrackIndex === item.index}
+                sub={sub}
+                selected={selected}
+                divider={index > 0}
                 onPress={() => {
                     onSelectTrack(item.index);
                     onClose();
                 }}
-                onPlayer
+                accessibilityLabel={joinCaption(lead, title, sub) ?? lead}
             />
         );
     };
 
-    const externalRow = (item: ExternalSubtitle, index: number) => (
-        <ListRow
-            key={`${item.name}-${index}`}
-            title={item.name}
-            caption={joinCaption(item.source === 'api' ? 'Downloaded' : item.source === 'beside' ? 'Next to the video' : item.source === 'opener' ? 'Sent with the video' : 'From your device', item.isSDH && 'SDH')}
-            selected={currentExternalName === item.name}
-            onPress={() => {
-                if (!onLoadExternalCues) {return;}
-                onLoadExternalCues(item.cues, item.name, item.isSDH);
-                onClose();
-            }}
-            onPlayer
-        />
-    );
-
-    const addonRow = (item: AddonSubtitleEntry) => {
-        const isLoading = downloadingId === item.name;
+    const externalRow = (item: ExternalSubtitle, index: number) => {
+        const from = item.source === 'api' ? 'Downloaded' : item.source === 'beside' ? 'Next to the video' : item.source === 'opener' ? 'Sent with the video' : 'From your device';
         return (
-            <ListRow
-                key={item.name}
-                title={item.title}
-                caption={joinCaption(item.addonName, item.sdh && 'SDH')}
+            <PanelRow
+                key={`${item.name}-${index}`}
+                title={joinCaption(item.isSDH && 'SDH', from)}
+                sub={item.name}
                 selected={currentExternalName === item.name}
+                divider={index > 0}
+                onPress={() => {
+                    if (!onLoadExternalCues) {return;}
+                    onLoadExternalCues(item.cues, item.name, item.isSDH);
+                    onClose();
+                }}
+                accessibilityLabel={joinCaption(from, item.name) ?? item.name}
+            />
+        );
+    };
+
+    const addonRow = (item: AddonSubtitleEntry, index: number) => {
+        const isLoading = downloadingId === item.name;
+        const language = item.lang ? languageName(item.lang) : undefined;
+        return (
+            <PanelRow
+                key={item.name}
+                lead={language}
+                title={joinCaption(item.sdh && 'SDH', item.addonName)}
+                sub={item.title.toLowerCase() !== language?.toLowerCase() ? item.title : undefined}
+                selected={currentExternalName === item.name}
+                divider={index > 0}
                 disabled={isLoading}
                 onPress={() => handleAddonSubtitle(item)}
-                trailing={isLoading ? <ActivityIndicator size="small" color={colors.text} /> : undefined}
-                onPlayer
+                renderTrailing={isLoading ? (c => <ActivityIndicator size="small" color={c.text} />) : undefined}
+                accessibilityLabel={item.name}
             />
         );
     };
@@ -558,35 +572,42 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         const isSDH = (item.sdhScore || 0) > 5 || item.hearingImpaired;
         const isDownloading = downloadingId === item.id;
         return (
-            <ListRow
+            <PanelRow
                 key={item.id ?? `online-${index}`}
+                lead={languageName(item.language)}
                 title={item.release || item.name}
-                caption={isSDH ? 'SDH' : undefined}
+                sub={isSDH ? 'SDH' : undefined}
+                divider={index > 0}
                 disabled={isDownloading}
                 onPress={() => handleDownloadSubtitle(item)}
-                trailing={isDownloading
-                    ? <ActivityIndicator size="small" color={colors.text} />
-                    : <Feather name="download" size={18} color={colors.textSecondary} />}
-                onPlayer
+                renderTrailing={c => (isDownloading
+                    ? <ActivityIndicator size="small" color={c.text} />
+                    : <Feather name="download" size={18} color={c.textSecondary} />)}
+                accessibilityLabel={item.release || item.name}
             />
         );
     };
 
-    /** A group of rows, or a quiet line saying why there are none. */
-    const group = (rows: React.ReactNode[], empty: string) => (rows.length > 0
-        ? <ListGroup inset onPlayer style={styles.group}>{rows}</ListGroup>
+    /** The rows, flat; "Best match first" over a ranked list; or a quiet line saying why there are none. */
+    const group = (rows: React.ReactNode[], empty: string, ranked?: boolean) => (rows.length > 0
+        ? (
+            <View style={styles.rows}>
+                {ranked && rows.length > 1 && <Text style={styles.section}>Best match first</Text>}
+                {rows}
+            </View>
+        )
         : <Text style={styles.emptyText}>{empty}</Text>);
 
     // ---- Pieces ----
     const offGroup = type === 'subtitle' ? (
-        <ListGroup inset onPlayer style={styles.group}>
-            <ListRow
-                title="Off"
+        <View style={styles.rows}>
+            <PanelRow
+                lead="Off"
                 selected={selectedTrackIndex === null && !currentExternalName}
                 onPress={handleTurnOffSubtitles}
-                onPlayer
+                accessibilityLabel="Off"
             />
-        </ListGroup>
+        </View>
     ) : null;
 
     const canSync = (selectedTrackIndex !== null && selectedTrackIndex !== undefined) || !!currentExternalName;
@@ -679,13 +700,16 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         </View>
     );
 
+    // With counts where there are any (board 2c: "Built-in 2", "Addons 9", "Tracks 4").
+    const count = (n: number) => (n > 0 ? n : undefined);
+    const files = externalSubtitles.filter(s => s.source !== 'addon').length;
     const tabs = type === 'audio'
-        ? [{ key: 'tracks', label: 'Tracks' }, { key: 'effects', label: 'Effects' }]
+        ? [{ key: 'tracks', label: 'Tracks', n: count(tracks.length) }, { key: 'effects', label: 'Sound' }]
         : [
-            { key: 'embedded', label: 'Built-in' },
-            ...(addonSubtitles.length > 0 ? [{ key: 'addons', label: 'Addons' }] : []),
-            { key: 'external', label: 'Files' },
-            { key: 'online', label: 'Online' },
+            { key: 'embedded', label: 'Built-in', n: count(tracks.length) },
+            ...(addonSubtitles.length > 0 ? [{ key: 'addons', label: 'Addons', n: count(addonSubtitles.length) }] : []),
+            { key: 'external', label: 'Files', n: count(files) },
+            { key: 'online', label: 'Online', n: count(searchResults.length) },
         ];
     const currentTab = type === 'audio' ? audioTab : activeTab;
 
@@ -915,7 +939,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
                     <>
                         {offGroup}
                         {noticeText}
-                        {group(addonSubtitles.map(addonRow), 'Your addons have no subtitles for this video')}
+                        {group(addonSubtitles.map(addonRow), 'Your addons have no subtitles for this video', true)}
                         {syncGroup}
                         {styleGroup}
                     </>,
@@ -943,6 +967,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
                             : group(
                                 searchResults.map(onlineRow),
                                 searchQuery.trim() ? 'No results. Try a different name.' : 'Search by movie or series name',
+                                true,
                             )}
                     </>,
                 );
@@ -969,7 +994,9 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
 });
 
 const styles = StyleSheet.create({
-tabBar: { marginTop: metrics.space.xs, marginBottom: metrics.space.xs },    content: { flex: 1 },    pad: { paddingBottom: metrics.space.xl },    group: { marginTop: metrics.space.md },    rowBody: { flex: 1, gap: 2 },
+tabBar: { marginTop: metrics.space.xs, marginBottom: metrics.space.xs },    content: { flex: 1 },    pad: { paddingBottom: metrics.space.xl },    group: { marginTop: metrics.space.md },
+    rows: { marginTop: metrics.space.md, paddingHorizontal: metrics.gutter },
+    section: { fontSize: 11 * TV_SCALE, lineHeight: 16 * TV_SCALE, fontWeight: '600', letterSpacing: 1, textTransform: 'uppercase', color: colors.textTertiary, marginBottom: 2 },    rowBody: { flex: 1, gap: 2 },
 
     notice: {
         ...typo.caption,
