@@ -651,6 +651,12 @@ choice); still to do with the owner present.
     right, Resume focused, Start over, Recap. Recap opens the player with `recap: true`, which opens
     the recap once the video and its subtitles are ready. Recap is off on TV in this app, so TV has no
     Recap button for now.
+  - C11 built (board 4 tv/phone-playing): the line under the player's title is now "S1 E2 · 1080p ·
+    HDR · 5.1 · English · Torrentio" (episode, quality from the picture size, HDR from the picture's
+    colour transfer, 5.1/6.1/7.1 from the playing audio track, its language, the addon; a device file
+    names its folder there). The time row ends "· Ends at 22:41" in the device's 12/24-hour format
+    (native `clock24`), counting the speed. Native API level 37 (load info `hdr`, audio `channels`).
+    The controls are otherwise unchanged.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

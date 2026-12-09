@@ -50,6 +50,11 @@ import { FloatingSyncPanel } from '@/components/FloatingSyncPanel';
 import { useSubtitleAutoSync } from '@/hooks/video-player/useSubtitleAutoSync';
 import { RecapModal } from '@/components/VideoPlayer/RecapModal';
 import { clockTime } from '@/utils/formatUtils';
+import { qualityOfSize } from '@/services/addons/mkv';
+import { languageName } from '@/services/addons/subtitles';
+
+/** Speaker channels as the info line names them; stereo and mono go unsaid. */
+const CHANNELS: Record<number, string> = { 6: '5.1', 7: '6.1', 8: '7.1' };
 import { RESUMED_CARD_MS } from '@/hooks/video-player/useResumePlayback';
 import { getResumablePosition } from '@/utils/playbackResume';
 
@@ -730,7 +735,10 @@ export default function VideoPlayerScreen({ route }: Props) {
     // The file's chapters, in seconds, for the seek bar. One chapter marks nothing, so none.
     const [chapters, setChapters] = React.useState<{ title: string; start: number }[]>([]);
     const coreHandleLoad = player.handleLoad;
+    // The picture's quality and HDR, for the line under the title.
+    const [picture, setPicture] = React.useState<{ quality?: string; hdr?: boolean }>({});
     const handleLoad = useCallback((data: PlayerLoadData) => {
+        setPicture({ quality: data.videoSize && qualityOfSize(data.videoSize.width, data.videoSize.height), hdr: data.hdr });
         const list = data.chapters ?? [];
         setChapters(list.length > 1
             ? list.map((c, i) => ({ title: c.title || `Chapter ${i + 1}`, start: c.start / 1000 }))
@@ -1207,6 +1215,17 @@ export default function VideoPlayerScreen({ route }: Props) {
     const handleToggleShake = useCallback(() => updateSettings({ shakeEnabled: !shakeEnabled }), [updateSettings, shakeEnabled]);
     const handleResumeRestart = useCallback(() => handleResumeModalAction('restart'), [handleResumeModalAction]);
     const handleResumeRecap = useCallback(() => handleResumeModalAction('recap'), [handleResumeModalAction]);
+    // Under the title (board page 4): "S1 E2 · 1080p · HDR · 5.1 · English · Torrentio"; a file on
+    // the device names its folder where an addon would be.
+    const playingAudio = tracksHook.audioTracks.find(t => t.id === tracksHook.selectedAudioTrackId);
+    const infoLine = joinMeta(
+        displayTitle.detail,
+        picture.quality,
+        picture.hdr && 'HDR',
+        CHANNELS[playingAudio?.channels ?? 0],
+        playingAudio?.language && playingAudio.language !== 'und' && languageName(playingAudio.language),
+        addon ? addon.addonName : albumName,
+    );
     const handleRecapStartOver = useCallback(() => {
         closeRecap();
         handleResumeModalAction('restart');
@@ -2001,7 +2020,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     // controls) has Cancel and All sources; switching has its own buttons.
                     showControls={controlsShown && !switching && !loading}
                     title={displayTitle.title}
-                    subtitle={joinMeta(displayTitle.detail, albumName) || undefined}
+                    subtitle={infoLine || undefined}
                     videoEnhancement={settingsHook.settings.videoEnhancement}
                     onToggleVideoEnhancement={IS_TV ? undefined : settingsHook.toggleVideoEnhancement}
                     onBack={handleGoBack}

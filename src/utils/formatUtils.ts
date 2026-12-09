@@ -12,6 +12,14 @@ export function formatFileSize(size: number): string {
 /**
  * Format duration in seconds to MM:SS or HH:MM:SS
  */
+/** A clock time as the device shows it: "22:41" or "10:41 PM". */
+export function clockOf(d: Date, h24: boolean): string {
+    const m = String(d.getMinutes()).padStart(2, '0');
+    if (h24) { return `${String(d.getHours()).padStart(2, '0')}:${m}`; }
+    const h = d.getHours() % 12 || 12;
+    return `${h}:${m} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+}
+
 export function formatDuration(seconds: number): string {
     if (!seconds || seconds < 0) {return '00:00';}
     const h = Math.floor(seconds / 3600);

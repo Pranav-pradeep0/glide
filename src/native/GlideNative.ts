@@ -6,6 +6,7 @@ const native = NativeModules.GlideNative as
     | {
           apiLevel?: number;
           lowMemory?: boolean;
+          clock24?: boolean;
           videoCaps?: VideoCaps;
           versionName?: string;
           versionCode?: number;
@@ -47,6 +48,9 @@ export function readClipboard(): Promise<string | null> {
 
 /** The APK's native API level, shown in Settings > Version. */
 export const NATIVE_API_LEVEL: number = native?.apiLevel ?? 1;
+
+/** The device clock shows 24-hour time ("22:41", not "10:41 PM"). */
+export const CLOCK_24: boolean = native?.clock24 ?? true;
 
 /** Low-memory mode (≤ 1.5 GB RAM): lighter caches and motion. Decided natively once per launch. */
 export const LOW_MEMORY: boolean = native?.lowMemory ?? false;

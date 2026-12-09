@@ -22,6 +22,8 @@ import {
 } from './PlayerIcons';
 import { Button, Gradient, IconButton, Touchable } from '@/components/ui';
 import { haptic } from '@/native/HapticModule';
+import { CLOCK_24 } from '@/native/GlideNative';
+import { clockOf } from '@/utils/formatUtils';
 import { metrics, motion, playerTheme, TV_SCALE, type } from '@/theme/theme';
 import { HUD_PILL } from '@/theme/colors';
 import { cutoutInset, type CutoutRect } from '@/utils/cutoutInset';
@@ -92,6 +94,21 @@ const ReanimatedText: React.FC<ReanimatedTextProps> = ({ value, formatter, style
         });
 
     return <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[styles.time, style]} numberOfLines={numberOfLines}>{text}</Text>;
+};
+
+/** " · Ends at 22:41": the clock time the video ends at this speed. Its own state, so only it
+ *  re-renders as the time left ticks. */
+const EndsAt: FC<{ remaining: SharedValue<number>; rate: number; live?: SharedValue<boolean> }> = ({ remaining, rate, live }) => {
+    const [left, setLeft] = useState(-1);
+    // Paused, the time left stands still but the clock doesn't.
+    const [, tick] = useState(0);
+    useEffect(() => { const id = setInterval(() => tick(n => n + 1), 30_000); return () => clearInterval(id); }, []);
+    useAnimatedReaction(
+        () => (!live || live.value ? Math.round(remaining.value) : null),
+        (next, prev) => { if (next !== null && next !== prev) { runOnJS(setLeft)(next); } });
+    if (left < 0) { return null; }
+    const ends = clockOf(new Date(Date.now() + (left / (rate || 1)) * 1000), CLOCK_24);
+    return <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[styles.time, styles.timeMuted]}>{` · Ends at ${ends}`}</Text>;
 };
 
 // ============================================================================
@@ -769,6 +786,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                     <View style={styles.endGroup}>
                         <ReanimatedText value={remaining} formatter={remainingFormatter} fallbackText={fallbackRemaining} style={styles.timeMuted} live={timeRowLive} />
                         <Text maxFontSizeMultiplier={metrics.playerFontScale} style={styles.time}> / {totalText}</Text>
+                        <EndsAt remaining={remaining} rate={playbackRate} live={timeRowLive} />
                         {!isLandscape && onNext && (
                             <IconButton icon="skip-forward" iconSize={20} onPress={onNext} accessibilityLabel="Next video" onPlayer />
                         )}

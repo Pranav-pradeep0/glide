@@ -56,6 +56,7 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
         "lowMemory" to LowMemory.on,
         "tracing" to Trace.on,
         "videoCaps" to VideoCaps.read(reactApplicationContext),
+        "clock24" to android.text.format.DateFormat.is24HourFormat(reactApplicationContext),
     )
 
     /** JS's lines for the test build's diagnostics file ([Trace]). */
@@ -141,7 +142,7 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
 
     companion object {
         const val NAME = "GlideNative"
-        const val API_LEVEL = 36
+        const val API_LEVEL = 37
         const val EVENT_SHARED_TEXT = "GlideSharedText"
         const val EVENT_PHONE_LINK = "GlidePhoneLink"
         const val EVENT_NETWORK = "GlideNetwork"

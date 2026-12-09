@@ -1866,6 +1866,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 putInt("id", id)
                 putString("name", audioTrackName(mediaTrackGroup.getFormat(index), id))
                 mediaTrackGroup.getFormat(index).language?.let { putString("language", it) }
+                // For the player's info line ("5.1").
+                mediaTrackGroup.getFormat(index).channelCount.takeIf { it > 0 }?.let { putInt("channels", it) }
                 // The container's own track id: [id] is this list's order, which follows the
                 // renderers (an FFmpeg-decoded E-AC-3 lists after platform AAC), not the file's.
                 mediaTrackGroup.getFormat(index).id?.let { putString("formatId", it) }
@@ -1913,6 +1915,9 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             })
         }
         info.putArray("subtitleTracks", subTrackArray)
+        // For the player's info line: PQ (HDR10, Dolby Vision's base) or HLG.
+        val transfer = p.videoFormat?.colorInfo?.colorTransfer
+        info.putBoolean("hdr", transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG)
         if (videoWidth > 0 && videoHeight > 0) {
             info.putMap("videoSize", Arguments.createMap().apply {
                 putInt("width", videoWidth)

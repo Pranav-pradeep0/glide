@@ -48,7 +48,9 @@ export interface PlayerLoadData {
     /** False for a file without an index (a Matroska file without Cues): it only plays through. */
     seekable?: boolean;
     videoSize?: { height: number; width: number };
-    audioTracks?: Array<{ id: number; name: string; language?: string; isSelected?: boolean; formatId?: string }>;
+    /** HDR picture (PQ or HLG). */
+    hdr?: boolean;
+    audioTracks?: Array<{ id: number; name: string; language?: string; isSelected?: boolean; formatId?: string; channels?: number }>;
     textTracks?: Array<{ id: number; name: string }>;
     subtitleTracks?: Array<{ id: number; name: string; language?: string; isDefault?: boolean }>;
     /** The container's chapters, by start; start in ms, title may be empty. */
@@ -94,6 +96,8 @@ export interface NativeAudioTrack {
     isSelected?: boolean;
     /** The container's own id for the track (Media3 Format.id): [id] is the player's order, not the file's. */
     formatId?: string;
+    /** Speaker channels: 6 is 5.1. */
+    channels?: number;
 }
 
 /**
