@@ -704,6 +704,21 @@ choice); still to do with the owner present.
     handler dropped them), panel rows aligned and rounded (lists clipped them square), the Resumed
     card hidden under panels, a series whose episodes don't load no longer shown as a film. Open
     points are listed at the end of that report. TV checked in parallel: `reports/tv-check-3.2.997.md`.
+  - **Owner's follow-ups (2026-12-09, evening), all built, committed and installed on phone + TV:**
+    hours from 1 h up ("2 h 35 min"); Recents local pictures no longer flash twice; Resumed card
+    centred, a little low, with an X on TV too; Recap opens at once (no Resumed card first), solid
+    and vertically centred; Discover chips under the picture, centred; haptics tile "Play with
+    haptics" with a vibrate icon, side by side with Play when it is the only tile; panel rows off
+    the sheet edges; TV menus/dialogs take the remote (a full-screen invisible Close button behind
+    them took focus; now not drawn on TV) and start on their first option; TV player controls
+    28/16 dp from the edges; TV Recents Start over/More 60 dp like Resume; empty Discover keeps
+    Continue watching. Checked on the TV: Recents and the More menu. Not yet seen on a device:
+    TV player edges, the empty-Discover heading on the phone.
+  - **TV Discover redesign:** two mockups on the board ("3 Discover and search", "TV Discover, new
+    look (proposal)"): A cinematic hero (recommended), B dense with Continue watching. No white
+    border; focus = 12% bigger, lift shadow, poster-colour glow, others dimmed. Poster titles
+    centred, Continue watching titles left. Gaps on a 4 dp grid (B: 16/20/48/12/32; A:
+    24/28/48/12). **Waiting for the owner to pick A or B**; no app code until then.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
