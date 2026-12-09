@@ -190,12 +190,24 @@ function releaseGroupOf(name: string): string | undefined {
     return [dash, bracket].find(g => g && !NOT_GROUP.test(g));
 }
 
+/** A grey line without addon tags: no "[FSL]", no emoji, no size (the row shows it at the right). */
+export function cleanLine(line: string): string {
+    return line
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\p{Extended_Pictographic}️?/gu, ' ')
+        .replace(new RegExp(SIZE_RE, 'gi'), ' ')
+        .replace(/\s*[|·•]\s*(?=[|·•]|$)/g, ' ')
+        .replace(/^\s*[|·•,-]\s*/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
 export function describe(addonId: string, addonName: string, stream: Stream): Source {
     const name = stream.name ?? '';
     // "[1080p_bd-rip]": underscores separate words in anime and older release names.
     const text = [name, stream.description ?? '', stream.filename ?? ''].join('\n').replace(/_/g, ' ');
     const quality = qualityOf(name) ?? qualityOf(text) ?? 'Source';
-    const lines = (stream.description ?? '').split('\n').map(l => l.trim()).filter(Boolean);
+    const lines = (stream.description ?? '').split('\n').map(cleanLine).filter(Boolean);
     if (stream.filename && !lines.some(l => l.includes(stream.filename!))) { lines.push(stream.filename); }
     const sizeMatch = SIZES.map(re => re.exec(text)).find(Boolean);
     const sizeNum = sizeMatch ? parseFloat(sizeMatch[1].replace(',', '.')) : 0;

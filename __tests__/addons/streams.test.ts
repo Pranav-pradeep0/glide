@@ -30,7 +30,7 @@ describe('sources list (5.5)', () => {
 
     it('labels: quality, lines, size, tags (a "7.1 GB" size is not 7.1 audio)', () => {
         const [first, second, third] = buildSources([{ addonId: 'a', addonName: 'A', streams: a }, { addonId: 'b', addonName: 'B', streams: b }]).play;
-        expect(first).toMatchObject({ quality: '4K', size: '7.1 GB', lines: ['Film.2160p.HDR.DV.x265', '💾 7.1 GB Atmos'] });
+        expect(first).toMatchObject({ quality: '4K', size: '7.1 GB', lines: ['Film.2160p.HDR.DV.x265', 'Atmos'] });
         expect(first.tags).toEqual(['HEVC', 'DV', 'HDR', 'Atmos']);
         expect(second).toMatchObject({ quality: '1080p', size: '2 GB', lines: ['x264 5.1', 'Film.1080p.mkv'], tags: ['H.264', '5.1'] });
         expect(third).toMatchObject({ quality: 'Source', lines: [], size: undefined, tags: [] });
