@@ -728,7 +728,8 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
 }
 
 const styles = StyleSheet.create({
-    tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
+    // 8 dp at each side, so Home and Settings don't sit on the screen edges (owner, 2026-12-09).
+    tabBar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: metrics.space.sm },
     // Drawn over the page (zIndex) so the panel, its fade and the dimming can reach past its slot.
     rail: { width: RAIL.collapsed, zIndex: 1 },
     railScrim: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0, 0, 0, 0.5)' },
