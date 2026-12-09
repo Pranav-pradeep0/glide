@@ -1,4 +1,4 @@
-// Settings › Addons (docs/addons.md design S1): explainer, installed list, Add addon, adult switch.
+// Settings › Addons (docs/addons.md design S1): explainer, installed list, Add addon, adult and Discover switches.
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -33,6 +33,8 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
     const setAutoNextSource = useAddonStore(s => s.setAutoNextSource);
     const dataSaver = useAddonStore(s => s.dataSaver);
     const setDataSaver = useAddonStore(s => s.setDataSaver);
+    const showDiscover = useAddonStore(s => s.showDiscover);
+    const setShowDiscover = useAddonStore(s => s.setShowDiscover);
     const recommendLanguage = useAddonStore(s => s.recommendLanguage);
     const [languages, setLanguages] = useState(false);
     const broken = useAddonStore(s => s.broken);
@@ -129,6 +131,10 @@ export default function AddonsScreen({ navigation, route }: NativeStackScreenPro
                             title="Data saver"
                             caption="Choose the smallest file at each quality."
                             toggle={{ value: dataSaver, onChange: setDataSaver }}
+                        />
+                        <ListRow
+                            title="Show Discover"
+                            toggle={{ value: showDiscover, onChange: setShowDiscover }}
                         />
                     </ListGroup>
                 </View>

@@ -37,6 +37,8 @@ interface Saved {
     dataSaver: boolean;
     /** Recommended language: sources in it are recommended first (ISO 639-1). Null: Any, no language rule. */
     recommendLanguage: string | null;
+    /** The Discover tab (phone bar, TV rail); on from the first run. */
+    showDiscover: boolean;
 }
 
 function load(): Saved {
@@ -45,13 +47,13 @@ function load(): Saved {
         if (raw) {
             const saved = JSON.parse(raw);
             if (Array.isArray(saved?.addons)) {
-                return { addons: saved.addons, allowAdult: saved.allowAdult === true, autoNextSource: saved.autoNextSource !== false, dataSaver: saved.saveData === true, recommendLanguage: typeof saved.recommendLanguage === 'string' ? saved.recommendLanguage : null };
+                return { addons: saved.addons, allowAdult: saved.allowAdult === true, autoNextSource: saved.autoNextSource !== false, dataSaver: saved.saveData === true, recommendLanguage: typeof saved.recommendLanguage === 'string' ? saved.recommendLanguage : null, showDiscover: saved.showDiscover !== false };
             }
         }
     } catch {
         keepCorrupt(mmkv, KEY);
     }
-    return { addons: [], allowAdult: false, autoNextSource: true, dataSaver: false, recommendLanguage: null };
+    return { addons: [], allowAdult: false, autoNextSource: true, dataSaver: false, recommendLanguage: null, showDiscover: true };
 }
 
 interface AddonState extends Saved {
@@ -73,15 +75,16 @@ interface AddonState extends Saved {
     setAutoNextSource(on: boolean): void;
     setDataSaver(on: boolean): void;
     setRecommendLanguage(code: string | null): void;
+    setShowDiscover(on: boolean): void;
     updateManifest(id: string, manifest: Manifest): void;
 }
 
 export const useAddonStore = create<AddonState>((set, get) => {
     const save = (patch: Partial<Saved>) => {
         set(patch);
-        const { addons, allowAdult, autoNextSource, dataSaver, recommendLanguage } = get();
+        const { addons, allowAdult, autoNextSource, dataSaver, recommendLanguage, showDiscover } = get();
         // Stored as saveData: the old dataSaver (on by default, mobile data only) is dropped, so it starts off.
-        mmkv.set(KEY, JSON.stringify({ addons, allowAdult, autoNextSource, saveData: dataSaver, recommendLanguage }));
+        mmkv.set(KEY, JSON.stringify({ addons, allowAdult, autoNextSource, saveData: dataSaver, recommendLanguage, showDiscover }));
     };
     const patchAddon = (id: string, patch: Partial<InstalledAddon>) =>
         save({ addons: get().addons.map(a => (a.id === id ? { ...a, ...patch } : a)) });
@@ -154,6 +157,7 @@ export const useAddonStore = create<AddonState>((set, get) => {
         setAutoNextSource: autoNextSource => save({ autoNextSource }),
         setDataSaver: dataSaver => save({ dataSaver }),
         setRecommendLanguage: recommendLanguage => save({ recommendLanguage }),
+        setShowDiscover: showDiscover => save({ showDiscover }),
 
         updateManifest: (id, manifest) => patchAddon(id, { manifest, fetchedAt: Date.now() }),
     };

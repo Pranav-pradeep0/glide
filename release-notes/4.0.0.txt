@@ -1,6 +1,6 @@
 Glide 4.0: addons.
 - Add your own sources with an addon link, then browse, search and play what they offer
-- New Discover tab once an addon has something to show
+- New Discover tab to browse what your addons offer (you can hide it in Settings)
 - Subtitles from your addons, also for videos on your phone, shares and Telegram
 - Live streams open at the live point and reconnect after a drop
 - On TV, send an addon link from your phone with a QR code

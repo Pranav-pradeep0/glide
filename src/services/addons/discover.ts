@@ -4,8 +4,8 @@ import { discoverRows } from './route';
 import type { Manifest, MetaPreview, PosterShape, Row } from './types';
 
 /**
- * Discover is a tab only while a switched-on, allowed addon whose link opens offers a row
- * (decision 11). Known without opening any link: `broken` fills in once they are opened.
+ * Whether a switched-on, allowed addon whose link opens offers a row (TV Search then finds addon
+ * titles too). Known without opening any link: `broken` fills in once they are opened.
  */
 export function discoverShown(s: {
     addons: { id: string; enabled: boolean; manifest: Manifest; hiddenRows: string[] }[];

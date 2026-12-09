@@ -350,8 +350,8 @@ function TabIcon({ selected, index, showWhenSelected, children }: {
 const discoverIcon = ({ color }: { color: string }) => <Feather name="compass" size={22} color={color} />;
 
 function MainTabs() {
-    // Without an addon offering a row there is no tab, and the bar is exactly as before.
-    const discover = useAddonStore(s => ADDONS_ENABLED && discoverShown(s));
+    // From the first run (with no addons it shows how to add one), unless switched off in Settings › Addons.
+    const discover = useAddonStore(s => ADDONS_ENABLED && s.showDiscover);
     return (
         <Tab.Navigator
             tabBar={renderTabBar}
