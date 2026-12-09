@@ -10,7 +10,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, Chip, focusColors, Gradient, IconButton, Touchable } from '@/components/ui';
+import { Button, Chip, focusColors, Gradient, IconButton, Segmented, Touchable } from '@/components/ui';
 import { EmptyState, ProgressLine, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
@@ -393,9 +393,19 @@ export default function TitleScreen({ navigation, route }: Props) {
                     </View>
                 )}
                 {!film && (
-                    <View style={styles.episodesHead}>
-                        <Text style={[type.section, { color: colors.text }]} accessibilityRole="header">Episodes</Text>
-                        {seasonList.length > 1 && (
+                    // Seasons follow the lists rule (board pages 1b and 7): up to five, the pill bar beside
+                    // Episodes, chosen as the remote moves along it; more, a chip row under it.
+                    <View style={[styles.episodesHead, seasonList.length > 1 && seasonList.length <= 5 && styles.episodesHeadRow]}>
+                        <Text style={[type.section, styles.episodesTitle, { color: colors.text }]} accessibilityRole="header">Episodes</Text>
+                        {seasonList.length > 1 && seasonList.length <= 5 && (
+                            <Segmented
+                                options={seasonList.map(s => ({ key: String(s), label: seasonLabel(s) }))}
+                                value={String(season)}
+                                onChange={k => setPicked(Number(k))}
+                                chooseOnFocus
+                            />
+                        )}
+                        {seasonList.length > 5 && (
                             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
                                 {seasonList.map(s => <Chip key={s} label={seasonLabel(s)} selected={s === season} onPress={() => setPicked(s)} />)}
                             </ScrollView>
@@ -498,6 +508,8 @@ const styles = StyleSheet.create({
     sources: { gap: metrics.space.sm, marginTop: metrics.space.sm },
     credits: { gap: metrics.space.xs },
     episodesHead: { gap: metrics.space.sm, marginTop: metrics.space.sm },
+    episodesHeadRow: { flexDirection: 'row', alignItems: 'center' },
+    episodesTitle: { flex: 1 },
     chips: { gap: metrics.space.sm },
     episode: {
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.md,

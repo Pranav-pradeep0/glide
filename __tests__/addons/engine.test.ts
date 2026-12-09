@@ -389,11 +389,11 @@ describe('playing a title from the mock (Session 6)', () => {
         const results: any[] = [];
         await AddonService.streams('movie', 'gm:bbb', { meta }, (r: any) => results.push(r));
         const v = sourcesView(results.map(r => ({ ...r, state: "done" })), null, { addonId: 'glide.mock.films', bingeGroup: 'mock|720p' });
-        expect(v.groups[0].sources.map((s: any) => s.quality)).toEqual(['1080p', '720p', 'SD', '4K']);
+        expect(v.list.map((s: any) => s.quality).sort()).toEqual(['1080p', '4K', '720p', 'SD']);
         expect(v.external.map((s: any) => s.stream.externalUrl)).toEqual(['https://studio.blender.org/films/']);
         expect(v.lastPlayed?.stream.url).toBe(`http://${HOST}/films/go/gm:bbb`);
         // The headers source plays with its headers.
-        const guarded = v.groups[0].sources[2];
+        const guarded = v.list.find((s: any) => s.stream.headers)!;
         expect(playerParams(meta, undefined, guarded).external.headers).toEqual({ 'X-Glide-Mock': 'yes', Referer: `http://${HOST}/` });
     });
 

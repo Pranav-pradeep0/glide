@@ -202,7 +202,8 @@ describe('the sources list\'s states (S6, S6b; ux-overhaul §3, §12.8 part 2)',
         expect(v.nothing).toBe(false);
         expect(v.recommended.map(s => s.stream.url)).toEqual(['https://a/1', 'https://a/2', 'https://a/3']);
         expect(v.failed).toEqual([]);
-        expect(v.groups.map(g => g.addonId)).toEqual(['a']);
+        expect(v.list.map(s => s.addonId)).toEqual(['a', 'a', 'a']);
+        expect(v.addons.map(a => [a.addonId, a.n, a.state])).toEqual([['a', 3, 'done'], ['b', 0, 'loading']]);
     });
 
     it('quality tabs with counts once two levels have sources; a tab shows that level in every addon', () => {
@@ -212,16 +213,27 @@ describe('the sources list\'s states (S6, S6b; ux-overhaul §3, §12.8 part 2)',
         expect(v.tabs.map(t => [t.label, t.n])).toEqual([['All', 3], ['1080p', 2], ['720p', 1]]);
         const hd = sourcesView(answers, '1080p');
         expect(hd.tab).toBe('1080p');
-        expect(hd.groups.map(g => [g.addonId, g.sources.length])).toEqual([['a', 1], ['b', 1]]);
+        expect(hd.list.map(s => s.addonId)).toEqual(['a', 'b']);
         // A tab whose level has no sources falls back to All; one level: no tabs.
         expect(sourcesView(answers, '4K').tab).toBeNull();
         expect(sourcesView([done('a', [q('https://a/1', '1080p')])], null).tabs).toEqual([]);
     });
 
+    it('one list for every addon; the addon filter narrows it and its quality counts become its own', () => {
+        const answers = [done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p')]), done('b', [q('https://b/1', '1080p')]), failed('c')];
+        expect(sourcesView(answers, null).list).toHaveLength(3);
+        const b = sourcesView(answers, null, undefined, {}, undefined, 'b');
+        expect([b.addon, b.list.map(s => s.stream.url), b.tabs]).toEqual(['b', ['https://b/1'], []]);
+        expect(sourcesView(answers, null, undefined, {}, undefined, 'a').tabs.map(t => [t.label, t.n])).toEqual([['All', 2], ['1080p', 1], ['720p', 1]]);
+        // An addon with nothing to show (failed, or gone after a retry) falls back to All addons.
+        expect(sourcesView(answers, null, undefined, {}, undefined, 'c').addon).toBeNull();
+        expect(sourcesView(answers, null).addons.map(x => [x.addonId, x.n, x.state])).toEqual([['a', 2, 'done'], ['b', 1, 'done'], ['c', 0, 'error']]);
+    });
+
     it('nothing playable: every addon answered or failed, no source and nothing to open', () => {
         const v = sourcesView([done('a', [{ kind: 'other', subtitles: [], name: 'torrent' }]), failed('b')], null);
         expect(v.nothing).toBe(true);
-        expect(v.groups).toEqual([]);
+        expect(v.list).toEqual([]);
         expect(v.failed.map(a => a.addonId)).toEqual(['b']);
     });
 

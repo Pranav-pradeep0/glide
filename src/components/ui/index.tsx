@@ -366,20 +366,25 @@ interface ChipProps {
     selected?: boolean;
     onPress: () => void;
     icon?: IconName;
+    /** A count after the label, quieter ("1080p 7"). */
+    count?: number;
     onPlayer?: boolean;
     accessibilityLabel?: string;
     style?: StyleProp<ViewStyle>;
 }
 
-/** One option in a set. Selected is the accent pill; the rest are translucent. The fill crossfades between them. */
-export function Chip({ label, selected, onPress, icon, onPlayer, accessibilityLabel, style }: ChipProps) {
+/**
+ * One option in a set (the lists rule, board page 7): the solid grey strip, selected is the accent
+ * pill. The fill crossfades between them. TV: selected is a lighter grey with bold words.
+ */
+export function Chip({ label, selected, onPress, icon, count, onPlayer, accessibilityLabel, style }: ChipProps) {
     const { colors } = useUiTheme(onPlayer);
     const on = useSharedValue(selected ? 1 : 0);
     useEffect(() => {
         on.value = withTiming(selected ? 1 : 0, { duration: motion.fadeIn });
     }, [selected, on]);
     const fillStyle = useAnimatedStyle(() => ({
-        backgroundColor: interpolateColor(on.value, [0, 1], [colors.fill, colors.primary]),
+        backgroundColor: interpolateColor(on.value, [0, 1], [colors.strip, colors.primary]),
     }));
     const textStyle = useAnimatedStyle(() => ({
         color: interpolateColor(on.value, [0, 1], [colors.text, colors.onPrimary]),
@@ -394,9 +399,9 @@ export function Chip({ label, selected, onPress, icon, onPlayer, accessibilityLa
             scaleTo={0.94}
             onPlayer={onPlayer}
             accessibilityRole="button"
-            accessibilityLabel={accessibilityLabel ?? label}
+            accessibilityLabel={accessibilityLabel ?? (count === undefined ? label : `${label}, ${count}`)}
             accessibilityState={{ selected: !!selected }}
-            style={[styles.chip, tv ? { backgroundColor: selected ? colors.fillStrong : colors.fill } : fillStyle, style]}
+            style={[styles.chip, tv ? { backgroundColor: selected ? colors.stripChosen : colors.strip } : fillStyle, style]}
         >
             {tvFocused => {
                 if (!tv) {
@@ -404,6 +409,7 @@ export function Chip({ label, selected, onPress, icon, onPlayer, accessibilityLa
                         <>
                             {icon && <Feather name={icon} size={14} color={selected ? colors.onPrimary : colors.text} />}
                             <Animated.Text style={[type.label, styles.chipText, textStyle]} numberOfLines={1}>{label}</Animated.Text>
+                            {count !== undefined && <Text style={[type.label, styles.chipText, styles.count, { color: selected ? colors.onPrimaryMuted : colors.textSecondary }]}>{count}</Text>}
                         </>
                     );
                 }
@@ -412,6 +418,7 @@ export function Chip({ label, selected, onPress, icon, onPlayer, accessibilityLa
                     <>
                         {icon && <Feather name={icon} size={14} color={fg} />}
                         <Text style={[type.label, styles.chipText, { color: fg }, selected && styles.bold]} numberOfLines={1}>{label}</Text>
+                        {count !== undefined && <Text style={[type.label, styles.chipText, styles.count, { color: tvFocused ? colors.onPrimaryMuted : colors.textSecondary }]}>{count}</Text>}
                     </>
                 );
             }}
@@ -423,19 +430,26 @@ export function Chip({ label, selected, onPress, icon, onPlayer, accessibilityLa
 // Segmented
 
 interface SegmentedProps<K extends string> {
-    options: { key: K; label: string }[];
+    /** `n`: a count after the label, quieter ("1080p 7"). */
+    options: { key: K; label: string; n?: number }[];
     value: K;
     onChange: (key: K) => void;
     /** Fractional selected index driven from outside, e.g. a Pager's swipe; the indicator follows it. */
     position?: SharedValue<number>;
     onPlayer?: boolean;
+    /** TV: moving the remote along the bar chooses (a filter that changes at once, nothing loads). */
+    chooseOnFocus?: boolean;
     style?: StyleProp<ViewStyle>;
 }
 
 const SEGMENTED = { inset: 3, gap: 2 };
 
-/** Tabs within one surface. The chosen segment is a solid accent pill that slides between them. */
-export function Segmented<K extends string>({ options, value, onChange, position, onPlayer, style }: SegmentedProps<K>) {
+/**
+ * The pill bar (the lists rule, board page 7): a solid grey strip, the chosen segment a white pill
+ * with black words that slides between them; 40 high, 15 words, phone and TV alike. TV: the chosen
+ * one is grey with bold words while the remote is elsewhere; only the focused one is white.
+ */
+export function Segmented<K extends string>({ options, value, onChange, position, onPlayer, chooseOnFocus, style }: SegmentedProps<K>) {
     const { colors } = useUiTheme(onPlayer);
     const index = options.findIndex(o => o.key === value);
     const sprung = useSharedValue(index);
@@ -454,26 +468,33 @@ export function Segmented<K extends string>({ options, value, onChange, position
 
     return (
         <View
-            style={[styles.segmented, { backgroundColor: colors.fill }, style]}
+            style={[styles.segmented, { backgroundColor: colors.strip }, style]}
             onLayout={e => setWidth(e.nativeEvent.layout.width)}
             accessibilityRole="tablist"
         >
             {/* Mounted once the width is known, with its colour: Fabric drops borderRadius when a background is added to an existing view. */}
             {/* TV (off the player): the chosen segment is grey with bold text; only the focused one is white (§12.8). */}
-            {width > 0 && <Animated.View style={[styles.segmentIndicator, { backgroundColor: tv ? colors.fillStrong : colors.primary }, indicatorStyle]} />}
+            {width > 0 && <Animated.View style={[styles.segmentIndicator, { backgroundColor: tv ? colors.stripChosen : colors.primary }, indicatorStyle]} />}
             {options.map((o, i) => (
                 <Touchable
                     key={o.key}
                     onPress={() => onChange(o.key)}
+                    onFocus={tv && chooseOnFocus ? () => { if (o.key !== value) { onChange(o.key); } } : undefined}
                     scaleTo={1}
                     onPlayer={onPlayer}
                     accessibilityRole="tab"
+                    accessibilityLabel={o.n === undefined ? o.label : `${o.label}, ${o.n}`}
                     accessibilityState={{ selected: i === index }}
                     style={styles.segment}
                 >
                     {tvFocused => (tv
-                        ? <Text style={[type.label, { color: tvFocused ? colors.onPrimary : i === index ? colors.text : colors.textSecondary }, i === index && styles.bold]} numberOfLines={1}>{o.label}</Text>
-                        : <SegmentLabel label={o.label} index={i} at={at} on={colors.onPrimary} off={colors.textSecondary} />)}
+                        ? (
+                            <Text style={[styles.segmentText, { color: tvFocused ? colors.onPrimary : i === index ? colors.text : colors.textSecondary }, i === index && styles.bold]} numberOfLines={1}>
+                                {o.label}
+                                {o.n !== undefined && <Text style={[styles.count, { color: tvFocused ? colors.onPrimaryMuted : colors.textSecondary }]}>{`  ${o.n}`}</Text>}
+                            </Text>
+                        )
+                        : <SegmentLabel label={o.label} n={o.n} index={i} at={at} on={colors.onPrimary} off={colors.textSecondary} onMuted={colors.onPrimaryMuted} />)}
                 </Touchable>
             ))}
         </View>
@@ -481,11 +502,19 @@ export function Segmented<K extends string>({ options, value, onChange, position
 }
 
 /** Takes the accent's text colour as the indicator passes under it. */
-function SegmentLabel({ label, index, at, on, off }: { label: string; index: number; at: SharedValue<number>; on: string; off: string }) {
+function SegmentLabel({ label, n, index, at, on, off, onMuted }: { label: string; n?: number; index: number; at: SharedValue<number>; on: string; off: string; onMuted: string }) {
     const style = useAnimatedStyle(() => ({
         color: interpolateColor(Math.max(0, 1 - Math.abs(at.value - index)), [0, 1], [off, on]),
     }));
-    return <Animated.Text style={[type.label, style]} numberOfLines={1}>{label}</Animated.Text>;
+    const countStyle = useAnimatedStyle(() => ({
+        color: interpolateColor(Math.max(0, 1 - Math.abs(at.value - index)), [0, 1], [off, onMuted]),
+    }));
+    return (
+        <View style={styles.segmentLine}>
+            <Animated.Text style={[styles.segmentText, style]} numberOfLines={1}>{label}</Animated.Text>
+            {n !== undefined && <Animated.Text style={[styles.segmentText, styles.count, countStyle]}>{n}</Animated.Text>}
+        </View>
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -629,7 +658,7 @@ export function ListRow({
             )}
             <View style={styles.rowText}>
                 <View style={styles.rowTitleLine}>
-                    <Text style={[type.row, styles.rowTitle, { color: destructive ? colors.error : c.text }]} numberOfLines={2}>{title}</Text>
+                    <Text style={[type.row, styles.rowTitle, { color: destructive ? colors.error : c.text }, selected && styles.bold]} numberOfLines={2}>{title}</Text>
                     {!!badge && <Badge label={badge} onPlayer={onPlayer} />}
                 </View>
                 {!!caption && <Text style={[type.caption, { color: c.textSecondary }]}>{caption}</Text>}
@@ -668,7 +697,8 @@ export function ListRow({
             accessibilityLabel={withBadge(title, badge)}
             accessibilityHint={caption}
             accessibilityState={toggle ? { checked: toggle.value } : { selected: !!selected }}
-            style={styles.row}
+            // The lists rule: the chosen row is ticked, bold and faintly filled.
+            style={[styles.row, selected && { backgroundColor: colors.chosenFill }]}
         >
             {content}
         </Touchable>
@@ -1247,6 +1277,10 @@ const styles = StyleSheet.create({
         gap: 6,
     },
     chipText: { fontVariant: ['tabular-nums'] },
+    count: { fontWeight: '500' },
+    // The rule's 15 on phone and TV alike (not scaled for TV).
+    segmentText: { fontSize: 15, lineHeight: 20, fontWeight: '500', fontVariant: ['tabular-nums'] },
+    segmentLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     bold: { fontWeight: '700' },
     segmented: { flexDirection: 'row', padding: SEGMENTED.inset, borderRadius: metrics.radius.pill, gap: SEGMENTED.gap },
     segmentIndicator: {
@@ -1258,7 +1292,8 @@ const styles = StyleSheet.create({
     },
     segment: {
         flex: 1,
-        minHeight: 36,
+        // 34 + the 3 dp inset each side: the rule's 40.
+        minHeight: 34,
         paddingHorizontal: metrics.space.sm,
         borderRadius: metrics.radius.pill,
         alignItems: 'center',

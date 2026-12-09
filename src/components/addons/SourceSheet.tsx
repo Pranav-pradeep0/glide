@@ -7,7 +7,7 @@ import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from '
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, focusColors, ListGroup, ListRow, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
+import { Button, Chip, focusColors, ListGroup, ListRow, Segmented, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
 import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
@@ -174,7 +174,9 @@ interface ListProps {
 export function SourceList({ meta, answers, held, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onRefresh, onStop, onManage, focusFirst }: ListProps) {
     const { colors } = useTheme();
     const [tab, setTab] = useState<string | null>(null);
-    const view = sourcesView(answers ?? [], tab, last, ranking, held);
+    // The addon filter: All addons unless chosen; a new list (another title) starts at All.
+    const [addon, setAddon] = useState<string | null>(null);
+    const view = sourcesView(answers ?? [], tab, last, ranking, held, addon);
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
@@ -189,7 +191,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
     const focusNow = !focusFirst ? undefined
         : view.recommended[0] ? `rec ${view.recommended[0].stream.url}`
         : view.lastPlayed ? `last ${view.lastPlayed.stream.url}`
-        : view.groups[0]?.sources[0] ? `list ${view.groups[0].sources[0].stream.url}` : undefined;
+        : view.list[0] ? `list ${view.list[0].stream.url}` : undefined;
     if (!firstFocus && focusNow) { setFirstFocus(focusNow); }
     const focusKey = firstFocus ?? focusNow;
     const openOutside = (s: Source) => {
@@ -211,6 +213,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                 </View>
                 {!live && (
                     <View style={[styles.right, styles.headRight]}>
+                        {(answers?.length ?? 0) > 1 && <AddonButton view={view} onChoose={setAddon} onRetry={onRetry} />}
                         {!!onRefresh && !waiting && <RefreshButton onPress={onRefresh} />}
                         <DataSaverSwitch />
                     </View>
@@ -265,36 +268,23 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                     ))}
                 </View>
             )}
-            {!live && view.tabs.length > 0 && <Tabs tabs={view.tabs} tab={view.tab} onTab={setTab} />}
-            {view.groups.map(g => (
-                <View key={g.addonId}>
-                    <Section title={g.addonName} count={g.sources.length} />
-                    {g.sources.map((s, i) => {
-                        const dim = view.dim.get(s.stream.url!);
-                        return (
-                            <SourceRow
-                                key={s.stream.url}
-                                source={s}
-                                second={dim || (s.stream.filename ?? s.lines[0] ?? s.addonName)}
-                                right={s.size}
-                                dim={dim !== undefined}
-                                divider={i > 0}
-                                preferFocus={`list ${s.stream.url}` === focusKey}
-                                onPress={() => onPlay(s)}
-                            />
-                        );
-                    })}
-                </View>
-            ))}
-            {view.failed.map(a => (
-                <View key={a.addonId}>
-                    <Section title={a.addonName} />
-                    <View style={styles.failed}>
-                        <Text style={[type.row, styles.flex, { color: colors.textSecondary }]}>Not answering</Text>
-                        <Button label="Retry" onPress={() => onRetry(a.addonId)} />
-                    </View>
-                </View>
-            ))}
+            {!live && view.tabs.length > 0 && <QualityBar tabs={view.tabs} tab={view.tab} onTab={setTab} />}
+            {view.list.map((s, i) => {
+                const dim = view.dim.get(s.stream.url!);
+                return (
+                    <SourceRow
+                        key={s.stream.url}
+                        source={s}
+                        // The addon starts the grey line: one list, so each row says where it came from.
+                        second={dim || joinMeta(s.addonName, s.stream.filename ?? s.lines[0])}
+                        right={s.size}
+                        dim={dim !== undefined}
+                        divider={i > 0}
+                        preferFocus={`list ${s.stream.url}` === focusKey}
+                        onPress={() => onPlay(s)}
+                    />
+                );
+            })}
             {view.external.length > 0 && (
                 <View>
                     <Section title="Open in another app" />
@@ -328,7 +318,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                     <Button label="Manage addons" onPress={onManage} />
                 </View>
             )}
-            {!view.loading && !isFilm(meta) && view.groups.length > 0 && (
+            {!view.loading && !isFilm(meta) && view.list.length > 0 && (
                 <Text style={[type.caption, { color: colors.textTertiary }]}>Next episodes use the same source.</Text>
             )}
         </View>
@@ -467,35 +457,88 @@ export function SourceRow({ source, second, right, icon, dim, divider, preferFoc
     );
 }
 
-/** Text tabs: All / 4K / 1080p … with counts, a line under the chosen one. */
-function Tabs({ tabs, tab, onTab }: { tabs: SourcesView['tabs']; tab: string | null; onTab: (level: string | null) => void }) {
-    const { colors } = useTheme();
+/**
+ * The quality filter (the lists rule, board page 7): All / 4K / 1080p … with counts as the pill bar;
+ * over five options, the same colours as a chip row. TV: moving along it chooses (nothing loads).
+ */
+function QualityBar({ tabs, tab, onTab }: { tabs: SourcesView['tabs']; tab: string | null; onTab: (level: string | null) => void }) {
+    const key = (level: string | null) => level ?? 'all';
+    if (tabs.length <= 5) {
+        return (
+            <Segmented
+                options={tabs.map(t => ({ key: key(t.level), label: t.label, n: t.n }))}
+                value={key(tab)}
+                onChange={k => onTab(k === 'all' ? null : k)}
+                chooseOnFocus
+                style={styles.bar}
+            />
+        );
+    }
     return (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.tabs, { borderColor: colors.border }]} contentContainerStyle={styles.tabsInner}>
-            {tabs.map(t => {
-                const on = t.level === tab;
-                return (
-                    <Touchable
-                        key={t.label}
-                        onPress={() => onTab(t.level)}
-                        accessibilityRole="tab"
-                        accessibilityState={{ selected: on }}
-                        accessibilityLabel={`${t.label}, ${t.n}`}
-                        style={styles.tab}
-                    >
-                        {tvFocused => (
-                            <>
-                                <Text style={[styles.tabText, { color: tvFocused ? colors.onPrimary : on ? colors.text : colors.textSecondary }, on && styles.bold]}>
-                                    {t.label}
-                                    <Text style={[styles.tabCount, { color: tvFocused ? colors.onPrimaryMuted : colors.textTertiary }]}>{`  ${t.n}`}</Text>
-                                </Text>
-                                {on && !tvFocused && <View style={[styles.tabLine, { backgroundColor: colors.text }]} />}
-                            </>
-                        )}
-                    </Touchable>
-                );
-            })}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bar} contentContainerStyle={styles.chips}>
+            {tabs.map(t => <Chip key={key(t.level)} label={t.label} count={t.n} selected={t.level === tab} onPress={() => onTab(t.level)} />)}
         </ScrollView>
+    );
+}
+
+/**
+ * "All addons ▾" (board page 7): a small grey button in the header; the chosen addon's name in white
+ * bold. It opens a short Addons list: All addons first, counts, the chosen one ticked; an addon not
+ * answering reads "Not responding" with Retry. TV: the list opens on the ticked row.
+ */
+function AddonButton({ view, onChoose, onRetry }: { view: SourcesView; onChoose: (addonId: string | null) => void; onRetry: (addonId: string) => void }) {
+    const { colors } = useTheme();
+    const [open, setOpen] = useState(false);
+    const chosen = view.addons.find(a => a.addonId === view.addon);
+    const label = chosen?.addonName ?? 'All addons';
+    const choose = (id: string | null) => {
+        onChoose(id);
+        setOpen(false);
+    };
+    return (
+        <>
+            <Touchable
+                onPress={() => setOpen(true)}
+                scaleTo={1}
+                accessibilityRole="button"
+                accessibilityLabel={`Addon filter, ${label}`}
+                style={[styles.addonButton, { backgroundColor: colors.strip }]}
+            >
+                {tvFocused => {
+                    const fg = tvFocused ? colors.onPrimary : chosen ? colors.text : colors.textSecondary;
+                    return (
+                        <>
+                            <Text style={[styles.addonText, { color: fg }, !!chosen && !tvFocused && styles.bold]} numberOfLines={1}>{label}</Text>
+                            <Feather name="chevron-down" size={16 * TV_SCALE} color={fg} />
+                        </>
+                    );
+                }}
+            </Touchable>
+            <Sheet visible={open} onClose={() => setOpen(false)} title="Addons" side>
+                <ListGroup inset style={styles.addonList}>
+                    <ListRow title="All addons" value={String(view.total)} selected={!view.addon} onPress={() => choose(null)} />
+                    {view.addons.map(a => (
+                        a.state === 'error' ? (
+                            <ListRow
+                                key={a.addonId}
+                                title={`${a.addonName} · Not responding`}
+                                onPress={() => onRetry(a.addonId)}
+                                trailing={<Text style={[type.label, { color: colors.text }]}>Retry</Text>}
+                            />
+                        ) : (
+                            <ListRow
+                                key={a.addonId}
+                                title={a.addonName}
+                                value={a.state === 'loading' ? undefined : String(a.n)}
+                                trailing={a.state === 'loading' ? <ActivityIndicator size="small" color={colors.textSecondary} /> : undefined}
+                                selected={view.addon === a.addonId}
+                                onPress={a.n > 0 ? () => choose(a.addonId) : undefined}
+                            />
+                        )
+                    ))}
+                </ListGroup>
+            </Sheet>
+        </>
     );
 }
 
@@ -623,17 +666,16 @@ const styles = StyleSheet.create({
     second: { fontSize: 13 * TV_SCALE, lineHeight: 17 * TV_SCALE, fontVariant: ['tabular-nums'] },
     right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     refresh: { width: 32 * TV_SCALE, height: 32 * TV_SCALE, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-    headRight: { alignSelf: 'flex-end', gap: 2 },
+    // Three items on a narrow phone: they wrap under each other rather than squeeze the title.
+    headRight: { alignSelf: 'flex-end', gap: 2, flexShrink: 1, flexWrap: 'wrap', justifyContent: 'flex-end' },
     saver: { borderRadius: 999, paddingVertical: 4, paddingLeft: 10, paddingRight: 6, marginRight: -6, alignSelf: 'flex-end' },
     track: { width: TRACK_W, height: KNOB + KNOB_GAP * 2, borderRadius: (KNOB + KNOB_GAP * 2) / 2, justifyContent: 'center' },
     knob: { width: KNOB, height: KNOB },
-    failed: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md, paddingVertical: metrics.space.sm },
-    tabs: { flexGrow: 0, borderBottomWidth: StyleSheet.hairlineWidth },
-    tabsInner: { gap: IS_TV ? 8 : 18 },
-    tab: { paddingVertical: 9, paddingHorizontal: IS_TV ? 10 : 0, borderRadius: metrics.radius.pill },
-    tabText: { fontSize: 14 * TV_SCALE, lineHeight: 18 * TV_SCALE, fontWeight: '500' },
-    tabCount: { fontWeight: '500' },
-    tabLine: { position: 'absolute', left: IS_TV ? 10 : 0, right: IS_TV ? 10 : 0, bottom: 0, height: 2, borderRadius: 1 },
+    bar: { flexGrow: 0 },
+    chips: { gap: metrics.space.sm },
+    addonButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 * TV_SCALE, paddingLeft: 12, paddingRight: 10, borderRadius: 999, maxWidth: 180 * TV_SCALE },
+    addonText: { fontSize: 13 * TV_SCALE, lineHeight: 17 * TV_SCALE, fontWeight: '500', flexShrink: 1 },
+    addonList: { paddingBottom: metrics.space.lg },
     bold: { fontWeight: '700' },
     boneLines: { gap: 8 },
     boneF: { width: 150, height: 12, borderRadius: metrics.radius.xs },

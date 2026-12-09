@@ -21,6 +21,12 @@ export const lightColors = {
     /** Translucent fill for tonal buttons, chips, fields. */
     fill: 'rgba(0, 0, 0, 0.05)',
     fillStrong: 'rgba(0, 0, 0, 0.09)',
+    /** The lists rule (board page 7): the solid strip behind pill bars and chips. */
+    strip: '#E4E4E8',
+    /** TV: the chosen pill or chip while the remote is elsewhere (grey, bold words). */
+    stripChosen: '#C8C8CE',
+    /** The chosen row in a list: tick, bold words and this faint fill. */
+    chosenFill: 'rgba(0, 0, 0, 0.05)',
     /** Pressed state layer. */
     pressed: 'rgba(0, 0, 0, 0.08)',
     text: '#111113',
@@ -48,6 +54,10 @@ export const darkColors: typeof lightColors = {
     surfaceVariant: '#26262A',
     fill: 'rgba(255, 255, 255, 0.08)',
     fillStrong: 'rgba(255, 255, 255, 0.14)',
+    // Solid, not translucent: an 8% fill nearly vanishes on black (owner, 2026-12-08).
+    strip: '#2A2A2E',
+    stripChosen: '#4A4A50',
+    chosenFill: 'rgba(255, 255, 255, 0.07)',
     pressed: 'rgba(255, 255, 255, 0.10)',
     text: '#EDEDEF',
     textSecondary: '#A1A1A8',

@@ -225,14 +225,14 @@ describe('fallback order and link checks', () => {
         expect(withAllBackups(params, undefined, {})).toBe(params);
     });
 
-    it("a file with no index is never picked or recommended, and goes last in its addon's list", () => {
+    it('a file with no index is never picked or recommended, and goes last in the list', () => {
         const answers = [answer('a', ['1080p one', '💾 2 GB'], ['720p one', '💾 1 GB'])];
         const [big, small] = buildSources(answers).play;
         const ctx = { checked: new Map([[big.stream.url!, { ok: true, startMs: 500, noIndex: true }]]) };
         expect(bestSource(answers, ctx)!.stream.name).toBe('720p one');
         expect(nextSources(answers, small, ctx)).toBeUndefined();
         const view = sourcesView(answers, null, undefined, ctx);
-        expect(view.groups[0].sources.map(s => s.stream.name)).toEqual(['720p one', '1080p one']);
+        expect(view.list.map(s => s.stream.name)).toEqual(['720p one', '1080p one']);
         expect(view.dim.get(big.stream.url!)).toBe(''); // greyed out, no words
         expect(view.recommended.map(s => s.stream.name)).not.toContain('1080p one');
     });
@@ -270,7 +270,7 @@ describe('what the file really is beats its label (Dune: Part Two, 2026-12-05)',
         const a = answer(['4K liar', 'Film 2160p BluRay HEVC 💾 2.7 GB'], ['1080p honest', 'Film 1080p WEB-DL x264 💾 3.6 GB']);
         const [liar] = urls(a);
         const checked = new Map([[liar, { ok: true, bytes: 3.94e9, quality: '1080p', codec: 'H.264', audio: ['hi', 'en'] }]]);
-        const s = sourcesView([a], null, undefined, { checked }).groups[0].sources[0];
+        const s = sourcesView([a], null, undefined, { checked }).list.find(x => x.stream.url === liar)!;
         expect([s.quality, s.tags.includes('Blu-ray'), s.tags.includes('HEVC'), s.tags.includes('H.264'), s.size, s.languages])
             .toEqual(['1080p', false, false, true, '3.67 GB', ['hi', 'en']]);
     });

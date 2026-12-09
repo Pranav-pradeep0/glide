@@ -268,8 +268,15 @@ export interface SourcesView {
     tabs: { level: string | null; label: string; n: number }[];
     /** The tab in force: null (All) when the chosen level has no sources. */
     tab: string | null;
-    /** Sources by addon in user order, each addon's own order, only the chosen level's. */
-    groups: { addonId: string; addonName: string; sources: Source[] }[];
+    /**
+     * Every source in one list, best first, whatever addon it came from (owner, 2026-12-08: groups by
+     * addon split the ranking); only the chosen level's and addon's. Dead links, then ruled-out ones last.
+     */
+    list: Source[];
+    /** The addon filter in force: null (All addons) when the chosen one has no sources. */
+    addon: string | null;
+    /** The Addons list: each addon asked, its count, and whether it answered. */
+    addons: { addonId: string; addonName: string; n: number; state: Answer['state'] }[];
     /** Why a source is never picked by itself, by its link: shown dimmed with this in place of its name. */
     dim: Map<string, string>;
     /** Addons that didn't answer: "Not answering · Retry". */
@@ -396,20 +403,25 @@ function picks(answers: Answer[], last: LastUsed | undefined, ctx: RankContext, 
     };
 }
 
-export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}, held?: Map<string, string>): SourcesView {
+export function sourcesView(answers: Answer[], tab: string | null, last?: LastUsed, ctx: RankContext = {}, held?: Map<string, string>, addon: string | null = null): SourcesView {
     const { play, external, ranked, excluded, lastPlayed, usable, trusted, recommended } = picks(answers, last, ctx, held);
     const loading = answers.some(a => a.state === 'loading');
-    const levels = LEVELS.filter(l => play.some(s => s.quality === l));
+    // The addon filter: the quality counts become that addon's (board page 7).
+    const shownAddon = addon && play.some(s => s.addonId === addon) ? addon : null;
+    const base = shownAddon ? play.filter(s => s.addonId === shownAddon) : play;
+    const levels = LEVELS.filter(l => base.some(s => s.quality === l));
     const tabs = levels.length < 2 ? [] : [
-        { level: null, label: 'All', n: play.length },
-        ...levels.map(l => ({ level: l, label: qualityLabel(l), n: play.filter(s => s.quality === l).length })),
+        { level: null, label: 'All', n: base.length },
+        ...levels.map(l => ({ level: l, label: qualityLabel(l), n: base.filter(s => s.quality === l).length })),
     ];
     const shownTab = tabs.some(t => t.level === tab) ? tab : null;
-    const groups = answers
-        .map(a => ({ addonId: a.addonId, addonName: a.addonName, sources: play.filter(s => s.addonId === a.addonId && (!shownTab || s.quality === shownTab))
-            // No index: listed, but last in its addon.
-            .sort((x, y) => +noIndex(x, ctx) - +noIndex(y, ctx)) }))
-        .filter(g => g.sources.length > 0);
+    const byLevel = (x: Source, y: Source) => LEVELS.indexOf(x.quality) - LEVELS.indexOf(y.quality);
+    const list = [
+        ...ranked.filter(s => !untrusted(s, ctx)),
+        ...ranked.filter(s => untrusted(s, ctx)),
+        // Ruled out: listed dimmed after the rest; can't skip last of all.
+        ...excluded.map(e => e.source).sort((x, y) => +noIndex(x, ctx) - +noIndex(y, ctx) || byLevel(x, y)),
+    ].filter(s => (!shownAddon || s.addonId === shownAddon) && (!shownTab || s.quality === shownTab));
     traceChange('rank', 'sourcesView', () => {
         const rows = recommendedRows(trusted, ctx);
         const nl = '\n    ';
@@ -436,7 +448,9 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         })),
         tabs,
         tab: shownTab,
-        groups,
+        list,
+        addon: shownAddon,
+        addons: answers.map(a => ({ addonId: a.addonId, addonName: a.addonName, n: play.filter(s => s.addonId === a.addonId).length, state: a.state })),
         dim: new Map([
             // Can't seek: greyed out, no words (owner, 2026-12-07).
             ...excluded.map(e => [e.source.stream.url!, e.reason === NO_INDEX ? '' : e.reason] as const),
