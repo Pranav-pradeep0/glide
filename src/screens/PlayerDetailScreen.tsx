@@ -7,6 +7,7 @@ import { View, Text, StyleSheet, Image, ScrollView, useWindowDimensions } from '
 import { RouteProp, useRoute, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Feather from '@react-native-vector-icons/feather';
+import Svg, { Path, Rect } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../hooks/useTheme';
 import { useThumbnail } from '@/hooks/useThumbnails';
@@ -22,7 +23,7 @@ import { Button, Gradient, IconButton, ResumeButton, Touchable } from '@/compone
 import { metrics, type } from '@/theme/theme';
 import { RECAP_AVAILABLE } from '@/utils/constants';
 import { clockTime, formatFileSize } from '@/utils/formatUtils';
-import { getResumablePosition, minutesLeft, resumeProgress } from '@/utils/playbackResume';
+import { getResumablePosition, minutesLabel, minutesLeft, resumeProgress } from '@/utils/playbackResume';
 import { IS_TV } from '@/utils/tv';
 
 type DetailRouteProp = RouteProp<RootStackParamList, 'PlayerDetail'>;
@@ -84,7 +85,7 @@ export default function PlayerDetailScreen() {
     const plot = known(movieDetails?.Plot);
     const imdbRating = known(movieDetails?.imdbRating);
     const info = movieDetails
-        ? joinMeta(known(movieDetails.Year), known(movieDetails.Runtime), known(movieDetails.Genre)?.split(',').map(g => g.trim()).join(', '))
+        ? joinMeta(known(movieDetails.Year), runtimeLabel(known(movieDetails.Runtime)), known(movieDetails.Genre)?.split(',').map(g => g.trim()).join(', '))
         : '';
     const director = known(movieDetails?.Director);
     const starring = known(movieDetails?.Actors);
@@ -144,7 +145,8 @@ export default function PlayerDetailScreen() {
     const tiles = [
         at !== null && { label: 'Start over', icon: 'rotate-ccw' as const, onPress: () => play({ startOver: true }) },
         canRecap && { label: 'Recap', icon: 'file-text' as const, onPress: () => play({ recap: true }) },
-        hapticsEnabled && { label: 'Haptics', icon: 'activity' as const, onPress: () => play({ haptics: true }) },
+        // "Haptics" alone and a pulse line read as nothing (owner, 2026-12-09): say it plays, draw a shaking phone.
+        hapticsEnabled && { label: 'Play with haptics', icon: 'vibrate' as const, onPress: () => play({ haptics: true }) },
     ].filter(t => !!t);
     const credits = [
         { label: 'Director', value: director },
@@ -170,7 +172,7 @@ export default function PlayerDetailScreen() {
                         <View style={styles.tiles}>
                             {tiles.map(t => (
                                 <Touchable key={t.label} onPress={t.onPress} accessibilityLabel={t.label} style={[styles.tile, { backgroundColor: colors.fill }]}>
-                                    <Feather name={t.icon} size={20} color={colors.text} />
+                                    {t.icon === 'vibrate' ? <VibrateIcon color={colors.text} /> : <Feather name={t.icon} size={20} color={colors.text} />}
                                     <Text style={[type.caption, styles.tileLabel, { color: colors.text }]}>{t.label}</Text>
                                 </Touchable>
                             ))}
@@ -226,7 +228,7 @@ const styles = StyleSheet.create({
     body: { gap: 12, paddingHorizontal: metrics.gutter, paddingTop: 14 },
     tiles: { flexDirection: 'row', gap: 8 },
     tile: { flex: 1, height: 64, borderRadius: 16, alignItems: 'center', justifyContent: 'center', gap: 6 },
-    tileLabel: { fontWeight: '500' },
+    tileLabel: { fontWeight: '500', textAlign: 'center' },
     plot: { marginTop: 6, lineHeight: 21 },
     more: { alignSelf: 'flex-start', marginLeft: -metrics.space.lg },
     credits: { gap: 10, marginTop: 4 },
@@ -242,3 +244,16 @@ const styles = StyleSheet.create({
     tvButton: { height: 60, paddingHorizontal: 24 },
     tvCredits: { marginTop: 14 },
 });
+
+/** A phone with shake lines either side (Feather has no vibration glyph), drawn like Feather's: 24 grid, 2 stroke. */
+function VibrateIcon({ color, size = 20 }: { color: string; size?: number }) {
+    return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+            <Rect x={8} y={3} width={8} height={18} rx={2} />
+            <Path d="M4 8v8M1.5 10v4M20 8v8M22.5 10v4" />
+        </Svg>
+    );
+}
+
+/** OMDB's "139 min" as "2 h 19 min", like the rest of the app; other forms as given. */
+const runtimeLabel = (r?: string) => (r && /^\d+\s*min$/i.test(r) ? minutesLabel(parseInt(r, 10) * 60) : r);
