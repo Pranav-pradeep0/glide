@@ -426,7 +426,8 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
                 .filter(t => t.id !== -1)
                 // language too: without it every carried track looked untagged and matched by position.
                 // formatId: auto sync names the heard track to native by it, since id is the player's order.
-                .map(t => ({ id: t.id, name: t.name || `Track ${t.id}`, language: t.language, isSelected: Boolean(t.isSelected), formatId: t.formatId }));
+                // The rest (channels, codec, label, isDefault) feed the info line's "5.1" and the Audio rows.
+                .map(t => ({ ...t, name: t.name || `Track ${t.id}`, isSelected: Boolean(t.isSelected) }));
             if (__DEV__) {console.log('[LOAD] audioTracks:', tracks.map(t => `${t.name}${t.isSelected ? ' (selected)' : ''}`).join(', '));}
             onAudioTracksLoaded(tracks);
         }

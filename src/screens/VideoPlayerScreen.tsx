@@ -52,7 +52,7 @@ import { RecapModal } from '@/components/VideoPlayer/RecapModal';
 import { clockTime } from '@/utils/formatUtils';
 import { qualityOfSize } from '@/services/addons/mkv';
 import { languageName } from '@/services/addons/subtitles';
-import { CHANNELS } from '@/utils/audioFormat';
+import { audioFormat, CHANNELS } from '@/utils/audioFormat';
 
 import { RESUMED_CARD_MS } from '@/hooks/video-player/useResumePlayback';
 import { getResumablePosition } from '@/utils/playbackResume';
@@ -2167,7 +2167,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     hapticsEnabled={!IS_TV && playMode === 'with-haptics' ? hapticsEnabled : undefined}
                     onToggleHaptics={!IS_TV && playMode === 'with-haptics' ? handleToggleHaptics : undefined}
                     onSetVideoEnhancementStrength={settingsHook.setVideoEnhancementStrength}
-                    audioValue={tracksHook.audioTracksForSelector.find(t => t.index === tracksHook.selectedAudioTrackId)?.name}
+                    audioValue={playingAudio && (joinMeta(playingAudio.language && playingAudio.language !== 'und' && languageName(playingAudio.language), audioFormat(playingAudio.codec, playingAudio.channels)) || playingAudio.name)}
                     subtitleValue={tracksHook.subtitleTracksForSelector.find(t => t.index === tracksHook.selectedSubtitleTrackIndex)?.title ?? 'Off'}
                 />
             )}

@@ -25,7 +25,7 @@ import { SidePanel } from './VideoPlayer/SidePanel';
 import { TvStepper } from './ui/TvStepper';
 import { useAppStore } from '../store/appStore';
 import { IS_TV } from '../utils/tv';
-import type { AddonSubtitleEntry } from '../services/addons/subtitles';
+import { languageName as addonLanguageName, type AddonSubtitleEntry } from '../services/addons/subtitles';
 import { metrics, playerTheme, TV_SCALE, type as typo } from '@/theme/theme';
 
 const { colors } = playerTheme;
@@ -105,7 +105,7 @@ const SUBTITLE_LANGUAGES = [
 function languageName(code?: string): string | undefined {
     const c = (code || '').trim().toLowerCase();
     if (!c || c === 'und') {return undefined;}
-    return LANGUAGES.find((l) => l.aliases.includes(c))?.name ?? code;
+    return LANGUAGES.find((l) => l.aliases.includes(c))?.name ?? addonLanguageName(c);
 }
 
 interface ExternalSubtitle {
@@ -995,7 +995,8 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
 
 const styles = StyleSheet.create({
 tabBar: { marginTop: metrics.space.xs, marginBottom: metrics.space.xs },    content: { flex: 1 },    pad: { paddingBottom: metrics.space.xl },    group: { marginTop: metrics.space.md },
-    rows: { marginTop: metrics.space.md, paddingHorizontal: metrics.gutter },
+    // The panel's body already has the gutter; the rows bleed 12 into it, so text lines up with the title.
+    rows: { marginTop: metrics.space.md },
     section: { fontSize: 11 * TV_SCALE, lineHeight: 16 * TV_SCALE, fontWeight: '600', letterSpacing: 1, textTransform: 'uppercase', color: colors.textTertiary, marginBottom: 2 },    rowBody: { flex: 1, gap: 2 },
 
     notice: {
