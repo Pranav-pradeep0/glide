@@ -105,6 +105,7 @@ export function TrackOptionsSheet({
                         caption="Insert right after the current song"
                         icon="corner-down-right"
                         onPress={handlePlayNext}
+                        preferFocus
                     />
                 )}
                 <ListRow
@@ -112,6 +113,7 @@ export function TrackOptionsSheet({
                     caption="Append to the end of the queue"
                     icon="plus-circle"
                     onPress={handleAddToQueue}
+                    preferFocus={shuffle}
                 />
                 <ListRow
                     title={isFavorite ? 'Remove from favorites' : 'Add to favorites'}

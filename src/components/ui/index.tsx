@@ -1040,7 +1040,7 @@ export function Sheet({ visible, onClose, title, onBack, children, onPlayer, max
             <GestureHandlerRootView style={styles.flex}>
                 <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, scrimStyle]}>
                     {/* Touch only: on a TV it would be the first focus stop, and Back closes anyway. */}
-                    <Pressable style={StyleSheet.absoluteFill} onPress={onClose} focusable={!IS_TV} accessibilityRole="button" accessibilityLabel="Close" />
+                    {!IS_TV && <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" />}
                 </Animated.View>
                 <Animated.View
                     onLayout={e => {
@@ -1336,7 +1336,7 @@ export function DialogHost() {
     return (
         <Modal transparent visible onRequestClose={close} statusBarTranslucent navigationBarTranslucent animationType="none">
             <View style={[styles.dialogScrim, { backgroundColor: colors.scrim }]}>
-                <Pressable style={StyleSheet.absoluteFill} onPress={close} focusable={!IS_TV} accessibilityRole="button" accessibilityLabel="Close" />
+                {!IS_TV && <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Close" />}
                 <Animated.View
                     entering={FadeIn.duration(motion.fadeIn)}
                     accessibilityViewIsModal

@@ -93,8 +93,8 @@ export function TvRecents({ entry, rest, onResume, onStartOver, onMore, onOpen, 
                 <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{details}</Text>
                 <View style={styles.tvButtons}>
                     <ResumeButton label="Resume" sub={leftLine(entry)} progress={resumeProgress(entry.lastPausedPosition, entry.duration) ?? 0} onPress={onResume} preferFocus />
-                    <IconButton icon="rotate-ccw" variant="filled" onPress={onStartOver} accessibilityLabel="Start over" />
-                    <IconButton icon="more-horizontal" variant="filled" onPress={onMore} accessibilityLabel={`More options for ${nameOf(entry)}`} />
+                    <IconButton icon="rotate-ccw" variant="filled" onPress={onStartOver} accessibilityLabel="Start over" size={60} iconSize={24} />
+                    <IconButton icon="more-horizontal" variant="filled" onPress={onMore} accessibilityLabel={`More options for ${nameOf(entry)}`} size={60} iconSize={24} />
                 </View>
             </View>
             {rest.length > 0 && (

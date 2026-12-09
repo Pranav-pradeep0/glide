@@ -185,7 +185,7 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
                 </View>
 
                 <ListGroup inset>
-                    <ListRow icon="play" title={resumeAt !== null ? `Resume from ${formatDuration(resumeAt)}` : 'Play'} onPress={() => handleAction(onPlay)} />
+                    <ListRow icon="play" title={resumeAt !== null ? `Resume from ${formatDuration(resumeAt)}` : 'Play'} onPress={() => handleAction(onPlay)} preferFocus />
                     {resumeAt !== null && (
                         <ListRow icon="rotate-ccw" title="Play from start" onPress={() => handleAction(() => { setPosition(0); onPlay(); })} />
                     )}

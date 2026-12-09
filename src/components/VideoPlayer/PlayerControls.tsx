@@ -31,6 +31,9 @@ import { crossesMark, nearestMark } from '@/utils/seekMarks';
 import { chapterIndexAt, type Chapter } from '@/utils/chapters';
 import { IS_TV } from '@/utils/tv';
 
+const TV_EDGE = IS_TV ? 28 : 0;
+const TV_EDGE_Y = 16;
+
 const { colors } = playerTheme;
 
 const TOP_SCRIM = ['rgba(0,0,0,0.62)', 'rgba(0,0,0,0)'];
@@ -649,11 +652,13 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
     const totalText = hasDuration ? formatClock(durationSeconds) : '--:--';
 
     const ResizeModeIcon = getResizeModeIcon(resizeMode);
-    const bottomPad = Math.max(insets.bottom, metrics.space.sm);
+    const bottomPad = Math.max(insets.bottom, metrics.space.sm) + (IS_TV ? TV_EDGE_Y : 0);
     // Each edge control clears the camera cutout only where it sits level with it, so beside
     // a punch hole the bars use the full width and just the lock steps in.
     const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-    const edge = (side: 'left' | 'right', top: number, bottom: number) => (
+    // TV: a safe margin, since some sets crop the picture's edges (board TV frame: the title 36 dp in,
+    // the bottom row 48). Phones keep their insets and cutouts only.
+    const edge = (side: 'left' | 'right', top: number, bottom: number) => TV_EDGE + (
         isLandscape ? cutoutInset(side, insets[side], cutouts, windowWidth, top, bottom) : insets[side]
     );
     const topBarBottom = insets.top + 56;
@@ -672,7 +677,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
 
             {/* Top bar */}
             <Animated.View
-                style={[styles.topBar, { paddingTop: insets.top + metrics.space.xs, paddingLeft: metrics.space.xs + edge('left', 0, topBarBottom), paddingRight: metrics.space.xs + edge('right', 0, topBarBottom) }, othersStyle]}
+                style={[styles.topBar, { paddingTop: insets.top + metrics.space.xs + (IS_TV ? TV_EDGE_Y : 0), paddingLeft: metrics.space.xs + edge('left', 0, topBarBottom), paddingRight: metrics.space.xs + edge('right', 0, topBarBottom) }, othersStyle]}
             >
                 {!IS_TV && <IconButton icon="arrow-left" onPress={onBack} accessibilityLabel="Back" onPlayer />}
                 <View style={styles.titleBlock}>
