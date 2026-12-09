@@ -686,6 +686,16 @@ choice); still to do with the owner present.
     before. Traced "fetched the end alongside the start" / "open at …KB from the fetched end".
     Robolectric test `AddonTailTest`. Not measured on a device yet; PixelDrain may count the second
     connection against its limits (check in the trace).
+  - **End of the run (2026-12-09):** all fifteen built and committed; tsc, jest (521) and the Kotlin
+    unit tests green; test build 3.2.997 (`assembleBench`, native API level 37) made but not yet
+    installed: no device was connected, nothing seen running. **Waiting for the owner:** the joint
+    TV + phone check of every item above against the board; and these points, decided while away:
+    TV Recents drops its sort and grid/list toggle when something leads (the board has none); TV
+    series Specials first in the seasons column (the phone sheet keeps the old order); Recap's
+    "Previously on" shows for films too; no Recap button on TV (Recap is off on TV); bookmarks keep
+    a delete button (not on the board); the player's TV focus is now white everywhere in the
+    player (Back, the top bar, the panels), which needs a look on the TV; Up next waits for the
+    slower addons before showing the list; the end-of-file fetch opens a second connection.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
