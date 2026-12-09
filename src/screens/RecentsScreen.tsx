@@ -26,6 +26,16 @@ import { isFinished } from '@/utils/playbackResume';
 import { IS_TV } from '@/utils/tv';
 import { withDays } from '@/utils/videoSource';
 import { usePref } from '@/storage/prefs';
+import { CLOCK_24 } from '@/native/GlideNative';
+import { clockOf } from '@/utils/formatUtils';
+
+/** Board: "2 h ago" today; under an older day's heading, the time ("21:40"). */
+function watchedAt(ts: number): string {
+    const d = new Date(ts);
+    if (d.toDateString() !== new Date().toDateString()) { return clockOf(d, CLOCK_24); }
+    const m = Math.floor((Date.now() - ts) / 60000);
+    return m < 1 ? 'Just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago`;
+}
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ViewMode = 'grid' | 'list';
@@ -151,17 +161,21 @@ export default function RecentsScreen() {
     // TV starts on the hero, or the first video when there is none.
     const firstVideo = hero ? -1 : data.findIndex(i => typeof i !== 'string');
     const pad = listContentStyle(grid).paddingHorizontal;
+    const sort = useMemo(() => <SortButton options={SORT_OPTIONS} value={sortBy} onChange={setSortBy} />, [sortBy, setSortBy]);
+    // The sort sits on the first day's heading (as Home's "Local folders  Newest"): a row of its
+    // own left 64 dp of empty space under the hero. Without headings it keeps its own row.
+    const sortInHeading = typeof data[0] === 'string';
 
     const metaFor = useCallback((item: VideoHistoryEntry) => joinMeta(
         leftLine(item),
         sortBy === 'views'
             ? `${item.viewCount} view${item.viewCount === 1 ? '' : 's'}`
-            : getRelativeTime(item.lastWatchedTime),
+            : sortBy === 'recent' ? watchedAt(item.lastWatchedTime) : getRelativeTime(item.lastWatchedTime),
     ), [sortBy]);
 
     const renderItem = useCallback(({ item, index }: { item: VideoHistoryEntry | string; index: number }) => {
         if (typeof item === 'string') {
-            return <View style={{ marginHorizontal: -pad }}><SectionTitle title={item} /></View>;
+            return <View style={{ marginHorizontal: -pad }}><SectionTitle title={item}>{index === 0 && sortInHeading && sort}</SectionTitle></View>;
         }
         const Item: VideoItemComponent = grid ? VideoCard : VideoRow;
         return (
@@ -171,30 +185,28 @@ export default function RecentsScreen() {
                     path={item.videoPath}
                     name={item.videoName}
                     meta={metaFor(item)}
-                    duration={item.duration}
                     progress={progressOf(item.duration, item.lastPausedPosition)}
                     thumbnailTime={item.stopFrameMs}
-                    source
                     onPress={handleVideoPress}
                     onMore={handleOpenOptions}
                     preferFocus={index === firstVideo}
                 />
             </VideoItemCell>
         );
-    }, [grid, metaFor, handleVideoPress, handleOpenOptions, firstVideo, pad]);
+    }, [grid, metaFor, handleVideoPress, handleOpenOptions, firstVideo, pad, sort, sortInHeading]);
 
-    const sort = <SortButton options={SORT_OPTIONS} value={sortBy} onChange={setSortBy} />;
     const header = (
         <View style={{ marginHorizontal: -pad }}>
             {/* The last unfinished video leads (board page 6): Resume and Start over. */}
             {hero && <>
                 <RecentsHero entry={hero} onResume={() => playNow(hero, false)} onStartOver={() => playNow(hero, true)} onMore={() => handleOpenOptions(hero)} />
-                <View style={styles.heroGap} />
+                {/* The day heading's own top space is the gap (board: 24 to "Today"). */}
+                {!sortInHeading && <View style={styles.heroGap} />}
             </>}
-            <View style={styles.filterBar}>
+            {!sortInHeading && <View style={styles.filterBar}>
                 <View style={styles.chipScroll} />
                 {sort}
-            </View>
+            </View>}
         </View>
     );
 

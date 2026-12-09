@@ -221,6 +221,8 @@ interface IconButtonProps {
     color?: string;
     /** Circle colour; overrides `variant`. Put backgrounds here, not in `style` (that's the 48 dp box). */
     fill?: string;
+    /** Circle size beside a taller button (Recents' Start over matches Resume); 40 by default. */
+    size?: number;
     disabled?: boolean;
     /** A toggle: on is the glyph in `activeColor` with a dot under it, off is a dimmed glyph. */
     active?: boolean;
@@ -239,7 +241,7 @@ interface IconButtonProps {
  */
 export function IconButton({
     icon, onPress, accessibilityLabel, variant = 'plain', iconSize = 22, color,
-    fill, disabled, active, activeColor, onPlayer, style, onFocus, nextFocusDown,
+    fill, size, disabled, active, activeColor, onPlayer, style, onFocus, nextFocusDown,
 }: IconButtonProps) {
     const { colors } = useUiTheme(onPlayer);
     const on = activeColor ?? colors.primary;
@@ -254,12 +256,13 @@ export function IconButton({
             onPlayer={onPlayer}
             accessibilityLabel={accessibilityLabel}
             accessibilityState={{ disabled: !!disabled, selected: active }}
-            style={[styles.iconButtonTarget, style]}
+            style={[styles.iconButtonTarget, size !== undefined && size > metrics.touch && { width: size, height: size }, style]}
         >
             {tvFocused => (
                 <>
                     <View style={[
                         styles.iconButton,
+                        size !== undefined && { width: size, height: size },
                         { backgroundColor: fill ?? (variant === 'filled' ? colors.fill : undefined) },
                     ]}>
                         <Feather

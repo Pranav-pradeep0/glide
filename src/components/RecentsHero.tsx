@@ -52,7 +52,7 @@ export function RecentsHero({ entry, onResume, onStartOver, onMore }: HeroProps)
                 <Feather name={from.icon} size={11} color="#fff" />
                 <Text style={styles.fromText} numberOfLines={1}>{from.label}</Text>
             </View>
-            <IconButton icon="more-horizontal" onPress={onMore} accessibilityLabel={`More options for ${nameOf(entry)}`} color="#fff" fill="rgba(0,0,0,0.45)" style={styles.more} />
+            <IconButton icon="more-horizontal" onPress={onMore} accessibilityLabel={`More options for ${nameOf(entry)}`} color="#fff" fill="rgba(0,0,0,0.45)" size={36} iconSize={18} style={styles.more} />
             <View style={styles.cardFoot}>
                 <View>
                     <Text style={[type.caption, styles.caption]}>Continue watching</Text>
@@ -60,7 +60,7 @@ export function RecentsHero({ entry, onResume, onStartOver, onMore }: HeroProps)
                 </View>
                 <View style={styles.buttons}>
                     <ResumeButton label="Resume" sub={leftLine(entry)} progress={resumeProgress(entry.lastPausedPosition, entry.duration) ?? 0} onPress={onResume} compact onPlayer />
-                    <IconButton icon="rotate-ccw" onPress={onStartOver} accessibilityLabel="Start over" color="#fff" fill="rgba(255,255,255,0.16)" />
+                    <IconButton icon="rotate-ccw" onPress={onStartOver} accessibilityLabel="Start over" color="#fff" fill="rgba(255,255,255,0.16)" size={50} iconSize={20} />
                 </View>
             </View>
         </View>
