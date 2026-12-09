@@ -702,7 +702,10 @@ export default function VideoPlayerScreen({ route }: Props) {
     // Like Continue watching: closing never starts playback; only Resume does.
     // Closing Recap any way (X, outside, Back, Resume) carries on playing.
     const playerPlay = player.play;
+    // Recap from the video page, still to fill; closing it first drops the request.
+    const recapPending = useRef(!!recapAsked);
     const closeRecap = useCallback(() => {
+        recapPending.current = false;
         cancelRecap();
         setRecapVisible(false);
         setIsGeneratingRecap(false);
@@ -718,8 +721,11 @@ export default function VideoPlayerScreen({ route }: Props) {
 
     // Recap from the video page: once, when the video shows and its subtitles are checked. Not
     // possible here, it says so as the Recap button in the player would.
-    const recapPending = useRef(!!recapAsked);
-    const { recapChecked, handleRecapTrigger } = recap;
+    const { recapChecked, handleRecapTrigger, openRecapEarly } = recap;
+    // The panel shows at once, loading, rather than after the subtitle check (owner, 2026-12-09).
+    useEffect(() => {
+        if (recapPending.current && player.state.isVideoLoaded) { openRecapEarly(); }
+    }, [player.state.isVideoLoaded, openRecapEarly]);
     useEffect(() => {
         if (!recapPending.current || !recapChecked || !player.state.isVideoLoaded) { return; }
         recapPending.current = false;
@@ -2285,7 +2291,7 @@ export default function VideoPlayerScreen({ route }: Props) {
             )}
 
             {/* Resumed: it plays at once; Start over and Recap for a few seconds (board page 2). Under an open panel it hides. */}
-            {!pipPresentationActive && !noResume && resumeModalVisible && started && !upNextShown && !recapVisible && !anyPanelOpen(ui.state) && resumeModalData && (
+            {!pipPresentationActive && !noResume && !recapAsked && resumeModalVisible && started && !upNextShown && !recapVisible && !anyPanelOpen(ui.state) && resumeModalData && (
                 <ResumedCard
                     at={resumeModalData.formattedTime}
                     line={[displayTitle.detail, displayTitle.title].filter(Boolean).join(' · ')}
@@ -2294,7 +2300,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                     ms={RESUMED_CARD_MS}
                     held={displayPaused}
                     bottom={effectiveInsets.bottom + (controlsShown ? 96 : 0)}
-                    left={effectiveInsets.left}
                     onClose={() => resume.setResumeModalVisible(false)}
                 />
             )}

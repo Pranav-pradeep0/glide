@@ -2,7 +2,7 @@
 // loading and resuming screen, the failed-start countdown, the frequent-buffering card and the
 // resumed card. The error card is PlayerErrorCard.
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Image, StyleSheet, Text, View, type HostInstance } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Image, StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
@@ -15,6 +15,8 @@ const { colors } = playerTheme;
 const fs = metrics.playerFontScale;
 
 /** The board's card: dark glass with a hairline edge. */
+const RESUMED_W = IS_TV ? 380 : 320;
+
 export const cardStyle = {
     backgroundColor: 'rgba(22, 22, 25, 0.94)',
     borderWidth: StyleSheet.hairlineWidth,
@@ -261,7 +263,6 @@ interface ResumedProps {
     /** Paused: the card waits, its line full. */
     held: boolean;
     bottom: number;
-    left: number;
     /** An X to put it away now (board, owner 2026-12-06); on TV too, like Up next's (owner 2026-12-09). */
     onClose?: () => void;
 }
@@ -270,16 +271,20 @@ interface ResumedProps {
  * A resumed video plays at once; this card, bottom left, offers Start over and Recap for a few
  * seconds. Not a trap on TV: the controls keep the remote, Up reaches the card.
  */
-export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, left, onClose }: ResumedProps) {
+export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, onClose }: ResumedProps) {
     useEffect(() => { AccessibilityInfo.announceForAccessibility(`Resumed at ${at}`); }, [at]);
-    const lift = useSharedValue(bottom);
-    useEffect(() => { lift.value = withTiming(bottom, { duration: motion.fadeIn }); }, [bottom, lift]);
+    // Centred, a little up from the bottom (owner, 2026-12-09), phone and TV alike; above the controls when shown.
+    const { width: screenW, height: screenH } = useWindowDimensions();
+    const cardW = Math.min(RESUMED_W, screenW * 0.9);
+    const rest = Math.max(bottom, screenH * 0.1);
+    const lift = useSharedValue(rest);
+    useEffect(() => { lift.value = withTiming(rest, { duration: motion.fadeIn }); }, [rest, lift]);
     const liftStyle = useAnimatedStyle(() => ({ bottom: lift.value + metrics.space.lg }));
     return (
         <Animated.View
             entering={FadeIn.duration(motion.fadeIn)}
             exiting={FadeOut.duration(motion.fadeOut)}
-            style={[styles.card, cardStyle, styles.resumedCard, { left: left + metrics.gutter }, liftStyle]}
+            style={[styles.card, cardStyle, styles.resumedCard, { width: cardW, left: (screenW - cardW) / 2 }, liftStyle]}
         >
             <View style={styles.headRow}>
                 <View style={styles.flex}>
@@ -334,7 +339,7 @@ const styles = StyleSheet.create({
     ring: { alignItems: 'center', justifyContent: 'center', marginBottom: metrics.space.md },
     card: { position: 'absolute', overflow: 'hidden', zIndex: 50, elevation: 10 },
     bufferCard: { width: IS_TV ? 400 : 340, maxWidth: '90%', borderRadius: 22, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 20, gap: 14 },
-    resumedCard: { width: IS_TV ? 380 : 320, maxWidth: '90%', borderRadius: 20, paddingHorizontal: metrics.space.lg, paddingTop: 14, paddingBottom: 17, gap: metrics.space.md },
+    resumedCard: { borderRadius: 20, paddingHorizontal: metrics.space.lg, paddingTop: 14, paddingBottom: 17, gap: metrics.space.md },
     headRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
     iconDot: { width: 42, height: 42, borderRadius: 21, backgroundColor: 'rgba(255,255,255,0.1)', alignItems: 'center', justifyContent: 'center' },
     option: { gap: 2, paddingVertical: metrics.space.md, paddingHorizontal: 14, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.06)' },

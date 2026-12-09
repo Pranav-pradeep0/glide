@@ -105,7 +105,7 @@ export const RecapModal: React.FC<RecapModalProps> = memo(({
                         <Text style={styles.loadingText}>{loadingMessage ?? 'Preparing your recap…'}</Text>
                     </View>
                 ) : (
-                    <ScrollView style={styles.flex} showsVerticalScrollIndicator={false}>
+                    <ScrollView style={styles.text} showsVerticalScrollIndicator={false}>
                         <Animated.Text entering={FadeIn.duration(motion.fadeIn)} style={styles.recapText}>
                             {spans.map((span, i) => (span.bold || span.italic
                                 ? <Text key={i} style={span.bold ? styles.bold : styles.italic}>{span.text}</Text>
@@ -167,12 +167,19 @@ const styles = StyleSheet.create({
         paddingLeft: IS_TV ? 32 : 22,
         paddingRight: IS_TV ? 48 : 22,
         gap: IS_TV ? 14 : 10,
+        // Solid, not see-through, and its contents centred top to bottom rather than packed at the
+        // top with an empty middle (owner, 2026-12-09).
+        backgroundColor: '#161619',
+        borderTopLeftRadius: 24,
+        borderBottomLeftRadius: 24,
+        justifyContent: 'center',
     },
+    text: { flexGrow: 0, flexShrink: 1 },
     head: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
     caption: { ...type.caption, color: colors.textSecondary },
     line: { marginTop: 2 },
     title: { fontSize: IS_TV ? 26 : 20, lineHeight: IS_TV ? 32 : 26, fontWeight: '700', letterSpacing: -0.3, color: colors.text },
-    loading: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+    loading: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: IS_TV ? 28 : 20 },
     loadingText: { ...type.body, color: colors.textSecondary },
     recapText: { ...type.body, color: 'rgba(255,255,255,0.82)', lineHeight: IS_TV ? 26 : 24 },
     bold: { fontWeight: '600', color: colors.text },

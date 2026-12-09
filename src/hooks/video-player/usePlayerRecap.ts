@@ -131,6 +131,14 @@ export function usePlayerRecap({
     const recapRunRef = useRef(0);
     const cancelRecap = useCallback(() => { recapRunRef.current++; }, []);
 
+    /** Recap from the video page: the panel, loading, as soon as the video shows; the trigger fills it. */
+    const openRecapEarly = useCallback(() => {
+        onPause();
+        onDismissResumeModal();
+        setRecapVisible(true);
+        setIsGeneratingRecap(true);
+    }, [onPause, onDismissResumeModal]);
+
     const handleRecapTrigger = useCallback(async () => {
         if (isNetworkStream) { return; }
 
@@ -146,9 +154,12 @@ export function usePlayerRecap({
             return;
         }
 
-        if (!resumePosition) { return; }
+        // Opened early (Recap from the video page) and then not possible: close it again.
+        const shut = () => { setRecapVisible(false); setIsGeneratingRecap(false); };
+        if (!resumePosition) { shut(); return; }
 
         if (!isRecapEligible) {
+            shut();
             showToast('Recap unavailable for this title');
             return;
         }
@@ -246,5 +257,6 @@ export function usePlayerRecap({
         recapChecked,
         handleRecapTrigger,
         cancelRecap,
+        openRecapEarly,
     };
 }

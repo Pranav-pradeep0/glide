@@ -229,7 +229,7 @@ export default function DiscoverScreen() {
             <DiscoverHero items={featured} onSearch={() => navigation.navigate('DiscoverSearch')} onPlay={play} onDetails={openTitle} />
             {/* Under the picture, not over it: there they covered faces (owner, 2026-12-09). */}
             {typeChipList.length > 1 && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>{typeChipList}</ScrollView>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, styles.chipsCentred]}>{typeChipList}</ScrollView>
             )}
             {cards.length > 0 && (
                 <View style={styles.row}>
@@ -307,6 +307,8 @@ const styles = StyleSheet.create({
     list: { paddingTop: IS_TV ? metrics.space.sm : 0, paddingBottom: metrics.space.xxl + metrics.overscanY },
     chipScroll: { flexGrow: 0 },
     chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },
+    // Phone, under the centred title and buttons: centred too (left-aligned looked off, owner 2026-12-09).
+    chipsCentred: { flexGrow: 1, justifyContent: 'center' },
     // Board: 12 from a row's title to its pictures, 26 from the pictures to the next title.
     row: { gap: IS_TV ? metrics.space.sm : metrics.space.md, paddingBottom: metrics.space.xl },
 });
