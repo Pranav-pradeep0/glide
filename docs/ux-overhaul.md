@@ -608,6 +608,11 @@ choice); still to do with the owner present.
     4:53"; "Skip and resume" while it loads) and Start over (new: plays from the start). Phone: ✕ at
     the top right; TV: Back closes, the remote starts on Resume. `ResumeButton` gained `onPlayer`
     (always white) and `compact`.
+  - A3 built (phone film and series pages share the header, board 1 phone-title / 1b phone-series):
+    the picture runs to ~470 dp (series 440) with the title (32 bold) and details at its foot; Back
+    and Save float over it; then Play full width (Resume with ring + "9 min left · from 6:12" when
+    part-watched), what Play plays centred under it (films), the plot, one grey credits line
+    ("Director: … · Cast: …"), then Sources / Episodes. Channels keep their own header.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
