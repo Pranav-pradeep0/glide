@@ -26,8 +26,8 @@ More button on film pages. Check git log for which of those are done.
 - docs/addons.md still says Discover appears only once an addon has rows; docs/android-tv.md Status describes the old focus ring.
 
 ## Bigger phases, not started (docs/ux-overhaul.md §9)
-- Session 7 Subtitles and audio: auto-sync on addon plays (gated off for network streams), caption style, per-show audio/subs memory, second audio language, forced-only subs.
-- Session 8 Profiles: profiles, PIN, kids, private play.
+- Session 7 Subtitles and audio: auto-sync on addon plays (gated off for network streams), caption colour/background (size and position already exist), per-show audio/subs memory, second audio language, forced-only subs.
+- Session 8 Profiles: profiles, PIN, kids, private play — owner calls it "Incognito mode" (nothing saved to history/Continue watching), wants it (2026-12-09).
 - Session 9 TV and next episode: Android TV home-screen Watch Next row, random episode, next-episode sources during credits, focus restore.
 - Session 10 Settings and search: sticky Settings chips, two-level TV Settings, recent searches, typo tolerance, one-screen onboarding.
 - Session 6b: moving titles (marquee), Lighter animations switch, frame-stats script.
