@@ -7,7 +7,7 @@ import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from '
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, Chip, focusColors, ListGroup, ListRow, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
+import { Button, Chip, focusColors, ListGroup, ListRow, MenuChip, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
 import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
@@ -267,8 +267,8 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                     ))}
                 </View>
             )}
-            {!live && (view.tabs.length > 0 || (answers?.length ?? 0) > 1) && (
-                <FilterRow view={view} addons={(answers?.length ?? 0) > 1} onTab={setTab} onAddon={setAddon} onRetry={onRetry} />
+            {!live && !!answers?.length && (
+                <FilterRow view={view} onTab={setTab} onAddon={setAddon} onRetry={onRetry} />
             )}
             {view.list.map((s, i) => {
                 const dim = view.dim.get(s.stream.url!);
@@ -462,14 +462,12 @@ export function SourceRow({ source, second, right, icon, dim, divider, preferFoc
  * One filter row (board page 7, approved 2026-12-09): "All addons ▾" first, a thin line, then the
  * qualities with counts, all chips (the familiar Android filter row); it scrolls sideways when long.
  */
-function FilterRow({ view, addons, onTab, onAddon, onRetry }: {
-    view: SourcesView; addons: boolean; onTab: (level: string | null) => void; onAddon: (addonId: string | null) => void; onRetry: (addonId: string) => void;
+function FilterRow({ view, onTab, onAddon, onRetry }: {
+    view: SourcesView; onTab: (level: string | null) => void; onAddon: (addonId: string | null) => void; onRetry: (addonId: string) => void;
 }) {
-    const { colors } = useTheme();
     return (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bar} contentContainerStyle={styles.chips}>
-            {addons && <AddonChip view={view} onChoose={onAddon} onRetry={onRetry} />}
-            {addons && view.tabs.length > 0 && <View style={[styles.sep, { backgroundColor: colors.border }]} />}
+            <AddonChip view={view} onChoose={onAddon} onRetry={onRetry} />
             {view.tabs.map(t => <Chip key={t.level ?? 'all'} label={t.label} count={t.n} selected={t.level === view.tab} onPress={() => onTab(t.level)} />)}
         </ScrollView>
     );
@@ -489,27 +487,9 @@ function AddonChip({ view, onChoose, onRetry }: { view: SourcesView; onChoose: (
         onChoose(id);
         setOpen(false);
     };
-    const bg = chosen ? (IS_TV ? colors.stripChosen : colors.primary) : colors.strip;
     return (
         <>
-            <Touchable
-                onPress={() => setOpen(true)}
-                hitSlop={6}
-                scaleTo={0.94}
-                accessibilityRole="button"
-                accessibilityLabel={`Addon filter, ${label}`}
-                style={[styles.addonChip, { backgroundColor: bg }]}
-            >
-                {tvFocused => {
-                    const fg = tvFocused || (chosen && !IS_TV) ? colors.onPrimary : colors.text;
-                    return (
-                        <>
-                            <Text style={[type.label, { color: fg }, !!chosen && styles.bold]} numberOfLines={1}>{label}</Text>
-                            <Feather name="chevron-down" size={16} color={fg} />
-                        </>
-                    );
-                }}
-            </Touchable>
+            <MenuChip label={label} selected={!!chosen} onPress={() => setOpen(true)} accessibilityLabel={`Addon filter, ${label}`} />
             <Sheet visible={open} onClose={() => setOpen(false)} title="Addons" side>
                 <ListGroup inset style={styles.addonList}>
                     <ListRow title="All addons" value={String(view.total)} selected={!view.addon} onPress={() => choose(null)} />
@@ -666,11 +646,9 @@ const styles = StyleSheet.create({
     saver: { borderRadius: 999, paddingVertical: 4, paddingLeft: 10, paddingRight: 6, marginRight: -6, alignSelf: 'flex-end' },
     track: { width: TRACK_W, height: KNOB + KNOB_GAP * 2, borderRadius: (KNOB + KNOB_GAP * 2) / 2, justifyContent: 'center' },
     knob: { width: KNOB, height: KNOB },
-    bar: { flexGrow: 0 },
-    chips: { gap: metrics.space.sm, alignItems: 'center' },
-    // Chip-sized, so the row reads as one set.
-    addonChip: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 34, paddingLeft: 14, paddingRight: 10, borderRadius: 999, maxWidth: 200 },
-    sep: { width: StyleSheet.hairlineWidth * 2, height: 22, marginHorizontal: 2 },
+    bar: { flexGrow: 0, marginHorizontal: -metrics.space.lg },
+    // The row runs to the screen's edges, so a long one slides off-screen instead of stopping short.
+    chips: { gap: metrics.space.sm, alignItems: 'center', paddingHorizontal: metrics.space.lg },
     addonList: { paddingBottom: metrics.space.lg },
     bold: { fontWeight: '700' },
     boneLines: { gap: 8 },

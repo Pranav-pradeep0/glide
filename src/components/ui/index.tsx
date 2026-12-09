@@ -426,6 +426,37 @@ export function Chip({ label, selected, onPress, icon, count, onPlayer, accessib
     );
 }
 
+/**
+ * A chip that opens a list ("All addons ▾", "Season 1 ▾"): the same size and strip as a Chip, so it
+ * sits in a row of them. `selected`: a choice other than the default is in force (white; TV grey, bold).
+ */
+export function MenuChip({ label, selected, onPress, accessibilityLabel, style }: {
+    label: string; selected?: boolean; onPress: () => void; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
+}) {
+    const { colors } = useUiTheme();
+    const bg = selected ? (IS_TV ? colors.stripChosen : colors.primary) : colors.strip;
+    return (
+        <Touchable
+            onPress={onPress}
+            hitSlop={6}
+            scaleTo={0.94}
+            accessibilityRole="button"
+            accessibilityLabel={accessibilityLabel ?? label}
+            style={[styles.chip, styles.menuChip, { backgroundColor: bg }, style]}
+        >
+            {tvFocused => {
+                const fg = tvFocused || (selected && !IS_TV) ? colors.onPrimary : colors.text;
+                return (
+                    <>
+                        <Text style={[type.label, styles.chipText, { color: fg }, selected && styles.bold]} numberOfLines={1}>{label}</Text>
+                        <Feather name="chevron-down" size={16} color={fg} />
+                    </>
+                );
+            }}
+        </Touchable>
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Segmented
 
@@ -1277,6 +1308,7 @@ const styles = StyleSheet.create({
         gap: 6,
     },
     chipText: { fontVariant: ['tabular-nums'] },
+    menuChip: { paddingRight: 10, gap: 4, maxWidth: 220 },
     count: { fontWeight: '500' },
     // The rule's 15 on phone and TV alike (not scaled for TV).
     segmentText: { fontSize: 15, lineHeight: 20, fontWeight: '500', fontVariant: ['tabular-nums'] },

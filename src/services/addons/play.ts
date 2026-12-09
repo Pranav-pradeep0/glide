@@ -264,7 +264,7 @@ export interface SourcesView {
     recommended: Source[];
     /** Recommended's fixed rows ([recommendedRows]): the pick, else `open` while a copy is untried. */
     rows: RecommendedRow[];
-    /** Quality tabs: All, then each level with sources, with counts; empty unless two levels or more. */
+    /** Quality tabs: All, then each level with sources, with counts; shown even for one level (owner: the row always shows). */
     tabs: { level: string | null; label: string; n: number }[];
     /** The tab in force: null (All) when the chosen level has no sources. */
     tab: string | null;
@@ -410,7 +410,7 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
     const shownAddon = addon && play.some(s => s.addonId === addon) ? addon : null;
     const base = shownAddon ? play.filter(s => s.addonId === shownAddon) : play;
     const levels = LEVELS.filter(l => base.some(s => s.quality === l));
-    const tabs = levels.length < 2 ? [] : [
+    const tabs = !levels.length ? [] : [
         { level: null, label: 'All', n: base.length },
         ...levels.map(l => ({ level: l, label: qualityLabel(l), n: base.filter(s => s.quality === l).length })),
     ];

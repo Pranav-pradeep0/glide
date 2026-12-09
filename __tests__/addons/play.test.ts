@@ -214,16 +214,16 @@ describe('the sources list\'s states (S6, S6b; ux-overhaul §3, §12.8 part 2)',
         const hd = sourcesView(answers, '1080p');
         expect(hd.tab).toBe('1080p');
         expect(hd.list.map(s => s.addonId)).toEqual(['a', 'b']);
-        // A tab whose level has no sources falls back to All; one level: no tabs.
+        // A tab whose level has no sources falls back to All; one level still gets its tabs.
         expect(sourcesView(answers, '4K').tab).toBeNull();
-        expect(sourcesView([done('a', [q('https://a/1', '1080p')])], null).tabs).toEqual([]);
+        expect(sourcesView([done('a', [q('https://a/1', '1080p')])], null).tabs.map(t => t.n)).toEqual([1, 1]);
     });
 
     it('one list for every addon; the addon filter narrows it and its quality counts become its own', () => {
         const answers = [done('a', [q('https://a/1', '1080p'), q('https://a/2', '720p')]), done('b', [q('https://b/1', '1080p')]), failed('c')];
         expect(sourcesView(answers, null).list).toHaveLength(3);
         const b = sourcesView(answers, null, undefined, {}, undefined, 'b');
-        expect([b.addon, b.list.map(s => s.stream.url), b.tabs]).toEqual(['b', ['https://b/1'], []]);
+        expect([b.addon, b.list.map(s => s.stream.url), b.tabs.length]).toEqual(['b', ['https://b/1'], 2]);
         expect(sourcesView(answers, null, undefined, {}, undefined, 'a').tabs.map(t => [t.label, t.n])).toEqual([['All', 2], ['1080p', 1], ['720p', 1]]);
         // An addon with nothing to show (failed, or gone after a retry) falls back to All addons.
         expect(sourcesView(answers, null, undefined, {}, undefined, 'c').addon).toBeNull();

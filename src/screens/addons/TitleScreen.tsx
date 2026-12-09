@@ -10,7 +10,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useIsFocused } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, focusColors, Gradient, IconButton, ListGroup, ListRow, Sheet, Touchable } from '@/components/ui';
+import { Button, focusColors, Gradient, IconButton, ListGroup, ListRow, MenuChip, Sheet, Touchable } from '@/components/ui';
 import { EmptyState, ProgressLine, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
@@ -488,28 +488,10 @@ function MoreChannels({ row, current, onOpen }: { row: Row; current: string; onO
 
 /** "Season 1 ▾": the chosen season on a grey chip; it opens the seasons, the chosen one ticked (TV: a side panel on the ticked row). */
 function SeasonButton({ meta, seasons: list, season, onChoose }: { meta: Meta | MetaPreview; seasons: number[]; season: number; onChoose: (s: number) => void }) {
-    const { colors } = useTheme();
     const [open, setOpen] = useState(false);
     return (
         <>
-            <Touchable
-                onPress={() => setOpen(true)}
-                hitSlop={6}
-                scaleTo={0.94}
-                accessibilityRole="button"
-                accessibilityLabel={`Season, ${seasonLabel(season)}`}
-                style={[styles.seasonButton, { backgroundColor: colors.strip }]}
-            >
-                {tvFocused => {
-                    const fg = tvFocused ? colors.onPrimary : colors.text;
-                    return (
-                        <>
-                            <Text style={[styles.seasonText, { color: fg }]} numberOfLines={1}>{seasonLabel(season)}</Text>
-                            <Feather name="chevron-down" size={18} color={fg} />
-                        </>
-                    );
-                }}
-            </Touchable>
+            <MenuChip label={seasonLabel(season)} onPress={() => setOpen(true)} accessibilityLabel={`Season, ${seasonLabel(season)}`} />
             <Sheet visible={open} onClose={() => setOpen(false)} title={meta.name} side>
                 <ListGroup inset style={styles.seasonList}>
                     {list.map(s => (
@@ -542,8 +524,6 @@ const styles = StyleSheet.create({
     episodesHead: { gap: metrics.space.sm, marginTop: metrics.space.sm },
     episodesHeadRow: { flexDirection: 'row', alignItems: 'center' },
     episodesTitle: { flex: 1 },
-    seasonButton: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 16, paddingRight: 12, borderRadius: 999 },
-    seasonText: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
     seasonList: { paddingBottom: metrics.space.lg },
     chips: { gap: metrics.space.sm },
     episode: {
