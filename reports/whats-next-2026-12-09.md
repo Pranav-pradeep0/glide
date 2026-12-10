@@ -1,10 +1,21 @@
-# What's next (as of 2026-12-09 evening) — read this when the owner asks "what's next"
+# What's next (as of 2026-12-10) — read this when the owner asks "what's next"
 
-Done (late 2026-12-09): Resuming question, line under Resume, TV search Down fix (not seen on the TV),
-Session 4 leftovers. More menu built (phone checked). TV check of search Down and the More panel when the owner says so.
+Done 2026-12-10: TV check of search Down (works) and the film-page More panel (works). Owner approved
+three board proposals and reported bugs; see docs/ux-overhaul.md §9 "Session 2026-12-10".
+
+## Next, in order (owner, 2026-12-10)
+1. Hold OK on TV (never worked: RN has no D-pad long press) — fix once in TvRemoteModule + Touchable.
+2. TV film page Resume: ResumeButton with ring and time left; then a round Start over after it
+   (film and series pages), as on the board.
+3. TV Discover like the phone (board page 3): featured top, Continue watching, rows; darker others,
+   1.12x grow, no blurred glow, grow kept on low-memory TVs.
+4. More of the description where it fits (TV film/series pages, Discover top).
+5. Discover rows: Down lands on a random poster — rows should take focus at the last-left or first item.
+6. Cancel while the player loads: nothing focused on the title page afterwards.
+7. Remote audio key opens the Audio panel. (Brightness/volume sliders dropped for now.)
 
 ## Needs the TV (only when the owner says so at that moment)
-- Check TV Discover B: glow (50, lighter), centred focus, focused row scrolls up whole, round Search + chips, glow neighbours pre-drawn.
+- Check the new TV Discover (phone-like) on the TV once built; hold OK; series page More.
 - TV smoothness: 14–22% janky frames vs ≤5% target (Phase 0, docs/tv-low-memory.md).
 - "Keeps buffering" corner prompt never seen on the TV; speed check unfinished (§9 Session 2).
 - Recommended v2 TV test with the owner present.
@@ -18,7 +29,6 @@ Session 4 leftovers. More menu built (phone checked). TV check of search Down an
 - §11 open questions 1–4; cleanup review picks (reports/cleanup-review-2026-12-07.md); desktop-and-web §6; after-addons §6.
 
 ## Smaller, buildable
-- Brightness and volume sliders in the player's Playback panel (Session 6); remote audio key.
 - List rows grow ~6% on TV focus (§12.8 part 1); "Matches this video", Original/Dubbed (§12.8 part 9).
 - "Didn't play" dimming and probing a link before recommending (Session 3 / §12.8.2).
 - Image fadeDuration 0 (Phase 0).

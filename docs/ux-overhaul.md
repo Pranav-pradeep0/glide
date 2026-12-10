@@ -746,6 +746,37 @@ choice); still to do with the owner present.
     `VideoOptionsBottomSheet` shows only those three for an addon title (TV: the side panel, starting
     on Start over); More shows once the title's Resume video has been played. Seen on the phone (card
     and film page; Start over started at 0:00). TV not checked.
+- **Session 2026-12-10, TV check and owner's findings (no app code changed):**
+  - TV checked (3.2.997 bench build of 2026-12-09 22:11): Down from the Discover search box reaches the
+    first result (works; an adb test note: `input keyevent` arrives as a keyboard and Android keeps
+    keyboard arrows inside a text box, so use `input dpad keyevent`). Film page (The Odyssey): More
+    reachable, white focus, panel starts on Start over, every row reachable, Back closes onto More.
+    Not checked: series page More (no series played on the TV).
+  - **Bug: hold OK never works on TV** (Discover Continue watching and Recents cards). Root cause:
+    React Native turns OK into a click (`ReactViewManager.setFocusable` → click event → onPress) and
+    has no D-pad long press at all. Fix planned in one place: `TvRemoteModule.dispatch` (called from
+    `GlideBaseActivity.dispatchKeyEvent`) notices a held DPAD_CENTER/ENTER (repeat / FLAG_LONG_PRESS)
+    on a view that registered a hold action (Touchable with `onLongPress` sends its tag on focus,
+    clears on blur), emits it to JS and swallows the release so no click follows.
+  - **Bug: TV film page Resume is a plain Button** (`TitleScreen` TV film branch) with no ring and no
+    "{time} left"; the phone page and `TvSeries` use `ResumeButton` with `button.sub/progress`.
+  - **Approved by the owner (2026-12-10), board proposals:** (a) TV film/series pages: Resume (ring +
+    time left), then a round Start over (as TV Recents), Sources, Save, More; Start over stays in More
+    too (board "TV film page: Resume and Start over", page 6). (b) TV Discover like the phone (board
+    page 3, "TV Discover like the phone"): the first row's titles one at a time at the top (full
+    picture, title, info, story, Play + Details, dots, next title every 8 s while the remote is
+    elsewhere), Search + type chips above, then Continue watching, then rows; going down scrolls the
+    top away. Selected poster 1.12× with its name under it, the others darker (black layer); the
+    blurred `FocusGlow` removed; grow stays on in low-memory mode (plain scale). Grey was the
+    option, not chosen. (c) Show more of the description where it fits (TV film/series pages,
+    Discover top).
+  - **Dropped for now (owner):** brightness and volume sliders in Playback (board page 2c frames stay
+    as a proposal). The remote audio key is still to do.
+  - **Bugs reported, not yet investigated on the device:** (1) Discover: pressing Down through the
+    rows, focus lands on a random poster, not the row's first one nor the one last left there
+    (Android picks the nearest poster by position; rows need to remember their last index and take
+    focus there, first item otherwise). (2) Pressing Cancel while the player loads: back on the title
+    page nothing has focus (the remote seems dead).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
