@@ -268,6 +268,8 @@ export default function TitleScreen({ navigation, route }: Props) {
     // in the panel.
     if (IS_TV && film && !channel) {
         const busy = details.loading || (!best && filmLoading);
+        // Board 6: Resume with its ring and time left, as the phone page and the series page.
+        const tvButton = mainButton(meta, entries);
         return (
             <View style={[styles.flex, { backgroundColor: colors.background }]}>
                 <View style={styles.tvPicture}>
@@ -285,16 +287,21 @@ export default function TitleScreen({ navigation, route }: Props) {
                         {noSources ? (
                             <Text style={[type.body, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
                         ) : (<>
-                            <Button
-                                label={busy && !details.loading ? 'Finding sources…' : main?.label ?? 'Play'}
-                                icon="play"
-                                variant="primary"
-                                size="lg"
-                                loading={busy}
-                                disabled={!best}
-                                preferFocus
-                                onPress={() => best && play(best, filmSources.video)}
-                            />
+                            {tvButton?.progress !== undefined ? (
+                                <ResumeButton label={tvButton.label} sub={tvButton.sub} progress={tvButton.progress} loading={busy} disabled={!best} preferFocus onPress={() => best && play(best, filmSources.video)} />
+                            ) : (
+                                <Button
+                                    label={busy && !details.loading ? 'Finding sources…' : main?.label ?? 'Play'}
+                                    icon="play"
+                                    variant="primary"
+                                    size="lg"
+                                    loading={busy}
+                                    disabled={!best}
+                                    preferFocus
+                                    onPress={() => best && play(best, filmSources.video)}
+                                />
+                            )}
+                            {hasMore && <IconButton icon="rotate-ccw" variant="filled" onPress={startOver} accessibilityLabel="Start over" size={60} iconSize={24} />}
                             <Button label="Sources" icon="list" size="lg" disabled={details.loading} onPress={() => setPanel(true)} />
                         </>)}
                         <IconButton
@@ -339,6 +346,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                     saved={saved}
                     onToggleSaved={toggleSaved}
                     onMore={hasMore ? () => setMoreOpen(true) : undefined}
+                    onStartOver={hasMore ? startOver : undefined}
                     seasons={seasonList}
                     season={season}
                     onSeason={setPicked}

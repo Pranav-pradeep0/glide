@@ -35,6 +35,8 @@ interface Props {
     onToggleSaved: () => void;
     /** More (Start over, Mark as watched, Remove): once the show has been played. */
     onMore?: () => void;
+    /** A round Start over after Resume (board 6), also once the show has been played. */
+    onStartOver?: () => void;
     seasons: number[];
     season: number;
     onSeason: (s: number) => void;
@@ -42,7 +44,7 @@ interface Props {
     onEpisode: (v: Video) => void;
 }
 
-export function TvSeries({ meta, info, picture, button, loading, onMain, saved, onToggleSaved, onMore, seasons, season, onSeason, history, onEpisode }: Props) {
+export function TvSeries({ meta, info, picture, button, loading, onMain, saved, onToggleSaved, onMore, onStartOver, seasons, season, onSeason, history, onEpisode }: Props) {
     const { colors } = useTheme();
     const { height } = useWindowDimensions();
     const lessMotion = useLessMotion();
@@ -112,6 +114,9 @@ export function TvSeries({ meta, info, picture, button, loading, onMain, saved, 
                                 onFocus={() => setDown(false)}
                                 nextFocusDown={chosenTag}
                             />
+                        )}
+                        {onStartOver && (
+                            <IconButton icon="rotate-ccw" variant="filled" onPress={onStartOver} onFocus={() => setDown(false)} nextFocusDown={chosenTag} accessibilityLabel="Start over" size={60} iconSize={24} />
                         )}
                         <IconButton
                             icon="bookmark"
