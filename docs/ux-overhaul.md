@@ -838,6 +838,27 @@ choice); still to do with the owner present.
     short last row can rise. Continue watching now sets zone 'rows' (hero paused).
   - Removed the focused poster's name under it (bare rows; Discover only).
   - Checked: tsc, jest (525 passed), bench build OK. Not checked on TV or phone.
+- **Session 2026-12-10 (night), TV check of the still top + owner's fixes (7337e26, 0b99b84,
+  a991d39, 89a8730, d33a0a8). Owner checked everything on TV and phone: "feels okay", but laggy:**
+  - Still top: covers to TV_ROW_TOP − 10 (See all, 40 high, overhangs the 22-high title line by 9);
+    the sliding top's picture (it reaches 50 below its box) is hidden while the still top is up
+    (`covered`). RowHeader on TV is fixed at the title's line height (See all overhangs evenly).
+  - TV Recents: Recently watched row top 318 → 290 (board had 330; owner: too low).
+  - Remote (TvRemoteModule.kt): Up from any poster in a row with See all → See all; Down from See
+    all → poster last left (lastInRow keeps posters only); Down into a row still skips See all.
+    `gridRight`: Right at a grid line's end (same-size cell to its left) → next line's first item;
+    last line stays. See all grid scrolls itself on TV (focused line whole, 40 dp room).
+  - Type chips (Discover) and genre chips (See all) choose on OK only (owner: they load data).
+  - Discover top: featured titles wait for the first row in order (no switch mid-load); while
+    loading, pulsing bones (title, info, story on TV, two buttons) on the page black, full height.
+  - TV posters 136 → 128 wide (a focused one ended inside the 5% overscan band).
+  - TV source sheet: board page 7 sizes (quality 18, features 16, second 13, sections 12), side
+    margin 34; chips line up with a focused row's fill. Subtitle tabs drop their counts.
+  - App: `android:appCategory="video"`; themed (monochrome) icon. PiP relay to JS moved into
+    GlideBaseActivity; player Activity `adjustResize` like the main one.
+  - Slow sources: addons answer in <1 s; links are tested 2 per server, so one refusing server
+    keeps Recommended "still testing" 10+ s. Not changed; owner to report a case.
+  - Next: TV smoothness (Phase 0 frames), owner approved a trace on the TV in the next chat.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

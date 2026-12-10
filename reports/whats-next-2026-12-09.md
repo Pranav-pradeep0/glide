@@ -1,15 +1,17 @@
-# What's next (as of 2026-12-10) — read this when the owner asks "what's next"
+# What's next (as of 2026-12-10 night) — read this when the owner asks "what's next"
 
 Done 2026-12-10: all seven steps below built and committed, plus smooth Discover rows on TV and the
 gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
 
 ## Next, in order
-1. TV check of "the top stays" (approved, built 2026-12-10 evening, commit 87f9c14): install, open
-   Discover, screenshot rows and Continue watching, fix what's off.
-2. Owner's TV feel check of rows, Up/Down, See all, Left to the rail.
-3. TV check with the owner: hold OK, Cancel while loading, audio key, Resume ring + Start over,
-   longer descriptions.
-4. Phone check of the latest build (Discover rows page on; film page; long-press More).
+1. TV smoothness (owner approved 2026-12-10 night, owner present): record a trace on the TV while
+   moving through Discover rows and Home with the remote; find what makes frames late ("Slow UI
+   thread" dominated: 14–22% janky vs ≤5%, docs/tv-low-memory.md §7); fix the biggest causes;
+   measure again with gfxinfo.
+2. Slow source testing: one refusing server keeps Recommended "still testing" 10+ s (2 tests per
+   server). Wait for the owner's example.
+3. Phone screenshots of the latest build: Discover loading bones, subtitle tabs, PiP, keyboard in
+   the player's Online subtitle search.
 
 ## Needs the TV (only when the owner says so at that moment)
 - Series page More.
