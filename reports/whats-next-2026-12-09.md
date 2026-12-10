@@ -1,21 +1,16 @@
 # What's next (as of 2026-12-10) — read this when the owner asks "what's next"
 
-Done 2026-12-10: TV check of search Down (works) and the film-page More panel (works). Owner approved
-three board proposals and reported bugs; see docs/ux-overhaul.md §9 "Session 2026-12-10".
+Done 2026-12-10: all seven steps below built and committed, plus smooth Discover rows on TV and the
+gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
 
-## Next, in order (owner, 2026-12-10)
-1. Hold OK on TV (never worked: RN has no D-pad long press) — fix once in TvRemoteModule + Touchable.
-2. TV film page Resume: ResumeButton with ring and time left; then a round Start over after it
-   (film and series pages), as on the board.
-3. TV Discover like the phone (board page 3): featured top, Continue watching, rows; darker others,
-   1.12x grow, no blurred glow, grow kept on low-memory TVs.
-4. More of the description where it fits (TV film/series pages, Discover top).
-5. Discover rows: Down lands on a random poster — rows should take focus at the last-left or first item.
-6. Cancel while the player loads: nothing focused on the title page afterwards.
-7. Remote audio key opens the Audio panel. (Brightness/volume sliders dropped for now.)
+## Next, in order
+1. TV check with the owner: hold OK on a Continue watching / Recents card; Cancel while loading
+   leaves focus on the title page; remote audio key; Resume ring + Start over; longer descriptions.
+2. Phone check of the latest build (Discover, film page, long-press More).
+3. TV smoothness on Discover with the owner (feel of held Left/Right, hero glide).
 
 ## Needs the TV (only when the owner says so at that moment)
-- Check the new TV Discover (phone-like) on the TV once built; hold OK; series page More.
+- Series page More.
 - TV smoothness: 14–22% janky frames vs ≤5% target (Phase 0, docs/tv-low-memory.md).
 - "Keeps buffering" corner prompt never seen on the TV; speed check unfinished (§9 Session 2).
 - Recommended v2 TV test with the owner present.

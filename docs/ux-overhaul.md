@@ -777,6 +777,27 @@ choice); still to do with the owner present.
     (Android picks the nearest poster by position; rows need to remember their last index and take
     focus there, first item otherwise). (2) Pressing Cancel while the player loads: back on the title
     page nothing has focus (the remote seems dead).
+- **Session 2026-12-10 (later), steps 1–7 built and committed (one commit each):**
+  - Hold OK on TV: a Touchable with `onLongPress` registers its tag with `TvRemoteModule` on focus;
+    a held OK (repeat) on that view sends `onTvHold` to JS once and swallows the release (no click).
+    Phone long-press on a Continue watching card still opens More. TV not checked (owner must hold OK).
+  - TV film page: `ResumeButton` (ring + time left); round Start over after Resume on film and series
+    pages once played. Descriptions: film 6 lines, series 4, Discover top 3.
+  - TV Discover like the phone (board page 3, darker frame): `TvDiscoverHero` (two slides take turns,
+    900 ms glide every 8 s while the remote is elsewhere), Continue watching, rows. Poster 1.12× even on
+    low-memory TVs, others under a black layer (0.58), `FocusGlow` removed. Checked on the TV.
+  - Rows: each row registers with `TvRemoteModule` (`useTvRow`); Up/Down into another row focuses the
+    poster last left there, else the first (not See all). Left/Right inside a row moves to the next
+    poster ourselves (FocusFinder finds it even off screen). Root cause of the jump to the far right:
+    HorizontalScrollView.arrowScroll gives up on an off-screen poster, scrolls half a width and focuses
+    the first child in child order, which after FlashList recycling is any poster. The row scrolls
+    with one native `scrollTo` from the tile size (FlashList `scrollToIndex` redraws up to 5×/call);
+    `maintainVisibleContentPosition` off on TV; the entered row is measured and scrolled to 150 dp
+    (`scrollToIndex` used estimated sizes and missed by about a row). TV: 40 quick Rights and 20 Lefts
+    stay in order, rows land at the same height. Yes, rows are FlashList (only near posters drawn).
+  - Cancel while loading: root cause was the Loading card's focus scope outliving the player screen
+    and pulling focus into the leaving card; `useTvFocusScope` now gates on `useIsFocused()`.
+  - Remote audio-track key opens the Audio panel. TV not checked (needs playback).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
