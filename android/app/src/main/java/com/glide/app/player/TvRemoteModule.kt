@@ -1,7 +1,6 @@
 package com.glide.app.player
 
 import android.app.Activity
-import android.graphics.Rect
 import android.view.FocusFinder
 import android.view.KeyEvent
 import android.view.View
@@ -139,7 +138,6 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         /** Poster rows' views ([addRow]), and the view last focused in each. */
         private val rows = HashSet<Int>()
         private val lastInRow = HashMap<Int, WeakReference<View>>()
-        private val rect = Rect()
 
         /** From the Activity's dispatchKeyEvent. True: the key was the player's, stop there. */
         fun dispatch(activity: Activity, event: KeyEvent): Boolean {
@@ -193,14 +191,19 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             return false
         }
 
-        /** The poster row [view] is in, if any. */
+        /**
+         * The poster row [view] is in, if any: the outermost registered view, so a row registered
+         * with its title line (Discover: Down from a row goes into the next row's posters, not to
+         * its See all) wins over the posters' own.
+         */
         private fun rowOf(view: View): ViewGroup? {
             var v: Any? = view
+            var row: ViewGroup? = null
             while (v is View) {
-                if (v.id in rows) return v as? ViewGroup
+                if (v.id in rows) row = v as? ViewGroup ?: row
                 v = v.parent
             }
-            return null
+            return row
         }
 
         /** A D-pad move into or along a poster row (see the class comment). True: handled here. */
@@ -214,24 +217,21 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 var scroller: Any? = focused.parent
                 while (scroller is View && scroller !is HorizontalScrollView && scroller !== from) scroller = scroller.parent
                 if (scroller !is HorizontalScrollView) return false
-                // Nothing more that way: the normal move (out of the row, to the rail).
-                if (!scroller.canScrollHorizontally(if (direction == View.FOCUS_RIGHT) 1 else -1)) return false
+                // The next poster, even off screen (it is drawn ahead): moved to here. The row's own
+                // move (arrowScroll) gives up on one off screen and focuses whichever is first in its
+                // children, which after recycling can be any poster.
                 val next = FocusFinder.getInstance().findNextFocus(scroller, focused, direction)
-                if (next != null) {
-                    // As HorizontalScrollView.arrowScroll decides whether it can move to it.
-                    next.getDrawingRect(rect)
-                    scroller.offsetDescendantRectToMyCoords(next, rect)
-                    val jump = scroller.width / 2
-                    if (rect.right + jump >= scroller.scrollX && rect.left - jump <= scroller.scrollX + scroller.width) return false
-                }
-                return true
+                if (next != null) { next.requestFocus(direction); return true }
+                // Nothing more that way: the normal move (out of the row, to the rail).
+                return scroller.canScrollHorizontally(if (direction == View.FOCUS_RIGHT) 1 else -1)
             }
             val root = activity.window.decorView as? ViewGroup ?: return false
             val next = FocusFinder.getInstance().findNextFocus(root, focused, direction) ?: return false
             val to = rowOf(next) ?: return false
             if (to === from) return false
             val target = lastInRow[to.id]?.get()?.takeIf { it.isAttachedToWindow && it.isShown && isInside(to, it) }
-                ?: FocusFinder.getInstance().findNextFocus(to, null, View.FOCUS_RIGHT)
+                // From its top left, going down: the first poster shown (not See all, at the right).
+                ?: FocusFinder.getInstance().findNextFocus(to, null, View.FOCUS_DOWN)
                 ?: return false
             target.requestFocus(direction)
             return true

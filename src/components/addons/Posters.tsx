@@ -1,6 +1,6 @@
 // Posters of addon titles and the rows that hold them (docs/addons.md S4, S4b, S4c, S8, 7.5).
 import React, { useCallback, useRef, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
 import { useNavigation } from '@react-navigation/native';
@@ -116,11 +116,15 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare }: Pick<Pos
     const rowRef = useRef<React.ComponentRef<typeof View>>(null);
     useTvRow(rowRef, items);
     // TV: the row keeps the focused tile at the centre (the remote doesn't run to the right edge).
+    // One native scroll to a place worked out from the fixed tile size: FlashList's scrollToIndex
+    // renders the row up to five times a call, and a held key calls it about 20 times a second.
+    const viewWidth = useRef(0);
     const onFocusAt = useCallback((i: number) => {
-        list.current?.scrollToIndex({ index: i, animated: true, viewPosition: 0.5 });
-    }, []);
+        const x = metrics.gutter + i * (width + GAP) + width / 2 - viewWidth.current / 2;
+        (list.current?.getNativeScrollRef() as unknown as React.ComponentRef<typeof ScrollView> | null)?.scrollTo({ x: Math.max(0, x), animated: true });
+    }, [width]);
     return (
-        <View ref={rowRef} collapsable={false} style={{ height: rowHeight(shape, bare), marginTop: -FOCUS_PULL }}>
+        <View ref={rowRef} collapsable={false} onLayout={e => { viewWidth.current = e.nativeEvent.layout.width; }} style={{ height: rowHeight(shape, bare), marginTop: -FOCUS_PULL }}>
             <PictureRow>
             <FlashList
                 ref={list}
@@ -134,6 +138,10 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare }: Pick<Pos
                     />
                 )}
                 ItemSeparatorComponent={Gap}
+                // TV: posters drawn a screen ahead, so a held Left / Right finds the next one there.
+                drawDistance={IS_TV ? DRAW_AHEAD : undefined}
+                // The row is scrolled to the focused poster; FlashList's own keeping-in-place moved it off (TV).
+                maintainVisibleContentPosition={IS_TV ? { disabled: true } : undefined}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.rowContent}
             />
@@ -143,6 +151,7 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare }: Pick<Pos
 }
 
 const Gap = () => <View style={{ width: GAP }} />;
+const DRAW_AHEAD = 960;
 
 /** Grey tiles while a row loads. */
 export function SkeletonRow({ shape = 'poster', bare }: { shape?: PosterShape; bare?: boolean }) {
