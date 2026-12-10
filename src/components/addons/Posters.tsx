@@ -40,7 +40,7 @@ interface PosterProps {
     onPress: (item: MetaPreview) => void;
     /** TV: the D-pad reached this tile (S8 shows its details). */
     onFocusItem?: (item: MetaPreview) => void;
-    /** The picture alone, no name or year under it (Discover's rows, board page 3). */
+    /** The picture alone, no name or year under it (Discover's rows, board page 3; on TV the still top names it). */
     bare?: boolean;
 }
 
@@ -73,8 +73,6 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
                     <Text style={[type.label, styles.fallback, { color: colors.text }]} numberOfLines={4}>{item.name}</Text>
                 )}
             </View>
-            {/* TV, a bare row: the focused poster says its name under it (board 3). */}
-            {bare && tvFocused && <Text style={[type.row, styles.focusName, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>}
             {!bare && (
                 <View>
                     <Text style={[type.caption, { color: colors.text }, tvFocused && styles.bold]} numberOfLines={1}>{item.name}</Text>
@@ -204,7 +202,6 @@ const styles = StyleSheet.create({
     bold: { fontWeight: '700' },
     // Its 48 dp touch box overhangs the title line, so the header is as tall as its words.
     seeAll: { marginVertical: -11 },
-    focusName: { position: 'absolute', left: 0, right: 0, top: '100%', marginTop: metrics.space.sm, textAlign: 'center', fontWeight: '700' },
     header: {
         zIndex: 1,
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm,

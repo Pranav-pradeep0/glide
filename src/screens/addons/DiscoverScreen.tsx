@@ -10,7 +10,8 @@ import { Button, Chip, CHOOSE_WAIT_MS, IconButton, PictureRow, Touchable } from 
 import Feather from '@react-native-vector-icons/feather';
 import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
-import { ContinueCards, DiscoverHero, FEATURED, TvDiscoverHero } from '@/components/addons/DiscoverHero';
+import { ContinueCards, DiscoverHero, FEATURED, TvDiscoverHero, TvSelectedTop, type TvSelected } from '@/components/addons/DiscoverHero';
+import { runtimeOf } from '@/components/addons/TvSeries';
 import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { minutesLeft } from '@/utils/playbackResume';
 import { PosterRow, RowError, RowHeader, SkeletonRow, SkeletonRows, useOpenTitle } from '@/components/addons/Posters';
@@ -42,13 +43,27 @@ export default function DiscoverScreen() {
     const active = useActiveAddons();
     const rows = useMemo(() => active && discoverRows(active), [active]);
     const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
+    const loadedNow = useRef(loaded);
+    loadedNow.current = loaded;
     const [kind, setKind] = useState<string | null>(null);
     // TV: where the remote is. The featured titles at the top move on only while it is on the
-    // chips or Continue watching (not on Play or Details, not down in the rows).
+    // chips; from Continue watching down the still top shows the selected title instead.
     const [zone, setZone] = useState<'top' | 'hero' | 'rows'>('top');
-    const toRows = useCallback(() => setZone('rows'), []);
-    // TV: the row the remote is in (-1 Continue watching, -2 above them): the page scrolls only when it changes.
-    const onFocusItem = IS_TV ? toRows : undefined;
+    // The still top mounts as the remote comes down, after the first focus: it starts from the last one.
+    const selected = useRef<TvSelected | null>(null);
+    const setTop = useRef<(s: TvSelected) => void>(() => {});
+    const select = useRef((s: TvSelected) => { selected.current = s; setTop.current(s); });
+    const bindSelect = useCallback((set: (s: TvSelected) => void) => {
+        setTop.current = set;
+        if (selected.current) { set(selected.current); }
+    }, []);
+    const onFocusItem = useMemo(() => (IS_TV ? (item: MetaPreview) => {
+        setZone('rows');
+        select.current({
+            name: item.name, story: item.description, picture: item.background ?? item.poster,
+            info: joinMeta(item.releaseInfo, item.genres[0] ?? typeLabel(item.type), runtimeOf(item), item.imdbRating && `★ ${item.imdbRating}`),
+        });
+    } : undefined), []);
     // TV: a focused row moves up to sit under what's above it (board: its title 150 dp down), so the
     // row and the name under its focused poster are always whole.
     const tvList = useRef<React.ComponentRef<typeof FlashList<Row>>>(null);
@@ -80,6 +95,20 @@ export default function DiscoverScreen() {
         const e = resume.find(x => x.addon!.metaId === item.id && x.addon!.type === item.type);
         if (e) { NavigationService.handleVideoNavigation(navigation, e.videoPath); }
     }, [resume, navigation]);
+    // TV: a Continue watching card in the still top: year, genre, length and story from the same
+    // title in a row if one has it (nothing new to load), then time left in place of the rating.
+    const onResumeFocus = useCallback((item: MetaPreview) => {
+        setZone('rows');
+        let found: MetaPreview | undefined;
+        for (const l of Object.values(loadedNow.current)) {
+            found = 'items' in l ? l.items.find(i => i.id === item.id && i.type === item.type) : undefined;
+            if (found) { break; }
+        }
+        select.current({
+            name: item.name, story: found?.description, picture: item.background ?? item.poster,
+            info: joinMeta(found?.releaseInfo, found?.genres[0] ?? typeLabel(item.type), found && runtimeOf(found), item.releaseInfo),
+        });
+    }, []);
     const abort = useRef(new AbortController());
 
     // At most once a day per addon; a changed manifest updates the rows through the store.
@@ -199,7 +228,7 @@ export default function DiscoverScreen() {
                 entries={resume}
                 onOpen={openResume}
                 onMore={setMoreKey}
-                onFocusItem={() => setZone('top')}
+                onFocusItem={onResumeFocus}
             />
         </TvRowBox>
     );
@@ -268,10 +297,11 @@ export default function DiscoverScreen() {
                             </View>
                         }
                         ListEmptyComponent={rows === null ? <SkeletonRows bare /> : noRows ? empty : null}
-                        contentContainerStyle={styles.list}
+                        contentContainerStyle={[styles.list, styles.listTv]}
                         showsVerticalScrollIndicator={false}
                     />
                 )}
+                {zone === 'rows' && <TvSelectedTop bind={bindSelect} />}
                 {moreSheet}
             </View>
         );
@@ -331,8 +361,8 @@ export default function DiscoverScreen() {
     );
 }
 
-/** TV: a focused row's title sits this far down the screen (board 3, the darker frame). */
-const ROW_TOP = 150;
+/** TV: a focused row's title sits this far down the screen, under the still top (board 3, "the top stays"). */
+const ROW_TOP = 258;
 
 /**
  * TV (board 3, Discover B, Search option 1, owner 2026-12-09): a round search button at the start of
@@ -373,7 +403,7 @@ function TvContinueRow({ items, entries, onOpen, onMore, onFocusItem }: {
     onOpen: (item: MetaPreview) => void;
     /** Hold OK: the card's More menu (its history key). */
     onMore: (key: string) => void;
-    onFocusItem: () => void;
+    onFocusItem: (item: MetaPreview) => void;
 }) {
     const { colors } = useTheme();
     return (
@@ -385,7 +415,7 @@ function TvContinueRow({ items, entries, onOpen, onMore, onFocusItem }: {
                     const a = e?.addon;
                     const line = e && joinMeta(a?.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, minutesLeft(e.lastPausedPosition, e.duration));
                     return (
-                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onLongPress={e ? () => onMore(e.videoPath) : undefined} onFocus={onFocusItem} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
+                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onLongPress={e ? () => onMore(e.videoPath) : undefined} onFocus={() => onFocusItem(item)} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
                             <>
                                 <View style={[styles.cardTvPicture, { backgroundColor: colors.surfaceVariant }]}>
                                     {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
@@ -428,6 +458,8 @@ const styles = StyleSheet.create({
     top: { gap: IS_TV ? 20 : metrics.space.md, paddingBottom: IS_TV ? 12 : metrics.space.lg },
     // TV: the featured picture starts at the very top.
     list: { paddingBottom: metrics.space.xxl + metrics.overscanY },
+    // TV: room under the last row, so even a short one (Retry) can rise to ROW_TOP.
+    listTv: { paddingBottom: 300 },
     chipScroll: { flexGrow: 0 },
     chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },
     // Phone, under the centred title and buttons: centred too (left-aligned looked off, owner 2026-12-09).

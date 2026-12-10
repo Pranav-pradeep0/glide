@@ -2,7 +2,7 @@
 // Play and Details and page dots, "Discover" and the search button over it (the type chips sit under it:
 // over the picture they covered faces, owner 2026-12-09); then
 // Continue watching as wide cards, each with a small Resume pill.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import Feather from '@react-native-vector-icons/feather';
 import Animated, { Easing, interpolate, interpolateColor, runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
@@ -205,6 +205,62 @@ function Slide({ page, item, width, slide }: { page: number; item: MetaPreview; 
     );
 }
 
+/** What the still top shows for the selected poster or card. */
+export interface TvSelected { name: string; info?: string; story?: string; picture?: string }
+
+/** Board 3 "the top stays": 300 high on the board; the rows' titles sit at 258, so it covers down to 250. */
+const STILL_TOP = 250;
+/** The picture changes only once the remote rests this long, so a held key doesn't load every one. */
+const REST_MS = 300;
+
+/**
+ * TV Discover, from Continue watching down (board 3, "TV Discover: the top stays and shows the
+ * selected title", owner 2026-12-10): the top stays still over the rows and shows the selected
+ * title. `bind` hands over the setter, so a move re-draws only this, not the page.
+ */
+export function TvSelectedTop({ bind }: { bind: (set: (s: TvSelected) => void) => void }) {
+    const { colors } = useTheme();
+    const [sel, setSel] = useState<TvSelected | null>(null);
+    useEffect(() => bind(setSel), [bind]);
+    // The pictures shown: the last one over the one before, fading in once loaded.
+    const [layers, setLayers] = useState<string[]>([]);
+    const uri = sel?.picture;
+    const shownOnce = useRef(false);
+    useEffect(() => {
+        if (!uri) { return; }
+        const put = () => setLayers(l => (l[l.length - 1] === uri ? l : [...l.slice(-1), uri]));
+        // The first one at once: the top shouldn't open empty.
+        if (!shownOnce.current) { shownOnce.current = true; put(); return; }
+        const t = setTimeout(put, REST_MS);
+        return () => clearTimeout(t);
+    }, [uri]);
+    return (
+        <View style={[styles.still, { backgroundColor: colors.background }]} pointerEvents="none">
+            {layers.map(u => <FadeImage key={u} uri={u} />)}
+            <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.82)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0)']} locations={[0, 0.3, 0.62, 0.82]} style={StyleSheet.absoluteFill} />
+            <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)', colors.background]} locations={[0.4, 0.7, 1]} style={StyleSheet.absoluteFill} />
+            {sel && (
+                <View style={styles.stillText}>
+                    <Text style={[styles.stillName, { color: colors.text }]} numberOfLines={1}>{sel.name}</Text>
+                    {!!sel.info && <Text style={[type.caption, styles.tvInfo]} numberOfLines={1}>{sel.info}</Text>}
+                    {!!sel.story && <Text style={[type.body, styles.tvStory]} numberOfLines={3}>{sel.story}</Text>}
+                </View>
+            )}
+        </View>
+    );
+}
+
+/** A picture that fades in over the one under it once it has loaded. */
+function FadeImage({ uri }: { uri: string }) {
+    const shown = useSharedValue(0);
+    const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
+    return (
+        <Animated.View style={[StyleSheet.absoluteFill, fade]}>
+            <Image source={imageSource(uri)} resizeMethod="resize" resizeMode="cover" fadeDuration={0} onLoad={() => { shown.value = withTiming(1, { duration: 250 }); }} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
+        </Animated.View>
+    );
+}
+
 /** Continue watching on the phone: wide cards with the picture and a small Resume pill ("S1 E2 · 6 min left"). */
 export function ContinueCards({ items, onOpen, onMore }: {
     items: { key: string; name: string; picture?: string; line: string; progress: number }[];
@@ -285,5 +341,8 @@ const styles = StyleSheet.create({
     tvStory: { color: 'rgba(255,255,255,0.78)' },
     tvButtons: { flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 8 },
     tvDots: { flexDirection: 'row', gap: 6, marginTop: 10 },
+    still: { position: 'absolute', top: 0, left: 0, right: 0, height: STILL_TOP, overflow: 'hidden' },
+    stillText: { position: 'absolute', left: metrics.gutter, top: 56, width: 470, gap: 10 },
+    stillName: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.5 },
     tvDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.4)' },
 });
