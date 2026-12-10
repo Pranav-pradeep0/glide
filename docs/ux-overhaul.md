@@ -825,6 +825,20 @@ choice); still to do with the owner present.
     (one more request per title, new words).
   - Not checked: phone (screen locked), hold OK, Cancel while loading, audio key, Resume/Start over.
 
+- **Session 2026-12-10 (evening), "the top stays" approved and built (commit 87f9c14), not yet on the TV:**
+  - Owner approved the board proposal (frames tv-discover-fixedtop-rows / -resume, screenshotted
+    first); "Starring"/director: no.
+  - `TvSelectedTop` (DiscoverHero.tsx): mounted while zone === 'rows' (Continue watching and the
+    rows); 250 dp, opaque, over the list; the setter is bound by ref so a move re-draws only it
+    (the last selection is handed over on mount). Words change at once; the picture after 300 ms
+    rest, fading in on load (first one at once).
+  - Rows: info = year · genre · length · ★ rating. Continue watching: year/genre/length/story from
+    the same title in a loaded row (no new request), then time left in place of the rating.
+  - ROW_TOP 150 → 258 (row title under the top; one row visible); TV list paddingBottom 300 so a
+    short last row can rise. Continue watching now sets zone 'rows' (hero paused).
+  - Removed the focused poster's name under it (bare rows; Discover only).
+  - Checked: tsc, jest (525 passed), bench build OK. Not checked on TV or phone.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its

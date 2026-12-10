@@ -4,11 +4,12 @@ Done 2026-12-10: all seven steps below built and committed, plus smooth Discover
 gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
 
 ## Next, in order
-1. Owner's answer on the board proposal "TV Discover: the top stays and shows the selected title"
-   (page 3); build it if approved (Starring/director only if the owner says yes).
-2. Owner's TV feel check of rows, Up/Down, See all, Left to the rail (fixed 2026-12-10 late).
-3. TV check with the owner: hold OK, Cancel while loading, audio key, Resume ring + Start over.
-4. Phone check of the latest build (Discover rows now page on; film page; long-press More).
+1. TV check of "the top stays" (approved, built 2026-12-10 evening, commit 87f9c14): install, open
+   Discover, screenshot rows and Continue watching, fix what's off.
+2. Owner's TV feel check of rows, Up/Down, See all, Left to the rail.
+3. TV check with the owner: hold OK, Cancel while loading, audio key, Resume ring + Start over,
+   longer descriptions.
+4. Phone check of the latest build (Discover rows page on; film page; long-press More).
 
 ## Needs the TV (only when the owner says so at that moment)
 - Series page More.
