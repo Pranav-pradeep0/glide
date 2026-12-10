@@ -16,8 +16,12 @@ import type { RootStackParamList } from '@/types';
 import { IS_TV } from '@/utils/tv';
 import { imageSource } from '@/services/addons/http';
 
-/** 118 dp on phones, 136 on TV (S4, board page 3); landscape tiles keep the poster's height band. */
-const BASE = IS_TV ? 136 : 118;
+/**
+ * 118 dp on phones; TV 128 (board page 3 had 136). TV, a row's posters start 300 dp down on a 540
+ * screen: 136 (204 high, 228 grown) ended 516, inside the 5% (27 dp) a TV may crop; 128 (192, 215
+ * grown) ends 504 (owner, 2026-12-10: rows sat too low). Landscape tiles keep the poster's height band.
+ */
+const BASE = IS_TV ? 128 : 118;
 export const tileWidth = (shape: PosterShape) => (shape === 'landscape' ? Math.round(BASE * 16 / 9) : BASE);
 const GAP = IS_TV ? metrics.space.xl : metrics.space.md;
 // TV: room above and below for the focused tile's grow, which the list would clip (board:

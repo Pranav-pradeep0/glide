@@ -160,6 +160,8 @@ export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetail
     }, [paused, shown, items.length, slide]);
     const fade = useAnimatedStyle(() => ({ opacity: Math.abs(1 - 2 * (slide.value - Math.floor(slide.value))) }));
     const n = items.length;
+    // The first row still loading: the top at its size with Search and the chips, so nothing jumps.
+    if (n === 0) { return <View style={styles.tvTop}><View style={styles.tvChips}>{chips}</View></View>; }
     const item = items[textPage % n];
     const info = joinMeta(item.releaseInfo, item.genres[0] ?? typeLabel(item.type), runtimeOf(item), item.imdbRating && `★ ${item.imdbRating}`);
     // Two pictures take turns: the one shown, and the next waiting (already loaded) just off the right.

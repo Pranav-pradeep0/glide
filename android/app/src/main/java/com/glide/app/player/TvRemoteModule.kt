@@ -214,10 +214,11 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
         /** A D-pad move into or along a poster row (see the class comment). True: handled here. */
         private fun rowKey(activity: Activity, code: Int, repeat: Boolean): Boolean {
-            if (rows.isEmpty()) return false
             val direction = DIRECTIONS[code] ?: return false
             val focused = activity.currentFocus ?: return false
-            val from = rowOf(focused)
+            val from = if (rows.isEmpty()) null else rowOf(focused)
+            if (direction == View.FOCUS_RIGHT && from == null && gridRight(activity, focused)) return true
+            if (rows.isEmpty()) return false
             if (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT) {
                 if (from == null) return false
                 val scroller = scrollerOf(focused, from) ?: return headerKey(activity, focused, from, direction)
@@ -235,6 +236,23 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 // drawn yet: wait for it.
                 return direction == View.FOCUS_RIGHT || scroller.scrollX > focused.width
             }
+            if (from != null) {
+                val onPoster = scrollerOf(focused, from) != null
+                // Up from any poster: the row's See all (owner, 2026-12-10: before, only the posters
+                // under it reached it). Down from See all: back to the poster last left in the row.
+                if (direction == View.FOCUS_UP && onPoster) {
+                    val header = headerOf(from)
+                    if (header != null) { header.requestFocus(direction); return true }
+                }
+                if (direction == View.FOCUS_DOWN && !onPoster) {
+                    val target = posterIn(from)
+                    if (target != null) {
+                        target.requestFocus(direction)
+                        scrollerOf(target, from)?.let { centre(it, target, true) }
+                        return true
+                    }
+                }
+            }
             val root = activity.window.decorView as? ViewGroup ?: return false
             // Within the page first: the next row can be below the screen's edge, and from the whole
             // screen the rail's lowest icon (Settings) is nearer than it.
@@ -243,13 +261,48 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 ?: return false
             val to = rowOf(next) ?: return false
             if (to === from) return false
-            val target = lastInRow[to.id]?.get()?.takeIf { it.isAttachedToWindow && it.isShown && isInside(to, it) }
-                // From its top left, going down: the first poster shown (not See all, at the right).
-                ?: FocusFinder.getInstance().findNextFocus(to, null, View.FOCUS_DOWN)
-                ?: return false
+            val target = posterIn(to) ?: return false
             target.requestFocus(direction)
             scrollerOf(target, to)?.let { centre(it, target, true) }
             place(to)
+            return true
+        }
+
+        /** The poster last focused in [row], else its first shown; null when it has none (Retry). */
+        private fun posterIn(row: ViewGroup): View? =
+            lastInRow[row.id]?.get()?.takeIf { it.isAttachedToWindow && it.isShown && isInside(row, it) }
+                ?: focusables(row).filter { scrollerOf(it, row) != null }.minByOrNull { windowX(it) }
+
+        /** The row's header button (See all), outside its posters' scroller; null when it has none. */
+        private fun headerOf(row: ViewGroup): View? = focusables(row).firstOrNull { scrollerOf(it, row) == null }
+
+        private fun focusables(group: ViewGroup): List<View> =
+            ArrayList<View>().also { group.addFocusables(it, View.FOCUS_DOWN) }.filter { it.isShown }
+
+        private fun windowX(view: View): Int = IntArray(2).also { view.getLocationInWindow(it) }[0]
+
+        /**
+         * Right at a grid line's end (See all), outside a row: Android's nearest view that way is on
+         * another line -- the genre chips above, off to the right. It goes to the next line's first
+         * item instead, or stays on the last line (owner, 2026-12-10). Only in a grid: an item
+         * of the same size on the focused view's line, to its left. True: handled here.
+         */
+        private fun gridRight(activity: Activity, focused: View): Boolean {
+            val page = pageOf(focused) ?: return false
+            val root = activity.window.decorView as? ViewGroup ?: return false
+            val next = FocusFinder.getInstance().findNextFocus(root, focused, View.FOCUS_RIGHT)
+            val at = IntArray(2).also { focused.getLocationInWindow(it) }
+            val top = at[1]
+            val bottom = top + focused.height
+            fun y(v: View) = IntArray(2).also { v.getLocationInWindow(it) }[1]
+            fun onLine(v: View) = y(v) < bottom && y(v) + v.height > top
+            if (next != null && onLine(next)) return false
+            val items = focusables(page)
+            // A cell of the same size to its left: a grid, not buttons side by side (Play, Details).
+            if (items.none { it !== focused && onLine(it) && windowX(it) < at[0] && it.width == focused.width && it.height == focused.height }) return false
+            val below = items.filter { y(it) >= bottom }
+            val line = below.minOfOrNull { y(it) } ?: return true
+            below.filter { y(it) < line + focused.height / 2 }.minByOrNull { windowX(it) }?.requestFocus(View.FOCUS_RIGHT)
             return true
         }
 
@@ -367,7 +420,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
          */
         fun watch(decor: View) {
             decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
-                now?.let { v -> rowOf(v)?.let { lastInRow[it.id] = WeakReference(v) } }
+                // Posters only: See all is reached by Up, never the place a row is entered at.
+                now?.let { v -> rowOf(v)?.let { if (scrollerOf(v, it) != null) lastInRow[it.id] = WeakReference(v) } }
                 val top = overlays.lastOrNull()
                 val scope = top?.let { decor.findViewById<View>(it) }
                 if (top != null && scope != null) {

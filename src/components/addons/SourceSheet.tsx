@@ -467,7 +467,7 @@ export function SourceRow({ source, second, right, icon, dim, divider, preferFoc
                         <View style={[styles.rowInner, dim && !tvFocused && styles.dim]}>
                             <Text style={[styles.quality, { color: c.text }]} numberOfLines={1}>{quality}</Text>
                             <View style={styles.mid}>
-                                <Text style={[type.row, { color: c.text }]} numberOfLines={1}>{feats}</Text>
+                                <Text style={[type.row, styles.feats, { color: c.text }]} numberOfLines={1}>{feats}</Text>
                                 <Text style={[styles.second, { color: c.textSecondary }]} numberOfLines={1}>{second}</Text>
                             </View>
                             {!!right && (
@@ -645,36 +645,41 @@ function SheetBody({ request, meta, metaAddonId, last, ranking, sources, onPlay,
 }
 
 const PAD = IS_TV ? 14 : 12;
+/** The list's side margin. TV: board page 7's 34, so a focused row's fill stays clear of the edge. */
+const SIDE = IS_TV ? 34 : metrics.space.lg;
 const styles = StyleSheet.create({
     flex: { flex: 1 },
     // The sheet pads its sides; the list scrolls edge to edge so a focused row's fill isn't clipped.
     scroll: { marginHorizontal: -metrics.space.lg },
-    body: { paddingTop: metrics.space.sm, paddingBottom: metrics.space.xl, paddingHorizontal: metrics.space.lg },
+    body: { paddingTop: metrics.space.sm, paddingBottom: metrics.space.xl, paddingHorizontal: SIDE },
     list: { gap: metrics.space.md },
     head: { flexDirection: 'row', alignItems: 'baseline', gap: metrics.space.sm },
     title: { fontSize: 20 * TV_SCALE, lineHeight: 26 * TV_SCALE, fontWeight: '700', letterSpacing: -0.3 },
     notice: { flexDirection: 'row', gap: metrics.space.md, alignItems: 'center', padding: metrics.space.md, borderRadius: metrics.radius.md },
     status: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
     section: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm, paddingTop: metrics.space.xs, paddingBottom: 2 },
-    sectionText: { fontSize: 11 * TV_SCALE, lineHeight: 16 * TV_SCALE, fontWeight: '600', letterSpacing: 1 },
-    sectionCount: { fontSize: 11 * TV_SCALE, lineHeight: 16 * TV_SCALE, fontWeight: '500' },
+    sectionText: { fontSize: IS_TV ? 12 : 11, lineHeight: 16, fontWeight: '600', letterSpacing: 1 },
+    sectionCount: { fontSize: IS_TV ? 12 : 11, lineHeight: 16, fontWeight: '500' },
     // Bleeds into the list's side padding, so the quality lines up with the headers.
     row: { marginHorizontal: -PAD, borderRadius: metrics.radius.md, minHeight: 56 },
     rowInner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: IS_TV ? 16 : 14, paddingVertical: 11, paddingHorizontal: PAD },
     divider: { position: 'absolute', top: 0, left: PAD, right: PAD, height: StyleSheet.hairlineWidth },
     dim: { opacity: 0.42 },
-    quality: { width: IS_TV ? 70 : 58, fontSize: 17 * TV_SCALE, lineHeight: 20 * TV_SCALE, fontWeight: '700', letterSpacing: -0.3 },
+    quality: { width: IS_TV ? 70 : 58, fontSize: IS_TV ? 18 : 17, lineHeight: IS_TV ? 22 : 20, fontWeight: '700', letterSpacing: -0.3 },
     mid: { flex: 1, minWidth: 0, gap: 2 },
-    second: { fontSize: 13 * TV_SCALE, lineHeight: 17 * TV_SCALE, fontVariant: ['tabular-nums'] },
+    // TV: the board's 16, not the 1.2× TV text size (which looked oversized in a half-width panel).
+    feats: IS_TV ? { fontSize: 16, lineHeight: 21 } : {},
+    second: { fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'] },
     right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     refresh: { width: 32 * TV_SCALE, height: 32 * TV_SCALE, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
     headRight: { alignSelf: 'flex-end', gap: 2 },
     saver: { borderRadius: 999, paddingVertical: 4, paddingLeft: 10, paddingRight: 6, marginRight: -6, alignSelf: 'flex-end' },
     track: { width: TRACK_W, height: KNOB + KNOB_GAP * 2, borderRadius: (KNOB + KNOB_GAP * 2) / 2, justifyContent: 'center' },
     knob: { width: KNOB, height: KNOB },
-    bar: { flexGrow: 0, marginHorizontal: -metrics.space.lg },
+    bar: { flexGrow: 0, marginHorizontal: -SIDE },
     // The row runs to the screen's edges, so a long one slides off-screen instead of stopping short.
-    chips: { gap: metrics.space.sm, alignItems: 'center', paddingHorizontal: metrics.space.lg },
+    // TV: the chips' edge lines up with a focused row's fill (which bleeds PAD past the text).
+    chips: { gap: metrics.space.sm, alignItems: 'center', paddingHorizontal: IS_TV ? SIDE - PAD : SIDE },
     addonList: { paddingBottom: metrics.space.lg },
     bold: { fontWeight: '700' },
     boneLines: { gap: 8 },

@@ -6,7 +6,7 @@ import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Chip, CHOOSE_WAIT_MS, IconButton, PictureRow, Touchable } from '@/components/ui';
+import { Button, Chip, IconButton, PictureRow, Touchable } from '@/components/ui';
 import Feather from '@react-native-vector-icons/feather';
 import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
@@ -176,13 +176,17 @@ export default function DiscoverScreen() {
         const l = loaded[rowId(r)];
         return (!shownType || r.catalog.type === shownType) && !(l && 'items' in l && l.items.length === 0);
     }), [rows, loaded, shownType]);
+    // The featured titles: the first row with any, in order. A row above still loading: null (wait),
+    // so the top doesn't show a later row's titles and then switch when it answers (a flash).
     const firstRowItems = useMemo(() => {
+        if (rows === null) { return null; }
         for (const r of shown) {
             const l = loaded[rowId(r)];
-            if (l && 'items' in l && l.items.length) { return l.items; }
+            if (!l) { return null; }
+            if ('items' in l && l.items.length) { return l.items; }
         }
         return [];
-    }, [shown, loaded]);
+    }, [rows, shown, loaded]);
     const settled = rows !== null && rows.every(r => loaded[rowId(r)]);
     const noRows = settled && !rows.some(r => {
         const l = loaded[rowId(r)];
@@ -218,7 +222,7 @@ export default function DiscoverScreen() {
     // TV: the page is scrolled by the remote's row moves (TvRemoteModule.place); the top scrolls back here.
     const toTop = () => tvList.current?.scrollToOffset({ offset: 0, animated: true });
     const onChipFocus = IS_TV ? () => { setZone('top'); toTop(); } : undefined;
-    const typeChipList = chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} chooseOnFocus={CHOOSE_WAIT_MS} onFocus={onChipFocus} />);
+    const typeChipList = chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} onFocus={onChipFocus} />);
     // TV (board 3, Discover B): wide cards with the addon's wide picture, as on the phone.
     const resumeRow = resumeShown.length > 0 && (
         <TvRowBox posters={resumeShown.length > 0}>
@@ -260,7 +264,9 @@ export default function DiscoverScreen() {
         );
     }
 
-    const featured = firstRowItems.slice(0, FEATURED);
+    // Still loading (null): the top keeps its full size, empty, so nothing under it jumps when it fills.
+    const featured = firstRowItems?.slice(0, FEATURED) ?? [];
+    const hasTop = firstRowItems === null || featured.length > 0;
     const play = (item: MetaPreview) => {
         navigation.navigate('Title', { type: item.type, id: item.id, preview: item });
         navigation.navigate('VideoPlayer', { videoPath: '', videoName: item.name, find: { type: item.type, id: item.id, videoId: '', preview: item } });
@@ -290,7 +296,7 @@ export default function DiscoverScreen() {
                         extraData={loaded}
                         ListHeaderComponent={
                             <View style={styles.top}>
-                                {featured.length > 0
+                                {hasTop
                                     ? <TvDiscoverHero items={featured} chips={chipLine} paused={zone !== 'top'} covered={zone === 'rows'} onPlay={play} onDetails={openTitle} onButtonFocus={() => { setZone('hero'); toTop(); }} />
                                     : chipLine}
                                 {resumeRow}
@@ -320,7 +326,7 @@ export default function DiscoverScreen() {
     });
     const header = (
         <View style={styles.top}>
-            {featured.length > 0
+            {hasTop
                 ? <DiscoverHero items={featured} onSearch={() => navigation.navigate('DiscoverSearch')} onPlay={play} onDetails={openTitle} />
                 : (
                     <View style={{ paddingTop: insets.top }}>
