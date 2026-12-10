@@ -1,4 +1,6 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
+
+jest.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 import { tvSeekTarget } from '../src/hooks/video-player/useTvRemote';
 
 describe('tvSeekTarget', () => {

@@ -12,6 +12,7 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 import { DeviceEventEmitter, NativeModules, findNodeHandle } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { IS_TV } from '@/utils/tv';
 
 const { TvRemoteModule } = NativeModules;
@@ -69,15 +70,21 @@ export function tvFocus(ref: RefObject<unknown>) {
  * While `open`, focus stays inside `ref`'s view; it starts on `focusRef` (or the first focusable
  * view inside `ref`). Give the view collapsable={false}, even with a background: without it Fabric
  * mounts its children into an ancestor, so nothing is "inside" it and focus can't be kept there.
+ *
+ * Only while its screen is the current one. Leaving the player from its Loading card (Cancel) kept
+ * the card's scope until the player unmounted, after the screen's exit: the native side pulled
+ * focus back into the departing card, then it went with the screen and the title page was left
+ * with nothing focused (owner, 2026-12-10).
  */
 export function useTvFocusScope(ref: RefObject<unknown>, open: boolean, focusRef?: RefObject<unknown>) {
+    const current = useIsFocused();
     useEffect(() => {
-        if (!IS_TV || !open) { return; }
+        if (!IS_TV || !open || !current) { return; }
         const tag = tagOf(ref);
         if (tag === -1) { return; }
         TvRemoteModule?.pushScope(tag, tagOf(focusRef));
         return () => TvRemoteModule?.popScope(tag);
-    }, [open, ref, focusRef]);
+    }, [open, current, ref, focusRef]);
 }
 
 /**
