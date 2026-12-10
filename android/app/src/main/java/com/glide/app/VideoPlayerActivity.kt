@@ -1,6 +1,5 @@
 package com.glide.app
 
-import android.content.res.Configuration
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Build
@@ -9,7 +8,6 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnable
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import android.os.Bundle
 import android.content.Intent
-import com.glide.app.pip.PipModule
 
 class VideoPlayerActivity : GlideBaseActivity() {
 
@@ -297,22 +295,5 @@ class VideoPlayerActivity : GlideBaseActivity() {
     }
   }
 
-  /**
-   * PiP is owned natively by the video view; the Activity only relays the mode change
-   * so the React tree can hide what does not belong in a PiP window.
-   */
-  override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
-    super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-
-    try {
-      val reactApplication = application as? com.facebook.react.ReactApplication
-      val reactContext = reactApplication?.reactHost?.currentReactContext
-      val pipModule = reactContext?.getNativeModule(PipModule::class.java)
-          ?: (reactContext?.getNativeModule(PipModule.NAME) as? PipModule)
-      pipModule?.onPictureInPictureModeChanged(isInPictureInPictureMode, javaClass.simpleName)
-    } catch (e: Exception) {
-      android.util.Log.w("VideoPlayerActivity", "Failed to notify PIP state change: ${e.message}")
-    }
-  }
 
 }

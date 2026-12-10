@@ -82,6 +82,16 @@ open class GlideBaseActivity : ReactActivity() {
         if (isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
             resumeReactForPip()
         }
+        // Then JS hears it (React resumed for the window first): PiP is owned natively by the video
+        // view; the React tree only hides what doesn't belong in a PiP window. Both Activities.
+        try {
+            val context = (application as? ReactApplication)?.reactHost?.currentReactContext
+            val module = context?.getNativeModule(com.glide.app.pip.PipModule::class.java)
+                ?: (context?.getNativeModule(com.glide.app.pip.PipModule.NAME) as? com.glide.app.pip.PipModule)
+            module?.onPictureInPictureModeChanged(isInPictureInPictureMode, javaClass.simpleName)
+        } catch (e: Exception) {
+            android.util.Log.w(javaClass.simpleName, "Failed to notify PIP state change: ${e.message}")
+        }
     }
 
     override fun onResume() {

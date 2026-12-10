@@ -1,7 +1,6 @@
 package com.glide.app
 
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
@@ -9,7 +8,6 @@ import android.os.SystemClock
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
-import com.glide.app.pip.PipModule
 
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 
@@ -122,22 +120,5 @@ class MainActivity : GlideBaseActivity() {
     }
   }
 
-  /**
-   * PiP is owned natively by the video view; the Activity only relays the mode change
-   * so the React tree can hide what does not belong in a PiP window.
-   */
-  override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
-    super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-
-    try {
-      val reactApplication = application as? com.facebook.react.ReactApplication
-      val reactContext = reactApplication?.reactHost?.currentReactContext
-      val pipModule = reactContext?.getNativeModule(PipModule::class.java)
-          ?: (reactContext?.getNativeModule(PipModule.NAME) as? PipModule)
-      pipModule?.onPictureInPictureModeChanged(isInPictureInPictureMode, javaClass.simpleName)
-    } catch (e: Exception) {
-      android.util.Log.w("MainActivity", "Failed to notify PIP state change: ${e.message}")
-    }
-  }
 
 }
