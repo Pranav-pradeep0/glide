@@ -90,17 +90,19 @@ export function useTvFocusScope(ref: RefObject<unknown>, open: boolean, focusRef
 /**
  * TV: a row of posters. Down / Up into it lands on the poster last focused in it (else the first
  * shown), and Left / Right wait while the next poster isn't drawn yet (TvRemoteModule). `posters`:
- * when it changes (a recycled row showing another list), where focus was is forgotten. Give the
+ * when it changes (a recycled row showing another list), where focus was is forgotten; keep it the
+ * same while the row only pages on. `top`: Up / Down into the row scrolls the page so the row's top
+ * sits that many dp down (the page has scrollsChildToFocus off); -1 leaves the page alone. Give the
  * view collapsable={false}.
  */
-export function useTvRow(ref: RefObject<unknown>, posters: unknown) {
+export function useTvRow(ref: RefObject<unknown>, posters: unknown, top = -1) {
     useEffect(() => {
         if (!IS_TV) { return; }
         const tag = tagOf(ref);
         if (tag === -1) { return; }
-        TvRemoteModule?.addRow(tag);
+        TvRemoteModule?.addRow(tag, top);
         return () => TvRemoteModule?.removeRow(tag);
-    }, [ref, posters]);
+    }, [ref, posters, top]);
 }
 
 /** The screen that set the mode last owns it: a player replacing another mounts before the old one unmounts. */

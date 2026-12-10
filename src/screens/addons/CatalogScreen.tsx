@@ -17,6 +17,7 @@ import { metrics } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
+import { useTvRow } from '@/hooks/video-player/useTvRemote';
 
 const COLUMNS = IS_TV ? 6 : 3;
 const HALF_GAP = metrics.grid.halfGap;
@@ -37,6 +38,8 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
     const [genre, setGenre] = useState<string | undefined>(undefined);
     const [paged, setPaged] = useState<Paged>({ items: [], loading: true, ended: false, error: false });
     // One pager per genre; answers from an older one are dropped.
+    const chipRow = useRef<React.ComponentRef<typeof View>>(null);
+    useTvRow(chipRow, genres.length);
     const pager = useRef<Pager | null>(null);
     const abort = useRef<AbortController | null>(null);
 
@@ -86,10 +89,14 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
         <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
             <ListHeader title={row.catalog.name} subtitle={row.addonName} onBack={IS_TV ? undefined : navigation.goBack} />
             {genres.length > 0 && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={styles.chips}>
-                    <Chip label="All" selected={!genre} onPress={() => pickGenre(undefined)} chooseOnFocus={CHOOSE_WAIT_MS} />
-                    {genres.map(g => <Chip key={g} label={g} selected={genre === g} onPress={() => pickGenre(g)} chooseOnFocus={CHOOSE_WAIT_MS} />)}
-                </ScrollView>
+                // TV: one row for the remote, so Up from the posters comes back to the chip last left
+                // (the chosen genre), not whichever chip is nearest (choosing a chip happens on focus).
+                <View ref={chipRow} collapsable={false}>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsChildToFocus={!IS_TV} style={styles.chipScroll} contentContainerStyle={styles.chips}>
+                        <Chip label="All" selected={!genre} onPress={() => pickGenre(undefined)} chooseOnFocus={CHOOSE_WAIT_MS} />
+                        {genres.map(g => <Chip key={g} label={g} selected={genre === g} onPress={() => pickGenre(g)} chooseOnFocus={CHOOSE_WAIT_MS} />)}
+                    </ScrollView>
+                </View>
             )}
             {first && paged.loading ? <GridSkeleton shape={shape} />
                 : first && paged.error ? <EmptyState icon="alert-circle" text="Not responding" action="Retry" onAction={more} />

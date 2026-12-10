@@ -1,11 +1,15 @@
 package com.glide.app.player
 
 import android.app.Activity
+import android.graphics.Rect
 import android.view.FocusFinder
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
+import android.widget.ScrollView
+import com.facebook.react.views.scroll.ReactScrollView
+import com.facebook.react.views.scroll.ReactHorizontalScrollView
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -136,13 +140,15 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private var holdFired = false
         private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
         /** Poster rows' views ([addRow]), and the view last focused in each. */
-        private val rows = HashSet<Int>()
+        /** Registered rows: tag to where the page puts the row's top (dp from the page's top; -1: not moved). */
+        private val rows = HashMap<Int, Int>()
+        private val rect = Rect()
         private val lastInRow = HashMap<Int, WeakReference<View>>()
 
         /** From the Activity's dispatchKeyEvent. True: the key was the player's, stop there. */
         fun dispatch(activity: Activity, event: KeyEvent): Boolean {
             if (event.keyCode in OK_KEYS && hold(activity, event)) return true
-            if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && rowKey(activity, event.keyCode)) return true
+            if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && rowKey(activity, event.keyCode, event.repeatCount > 0)) return true
             if (mode == OFF && held.isEmpty()) return false
             val code = event.keyCode
             val name = KEYS[code] ?: return false
@@ -207,26 +213,34 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         }
 
         /** A D-pad move into or along a poster row (see the class comment). True: handled here. */
-        private fun rowKey(activity: Activity, code: Int): Boolean {
+        private fun rowKey(activity: Activity, code: Int, repeat: Boolean): Boolean {
             if (rows.isEmpty()) return false
             val direction = DIRECTIONS[code] ?: return false
             val focused = activity.currentFocus ?: return false
             val from = rowOf(focused)
             if (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT) {
                 if (from == null) return false
-                var scroller: Any? = focused.parent
-                while (scroller is View && scroller !is HorizontalScrollView && scroller !== from) scroller = scroller.parent
-                if (scroller !is HorizontalScrollView) return false
+                val scroller = scrollerOf(focused, from) ?: return headerKey(activity, focused, from, direction)
                 // The next poster, even off screen (it is drawn ahead): moved to here. The row's own
                 // move (arrowScroll) gives up on one off screen and focuses whichever is first in its
                 // children, which after recycling can be any poster.
                 val next = FocusFinder.getInstance().findNextFocus(scroller, focused, direction)
-                if (next != null) { next.requestFocus(direction); return true }
-                // Nothing more that way: the normal move (out of the row, to the rail).
-                return scroller.canScrollHorizontally(if (direction == View.FOCUS_RIGHT) 1 else -1)
+                if (next != null) {
+                    next.requestFocus(direction)
+                    centre(scroller, next, !repeat)
+                    return true
+                }
+                // The row's end stays put (more may load). Going left, the row's start (it may still
+                // be gliding back there): the normal move, to the rail; further in, a poster not
+                // drawn yet: wait for it.
+                return direction == View.FOCUS_RIGHT || scroller.scrollX > focused.width
             }
             val root = activity.window.decorView as? ViewGroup ?: return false
-            val next = FocusFinder.getInstance().findNextFocus(root, focused, direction) ?: return false
+            // Within the page first: the next row can be below the screen's edge, and from the whole
+            // screen the rail's lowest icon (Settings) is nearer than it.
+            val next = pageOf(focused)?.let { FocusFinder.getInstance().findNextFocus(it, focused, direction) }
+                ?: FocusFinder.getInstance().findNextFocus(root, focused, direction)
+                ?: return false
             val to = rowOf(next) ?: return false
             if (to === from) return false
             val target = lastInRow[to.id]?.get()?.takeIf { it.isAttachedToWindow && it.isShown && isInside(to, it) }
@@ -234,7 +248,82 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 ?: FocusFinder.getInstance().findNextFocus(to, null, View.FOCUS_DOWN)
                 ?: return false
             target.requestFocus(direction)
+            scrollerOf(target, to)?.let { centre(it, target, true) }
+            place(to)
             return true
+        }
+
+        /**
+         * Left / Right on a row's header (See all, Retry): Android's nearest view that way can be a
+         * poster below it. Right: stays. Left: what lies left of the row itself (the rail).
+         */
+        private fun headerKey(activity: Activity, focused: View, row: View, direction: Int): Boolean {
+            val root = activity.window.decorView as? ViewGroup ?: return false
+            val next = FocusFinder.getInstance().findNextFocus(root, focused, direction) ?: return false
+            if (!isInside(row, next) || scrollerOf(next, row) == null) return false
+            if (direction == View.FOCUS_RIGHT) return true
+            focused.getDrawingRect(rect)
+            root.offsetDescendantRectToMyCoords(focused, rect)
+            val left = IntArray(2).also { row.getLocationInWindow(it) }[0]
+            rect.set(left, rect.top, left + 1, rect.bottom)
+            FocusFinder.getInstance().findNextFocusFromRect(root, rect, View.FOCUS_LEFT)?.requestFocus(View.FOCUS_LEFT)
+            return true
+        }
+
+        private fun scrollerOf(view: View, row: View): HorizontalScrollView? {
+            var p: Any? = view.parent
+            while (p is View && p !is HorizontalScrollView && p !== row) p = p.parent
+            return p as? HorizontalScrollView
+        }
+
+        /**
+         * The row's own scroll, here on the key (rows have scrollsChildToFocus off): the focused
+         * poster glides to the centre, or as near as the row's ends allow. A later key restarts the
+         * glide from where it is, so a held key keeps the row moving instead of jumping.
+         */
+        private fun centre(scroller: HorizontalScrollView, view: View, smooth: Boolean) {
+            val left = offsetIn(scroller, view, horizontal = true) ?: return
+            val max = ((scroller.getChildAt(0)?.width ?: 0) - scroller.width).coerceAtLeast(0)
+            val x = (left + view.width / 2 - scroller.width / 2).coerceIn(0, max)
+            // A held key (repeats about 20 times a second): a step per repeat, with the focus. A glide
+            // restarted on every repeat starts fast and slows each time, which stutters.
+            when {
+                !smooth -> scroller.scrollTo(x, 0)
+                scroller is ReactHorizontalScrollView -> scroller.reactSmoothScrollTo(x, 0)
+                else -> scroller.smoothScrollTo(x, 0)
+            }
+        }
+
+        /**
+         * The page under a row the remote came into: one glide that puts the row's top where it
+         * registered (the page has scrollsChildToFocus off, so Android doesn't jump it first).
+         */
+        private fun place(row: View) {
+            val topDp = rows[row.id] ?: return
+            if (topDp < 0) return
+            val page = pageOf(row) ?: return
+            val top = offsetIn(page, row, horizontal = false) ?: return
+            val max = ((page.getChildAt(0)?.height ?: 0) - page.height).coerceAtLeast(0)
+            val y = (top - (topDp * row.resources.displayMetrics.density).toInt()).coerceIn(0, max)
+            if (page is ReactScrollView) page.reactSmoothScrollTo(0, y) else page.smoothScrollTo(0, y)
+        }
+
+        /** The vertical scroll view a view is in (the page). */
+        private fun pageOf(view: View): ScrollView? {
+            var p: Any? = view.parent
+            while (p is View && p !is ScrollView) p = p.parent
+            return p as? ScrollView
+        }
+
+        /** Where a view sits inside a scroll view's content (x / y: with translation, which FlashList uses). */
+        private fun offsetIn(scroller: View, view: View, horizontal: Boolean): Int? {
+            var at = 0
+            var v: View = view
+            while (v !== scroller) {
+                at += (if (horizontal) v.x else v.y).toInt()
+                v = v.parent as? View ?: return null
+            }
+            return at
         }
 
         /**
@@ -419,9 +508,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
     /** A poster row's view, by React tag; again when its posters change (forgets where focus was). */
     @ReactMethod
-    fun addRow(tag: Int) {
+    fun addRow(tag: Int, top: Int) {
         UiThreadUtil.runOnUiThread {
-            rows.add(tag)
+            rows[tag] = top
             lastInRow.remove(tag)
         }
     }

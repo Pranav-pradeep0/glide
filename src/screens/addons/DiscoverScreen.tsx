@@ -15,7 +15,7 @@ import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOption
 import { minutesLeft } from '@/utils/playbackResume';
 import { PosterRow, RowError, RowHeader, SkeletonRow, SkeletonRows, useOpenTitle } from '@/components/addons/Posters';
 import { useTheme } from '@/hooks/useTheme';
-import { AddonService } from '@/services/addons/AddonService';
+import { AddonService, type Pager } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import { rowId, tileShape, typeChips } from '@/services/addons/discover';
 import { continueWatching } from '@/services/addons/play';
@@ -32,7 +32,7 @@ import { useTvRow } from '@/hooks/video-player/useTvRemote';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 /** A row's first page: items, or it didn't answer. Absent while loading. */
-type Loaded = { items: MetaPreview[] } | { error: true };
+type Loaded = { items: MetaPreview[]; ended?: boolean } | { error: true };
 
 export default function DiscoverScreen() {
     const { colors } = useTheme();
@@ -48,7 +48,6 @@ export default function DiscoverScreen() {
     const [zone, setZone] = useState<'top' | 'hero' | 'rows'>('top');
     const toRows = useCallback(() => setZone('rows'), []);
     // TV: the row the remote is in (-1 Continue watching, -2 above them): the page scrolls only when it changes.
-    const tvRowAt = useRef(-2);
     const onFocusItem = IS_TV ? toRows : undefined;
     // TV: a focused row moves up to sit under what's above it (board: its title 150 dp down), so the
     // row and the name under its focused poster are always whole.
@@ -87,18 +86,41 @@ export default function DiscoverScreen() {
     useFocusEffect(useCallback(() => { AddonService.refreshManifests().catch(() => {}); }, []));
     useEffect(() => () => abort.current.abort(), []);
 
-    const load = useCallback((row: Row) => {
+    // Each row pages on as the remote or a swipe nears its end (as See all does).
+    const pagers = useRef(new Map<string, Pager>());
+    const fetching = useRef(new Set<string>());
+    const fetchPage = useCallback((row: Row) => {
         const id = rowId(row);
-        asked.current.add(id);
+        const pager = pagers.current.get(id);
+        if (!pager || fetching.current.has(id)) { return; }
+        fetching.current.add(id);
         const signal = abort.current.signal;
-        AddonService.page(row, {}, signal).then(
-            items => setLoaded(l => ({ ...l, [id]: { items } })),
+        pager.next(signal).then(
+            items => {
+                fetching.current.delete(id);
+                if (pagers.current.get(id) !== pager) { return; }
+                setLoaded(l => {
+                    const had = l[id] && 'items' in l[id] ? l[id].items : [];
+                    return { ...l, [id]: { items: items ? [...had, ...items] : had, ended: !items } };
+                });
+            },
             e => {
-                if (isAbortError(e) || signal.aborted) { return; }
-                setLoaded(l => ({ ...l, [id]: { error: true } }));
+                fetching.current.delete(id);
+                if (isAbortError(e) || signal.aborted || pagers.current.get(id) !== pager) { return; }
+                // A later page that failed: the row keeps what it has, and tries again at its end.
+                setLoaded(l => (l[id] && 'items' in l[id] && l[id].items.length > 0 ? l : { ...l, [id]: { error: true } }));
             },
         );
     }, []);
+    const load = useCallback((row: Row) => {
+        asked.current.add(rowId(row));
+        pagers.current.set(rowId(row), AddonService.pager(row));
+        fetchPage(row);
+    }, [fetchPage]);
+    const more = useCallback((row: Row) => {
+        const l = loaded[rowId(row)];
+        if (l && 'items' in l && !l.ended) { fetchPage(row); }
+    }, [loaded, fetchPage]);
 
     // Every row's first page at once (cached by the engine, 5.6); the list draws only the rows near
     // the screen, so posters are loaded for about as many rows as fit (7.5).
@@ -147,19 +169,11 @@ export default function DiscoverScreen() {
         const names = (rows ?? []).map(r => r.catalog.name);
         return new Set(names.filter((n, i) => names.indexOf(n) !== i));
     }, [rows]);
-    // TV: the row the remote came into goes to ROW_TOP. Measured where it is and one native scroll:
-    // FlashList's scrollToIndex works from estimated sizes and missed by about a row.
-    const placeRow = useCallback((row: React.ComponentRef<typeof View>) => {
-        const scroll = tvList.current?.getNativeScrollRef() as unknown as React.ComponentRef<typeof ScrollView> | null;
-        const inner = scroll?.getInnerViewRef();
-        if (!scroll || !inner) { return; }
-        row.measureLayout(inner, (_x, y) => scroll.scrollTo({ y: Math.max(0, y - ROW_TOP), animated: true }));
-    }, []);
-    const renderRow = useCallback(({ item: row, index }: { item: Row; index: number }) => {
+    const renderRow = useCallback(({ item: row }: { item: Row }) => {
         const l = loaded[rowId(row)];
         const items = l && 'items' in l ? l.items : [];
         return (
-            <TvRowBox posters={items} onEnter={placeRow}>{enter => <>
+            <TvRowBox posters={`${rowId(row)}:${items.length > 0}`}>
                 <RowHeader
                     title={row.catalog.name}
                     addon={joinMeta(sharedNames.has(row.catalog.name) && typeLabel(row.catalog.type), !oneAddon && row.addonName) || undefined}
@@ -167,35 +181,27 @@ export default function DiscoverScreen() {
                 />
                 {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} bare />
                     : 'error' in l ? <RowError onRetry={() => retry(row)} />
-                    : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onFocusItem={onFocusItem && (() => {
-                        onFocusItem();
-                        if (tvRowAt.current === index) { return; }
-                        tvRowAt.current = index;
-                        enter();
-                    })} bare />}
-            </>}</TvRowBox>
+                    : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onEndReached={() => more(row)} onFocusItem={onFocusItem} bare />}
+            </TvRowBox>
         );
-    }, [loaded, navigation, retry, openTitle, onFocusItem, oneAddon, sharedNames, placeRow]);
+    }, [loaded, navigation, retry, openTitle, onFocusItem, oneAddon, sharedNames, more]);
 
-    const onChipFocus = IS_TV ? () => { tvRowAt.current = -2; setZone('top'); } : undefined;
+    // TV: the page is scrolled by the remote's row moves (TvRemoteModule.place); the top scrolls back here.
+    const toTop = () => tvList.current?.scrollToOffset({ offset: 0, animated: true });
+    const onChipFocus = IS_TV ? () => { setZone('top'); toTop(); } : undefined;
     const typeChipList = chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} chooseOnFocus={CHOOSE_WAIT_MS} onFocus={onChipFocus} />);
     // TV (board 3, Discover B): wide cards with the addon's wide picture, as on the phone.
     const resumeRow = resumeShown.length > 0 && (
-        <TvRowBox posters={resumeShown}>{() => <>
+        <TvRowBox posters={resumeShown.length > 0}>
             <RowHeader title="Continue watching" />
             <TvContinueRow
                 items={resumeShown}
                 entries={resume}
                 onOpen={openResume}
                 onMore={setMoreKey}
-                onFocusItem={() => {
-                    setZone('top');
-                    if (tvRowAt.current === -1) { return; }
-                    tvRowAt.current = -1;
-                    tvList.current?.scrollToOffset({ offset: 0, animated: true });
-                }}
+                onFocusItem={() => setZone('top')}
             />
-        </>}</TvRowBox>
+        </TvRowBox>
     );
     const empty = (
         <EmptyState
@@ -246,6 +252,7 @@ export default function DiscoverScreen() {
                 {nothing ? <View style={styles.flex}>{chipLine}{empty}</View> : (
                     <FlashList
                         ref={tvList}
+                        scrollsChildToFocus={false}
                         // The page is scrolled to the focused row; FlashList's own keeping-in-place moved it off.
                         maintainVisibleContentPosition={{ disabled: true }}
                         data={rows === null ? [] : shown}
@@ -255,7 +262,7 @@ export default function DiscoverScreen() {
                         ListHeaderComponent={
                             <View style={styles.top}>
                                 {featured.length > 0
-                                    ? <TvDiscoverHero items={featured} chips={chipLine} paused={zone !== 'top'} onPlay={play} onDetails={openTitle} onButtonFocus={() => { tvRowAt.current = -2; setZone('hero'); }} />
+                                    ? <TvDiscoverHero items={featured} chips={chipLine} paused={zone !== 'top'} onPlay={play} onDetails={openTitle} onButtonFocus={() => { setZone('hero'); toTop(); }} />
                                     : chipLine}
                                 {resumeRow}
                             </View>
@@ -349,16 +356,11 @@ function SearchChip({ onPress, onFocus }: { onPress: () => void; onFocus?: () =>
  * A row with its title line. TV: one row for the remote (useTvRow), so Down from the row above goes
  * into its posters (the one last left there, else the first), not to its See all.
  */
-function TvRowBox({ posters, onEnter, children }: {
-    posters: unknown;
-    onEnter?: (row: React.ComponentRef<typeof View>) => void;
-    /** enter: the remote came into this row (from another one). */
-    children: (enter: () => void) => React.ReactNode;
-}) {
+function TvRowBox({ posters, children }: { posters: unknown; children: React.ReactNode }) {
     const ref = useRef<React.ComponentRef<typeof View>>(null);
-    useTvRow(ref, posters);
-    const enter = useCallback(() => { if (ref.current) { onEnter?.(ref.current); } }, [onEnter]);
-    return <View ref={ref} collapsable={false} style={styles.row}>{children(enter)}</View>;
+    // The remote's Up / Down into it scrolls the page so its top sits ROW_TOP down.
+    useTvRow(ref, posters, ROW_TOP);
+    return <View ref={ref} collapsable={false} style={styles.row}>{children}</View>;
 }
 
 const CARD = { w: 240, h: 135 };
@@ -374,23 +376,16 @@ function TvContinueRow({ items, entries, onOpen, onMore, onFocusItem }: {
     onFocusItem: () => void;
 }) {
     const { colors } = useTheme();
-    const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
-    const viewWidth = useRef(0);
-    // The focused card stays near the centre (the remote doesn't run to the right edge).
-    const focusAt = (i: number) => {
-        const x = metrics.gutter + i * (CARD.w + CARD_GAP) + CARD.w / 2 - viewWidth.current / 2;
-        scroll.current?.scrollTo({ x: Math.max(0, x), animated: true });
-    };
     return (
         <PictureRow>
-            <ScrollView ref={scroll} onLayout={e => { viewWidth.current = e.nativeEvent.layout.width; }} horizontal showsHorizontalScrollIndicator={false} style={styles.cardsTv} contentContainerStyle={styles.cardsTvBody}>
-                {items.map((item, i) => {
+            <ScrollView scrollsChildToFocus={false} horizontal showsHorizontalScrollIndicator={false} style={styles.cardsTv} contentContainerStyle={styles.cardsTvBody}>
+                {items.map(item => {
                     const e = entries.find(x => x.addon!.metaId === item.id && x.addon!.type === item.type);
                     const picture = item.background ?? item.poster;
                     const a = e?.addon;
                     const line = e && joinMeta(a?.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, minutesLeft(e.lastPausedPosition, e.duration));
                     return (
-                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onLongPress={e ? () => onMore(e.videoPath) : undefined} onFocus={() => { onFocusItem(); focusAt(i); }} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
+                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onLongPress={e ? () => onMore(e.videoPath) : undefined} onFocus={onFocusItem} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
                             <>
                                 <View style={[styles.cardTvPicture, { backgroundColor: colors.surfaceVariant }]}>
                                     {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}

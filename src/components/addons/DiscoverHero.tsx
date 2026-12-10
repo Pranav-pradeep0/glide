@@ -119,7 +119,7 @@ function Featured({ item, width, height, onPlay, onDetails }: {
 }
 
 /** Board 960×540: the picture is 430 high; Continue watching's title starts at 418. */
-const TV_TOP = 418;
+const TV_TOP = 380;
 const TV_PICTURE = 430;
 /** The next featured title comes every 8 s while the remote is elsewhere. */
 const NEXT_MS = 8000;
@@ -278,7 +278,7 @@ const styles = StyleSheet.create({
     tvTop: { height: TV_TOP },
     tvPicture: { position: 'absolute', top: 0, left: 0, right: 0, height: TV_PICTURE, overflow: 'hidden' },
     tvChips: { position: 'absolute', top: 30, left: 0, right: 0 },
-    tvText: { position: 'absolute', left: metrics.gutter, bottom: 34, width: 460, gap: 10 },
+    tvText: { position: 'absolute', left: metrics.gutter, bottom: 14, width: 460, gap: 10 },
     tvWords: { gap: 10 },
     tvName: { fontSize: 44, lineHeight: 50, fontWeight: '700', letterSpacing: -1 },
     tvInfo: { color: 'rgba(255,255,255,0.8)' },

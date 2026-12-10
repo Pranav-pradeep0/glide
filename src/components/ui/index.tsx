@@ -144,10 +144,14 @@ export function Touchable({
         if (!IS_TV) { return; }
         const sub = DeviceEventEmitter.addListener('onTvFocus', (id: number) => {
             const on = id === tagRef.current;
-            if (tagRef.current !== null && on !== focusedRef.current) { showFocus(on); }
+            if (tagRef.current === null) { return; }
+            if (on !== focusedRef.current) { showFocus(on); }
+            // The settled focus is the truth for the darkening too: on fast keys a stale focus event
+            // can clear it after this picture already showed its focus.
+            else if (on && mode === 'picture') { focusedPicture.value = pictureId; }
         });
         return () => sub.remove();
-    }, [showFocus]);
+    }, [showFocus, mode, pictureId]);
     // A focused picture that goes away (a list re-rendered) must not leave the others dark.
     useEffect(() => () => { if (focusedPicture.value === pictureId) { focusedPicture.value = ''; } }, [pictureId]);
     // TV: React Native has no D-pad long press. While focused, this view names itself to the

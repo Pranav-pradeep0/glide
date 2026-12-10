@@ -1,6 +1,6 @@
 // Posters of addon titles and the rows that hold them (docs/addons.md S4, S4b, S4c, S8, 7.5).
 import React, { useCallback, useRef, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
 import { useNavigation } from '@react-navigation/native';
@@ -42,20 +42,17 @@ interface PosterProps {
     onFocusItem?: (item: MetaPreview) => void;
     /** The picture alone, no name or year under it (Discover's rows, board page 3). */
     bare?: boolean;
-    /** TV: its place in the row, told on focus, so the row can keep the focus near the centre. */
-    index?: number;
-    onFocusAt?: (index: number) => void;
 }
 
 /** A tile with the addon's picture (downscaled to the tile, 7.5), else its name on a fill; name and year under it. */
-export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem, bare, index, onFocusAt }: PosterProps) {
+export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem, bare }: PosterProps) {
     const { colors } = useTheme();
     const [failed, setFailed] = useState(false);
     const picture = !failed && item.poster;
     return (
         <Touchable
             onPress={() => onPress(item)}
-            onFocus={() => { onFocusItem?.(item); if (index !== undefined) { onFocusAt?.(index); } }}
+            onFocus={() => onFocusItem?.(item)}
             accessibilityLabel={item.name}
             accessibilityHint={item.releaseInfo}
             tvFocus="picture"
@@ -110,38 +107,36 @@ export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: s
 const rowHeight = (shape: PosterShape, bare?: boolean) => tileWidth(shape) * TILE_RATIO[shape] + (bare ? 0 : metrics.space.sm + TEXT_H) + FOCUS_ROOM * 2;
 
 /** A lazy horizontal row of posters (7.5: only the tiles near the screen are drawn). */
-export function PosterRow({ items, shape, onPress, onFocusItem, bare }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem' | 'bare'> & { items: MetaPreview[] }) {
+export function PosterRow({ items, shape, onPress, onFocusItem, bare, onEndReached }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem' | 'bare'> & {
+    items: MetaPreview[];
+    /** Near the row's end: load its next page. */
+    onEndReached?: () => void;
+}) {
     const width = tileWidth(shape);
-    const list = useRef<React.ComponentRef<typeof FlashList<MetaPreview>>>(null);
     const rowRef = useRef<React.ComponentRef<typeof View>>(null);
-    useTvRow(rowRef, items);
-    // TV: the row keeps the focused tile at the centre (the remote doesn't run to the right edge).
-    // One native scroll to a place worked out from the fixed tile size: FlashList's scrollToIndex
-    // renders the row up to five times a call, and a held key calls it about 20 times a second.
-    const viewWidth = useRef(0);
-    const onFocusAt = useCallback((i: number) => {
-        const x = metrics.gutter + i * (width + GAP) + width / 2 - viewWidth.current / 2;
-        (list.current?.getNativeScrollRef() as unknown as React.ComponentRef<typeof ScrollView> | null)?.scrollTo({ x: Math.max(0, x), animated: true });
-    }, [width]);
+    useTvRow(rowRef, items[0]?.id);
     return (
-        <View ref={rowRef} collapsable={false} onLayout={e => { viewWidth.current = e.nativeEvent.layout.width; }} style={{ height: rowHeight(shape, bare), marginTop: -FOCUS_PULL }}>
+        <View ref={rowRef} collapsable={false} style={{ height: rowHeight(shape, bare), marginTop: -FOCUS_PULL }}>
             <PictureRow>
             <FlashList
-                ref={list}
                 horizontal
                 data={items}
                 keyExtractor={i => `${i.type}/${i.id}`}
-                renderItem={({ item, index }) => (
+                renderItem={({ item }) => (
                     <PosterCard
                         item={item} shape={shape} width={width} onPress={onPress} onFocusItem={onFocusItem} bare={bare}
-                        index={IS_TV ? index : undefined} onFocusAt={IS_TV ? onFocusAt : undefined}
                     />
                 )}
                 ItemSeparatorComponent={Gap}
                 // TV: posters drawn a screen ahead, so a held Left / Right finds the next one there.
                 drawDistance={IS_TV ? DRAW_AHEAD : undefined}
-                // The row is scrolled to the focused poster; FlashList's own keeping-in-place moved it off (TV).
+                // TV: the remote's key handling scrolls the row (the focused poster to the centre, in
+                // TvRemoteModule); Android's own scroll-to-focus jumped and fought it on fast keys,
+                // and FlashList's own keeping-in-place moved it off.
                 maintainVisibleContentPosition={IS_TV ? { disabled: true } : undefined}
+                scrollsChildToFocus={!IS_TV}
+                onEndReached={onEndReached}
+                onEndReachedThreshold={1}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.rowContent}
             />
