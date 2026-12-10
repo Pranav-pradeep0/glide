@@ -14,7 +14,14 @@ RN layer, competitor gap). Line numbers are from that date; re-check before edit
 - Play developer account: created on owner's personal Google account, in verification.
 - Done: `3da5cef` screens 4.30.0 (fixes reanimated #10734 SIGSEGV; reanimated 4.7.1 now unblocked).
 
-## RESUME HERE (state at 2026-12-01)
+## RESUME HERE (state at 2026-12-10)
+
+- 3.3.0 tagged 2026-12-10 with `ADDONS_ENABLED = false` (main switched back on right after).
+  The AAB is the tag run's workflow artifact; the owner uploads it to Closed testing from the
+  phone with `release-notes/3.3.0.txt`. Production access not applied for yet: let testers use
+  3.3.0 for a few days, then apply, answering with dates, counts and the fixes.
+
+## Earlier plan (state at 2026-12-01)
 
 Order of next tasks (owner agreed 2026-12-01):
 1. **Tester feedback (from 2026-12-02).** Owner asks testers what is broken or annoying; agent
