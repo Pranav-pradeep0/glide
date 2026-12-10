@@ -3,7 +3,6 @@ import React, { useCallback, useRef, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
-import Svg, { ClipPath, Defs, FeColorMatrix, FeGaussianBlur, Filter, G, Image as SvgImage, Rect } from 'react-native-svg';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Button, IconButton, PictureRow, Touchable } from '@/components/ui';
@@ -20,7 +19,7 @@ import { imageSource } from '@/services/addons/http';
 const BASE = IS_TV ? 136 : 118;
 export const tileWidth = (shape: PosterShape) => (shape === 'landscape' ? Math.round(BASE * 16 / 9) : BASE);
 const GAP = IS_TV ? metrics.space.xl : metrics.space.md;
-// TV: room above and below for the focused tile's grow and glow, which the list would clip (board:
+// TV: room above and below for the focused tile's grow, which the list would clip (board:
 // "Squircle, 60"). The row pulls up under its header by most of it, so the gap still reads 12 dp.
 const FOCUS_ROOM = IS_TV ? 48 : 0;
 const FOCUS_PULL = IS_TV ? 36 : 0;
@@ -45,12 +44,10 @@ interface PosterProps {
     /** TV: its place in the row, told on focus, so the row can keep the focus near the centre. */
     index?: number;
     onFocusAt?: (index: number) => void;
-    /** TV: next to the focused tile, so its glow is drawn ahead, hidden, and shows at once. */
-    warm?: boolean;
 }
 
 /** A tile with the addon's picture (downscaled to the tile, 7.5), else its name on a fill; name and year under it. */
-export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem, bare, index, onFocusAt, warm }: PosterProps) {
+export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem, bare, index, onFocusAt }: PosterProps) {
     const { colors } = useTheme();
     const [failed, setFailed] = useState(false);
     const picture = !failed && item.poster;
@@ -64,7 +61,6 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
             style={[styles.card, width !== undefined && { width }]}
         >
             {tvFocused => (<>
-            {(tvFocused || warm) && !!picture && width !== undefined && <FocusGlow uri={picture} width={width} height={width * TILE_RATIO[shape]} shown={tvFocused} />}
             <View style={[styles.tile, { aspectRatio: 1 / TILE_RATIO[shape], backgroundColor: colors.surfaceVariant }]}>
                 {picture ? (
                     <Image
@@ -92,46 +88,6 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
     );
 });
 
-// Owner, on the TV (2026-12-09): the board's 60 was too bright there; 50 and lighter.
-const GLOW = { size: 1.08, blur: 34, radius: 18, saturate: 2, bright: 1.4, opacity: 0.75 };
-/** Drawn at a quarter size and scaled up: the blur is 16x cheaper, and a blur loses nothing to the scale. */
-const GLOW_SCALE = 4;
-
-/**
- * TV: the focused picture's glow (owner, 2026-12-09, board "Squircle, 60"): a blurred, brighter copy
- * of the picture in its own rounded shape, a little bigger than it, behind it. Only the focused tile
- * draws one, once per focus.
- */
-export function FocusGlow({ uri, width, height, shown = true }: { uri: string; width: number; height: number; shown?: boolean }) {
-    const k = GLOW_SCALE;
-    const w = width * GLOW.size / k;
-    const h = height * GLOW.size / k;
-    const blur = GLOW.blur / k;
-    const pad = blur * 2;
-    const W = w + pad * 2;
-    const H = h + pad * 2;
-    const b = GLOW.bright;
-    return (
-        <View pointerEvents="none" style={{ position: 'absolute', left: (width - W * k) / 2, top: (height - H * k) / 2, width: W * k, height: H * k, opacity: shown ? GLOW.opacity : 0 }}>
-            <View style={{ width: W, height: H, transform: [{ scale: k }], transformOrigin: 'top left' }}>
-                <Svg width={W} height={H}>
-                    <Defs>
-                        <ClipPath id="glowClip"><Rect x={pad} y={pad} width={w} height={h} rx={GLOW.radius / k} /></ClipPath>
-                        <Filter id="glow" x={0} y={0} width={W} height={H} filterUnits="userSpaceOnUse">
-                            <FeColorMatrix type="saturate" values={String(GLOW.saturate)} />
-                            <FeColorMatrix type="matrix" values={`${b} 0 0 0 0 0 ${b} 0 0 0 0 0 ${b} 0 0 0 0 0 1 0`} />
-                            <FeGaussianBlur stdDeviation={blur} />
-                        </Filter>
-                    </Defs>
-                    <G filter="url(#glow)">
-                        <SvgImage href={uri} x={pad} y={pad} width={w} height={h} preserveAspectRatio="xMidYMid slice" clipPath="url(#glowClip)" />
-                    </G>
-                </Svg>
-            </View>
-        </View>
-    );
-}
-
 /** Title, addon name and an optional "See all" over a row. */
 export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: string; onSeeAll?: () => void }) {
     const { colors } = useTheme();
@@ -156,11 +112,8 @@ const rowHeight = (shape: PosterShape, bare?: boolean) => tileWidth(shape) * TIL
 export function PosterRow({ items, shape, onPress, onFocusItem, bare }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem' | 'bare'> & { items: MetaPreview[] }) {
     const width = tileWidth(shape);
     const list = useRef<React.ComponentRef<typeof FlashList<MetaPreview>>>(null);
-    // TV: the focused tile, so the row keeps it at the centre (the remote doesn't run to the right edge)
-    // and its neighbours draw their glow ahead.
-    const [focused, setFocused] = useState(-1);
+    // TV: the row keeps the focused tile at the centre (the remote doesn't run to the right edge).
     const onFocusAt = useCallback((i: number) => {
-        setFocused(i);
         list.current?.scrollToIndex({ index: i, animated: true, viewPosition: 0.5 });
     }, []);
     return (
@@ -170,12 +123,11 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare }: Pick<Pos
                 ref={list}
                 horizontal
                 data={items}
-                extraData={focused}
                 keyExtractor={i => `${i.type}/${i.id}`}
                 renderItem={({ item, index }) => (
                     <PosterCard
                         item={item} shape={shape} width={width} onPress={onPress} onFocusItem={onFocusItem} bare={bare}
-                        index={IS_TV ? index : undefined} onFocusAt={IS_TV ? onFocusAt : undefined} warm={IS_TV && focused >= 0 && Math.abs(index - focused) === 1}
+                        index={IS_TV ? index : undefined} onFocusAt={IS_TV ? onFocusAt : undefined}
                     />
                 )}
                 ItemSeparatorComponent={Gap}

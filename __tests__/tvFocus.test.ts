@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { focusColors, pictureOpacity, tvGrow } from '../src/components/ui/focus';
+import { focusColors, pictureShade, tvGrow } from '../src/components/ui/focus';
 import { darkColors, lightColors } from '../src/theme/colors';
 
 describe('focusColors', () => {
@@ -18,23 +18,23 @@ describe('focusColors', () => {
     });
 });
 
-describe('pictureOpacity', () => {
-    it('dims the rest of the row while one picture has focus', () => {
-        expect(pictureOpacity('a', 'a')).toBe(1);
-        expect(pictureOpacity('a', 'b')).toBe(0.45);
+describe('pictureShade', () => {
+    it('darkens the other pictures while one has focus', () => {
+        expect(pictureShade('a', 'a')).toBe(0);
+        expect(pictureShade('a', 'b')).toBe(0.58);
     });
 
-    it('dims nothing when the row has no focus', () => {
-        expect(pictureOpacity('', 'b')).toBe(1);
+    it('darkens nothing when no picture has focus', () => {
+        expect(pictureShade('', 'b')).toBe(0);
     });
 });
 
 describe('tvGrow', () => {
     const base = { stateLayer: false, scaleTo: 0.97, lessMotion: false };
 
-    it('grows buttons 6% and pictures 8%', () => {
+    it('grows buttons 6% and pictures 12%', () => {
         expect(tvGrow('fill', base)).toBe(1.06);
-        expect(tvGrow('picture', base)).toBe(1.2);
+        expect(tvGrow('picture', base)).toBe(1.12);
     });
 
     it('keeps full-width rows and the side rail still', () => {
@@ -43,8 +43,8 @@ describe('tvGrow', () => {
         expect(tvGrow('none', base)).toBe(1);
     });
 
-    it('never grows with less motion (low-memory TVs)', () => {
+    it('keeps only the picture grow with less motion (low-memory TVs)', () => {
         expect(tvGrow('fill', { ...base, lessMotion: true })).toBe(1);
-        expect(tvGrow('picture', { ...base, lessMotion: true })).toBe(1);
+        expect(tvGrow('picture', { ...base, lessMotion: true })).toBe(1.12);
     });
 });

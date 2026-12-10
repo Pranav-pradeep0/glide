@@ -2,8 +2,8 @@
 // Play and Details and page dots, "Discover" and the search button over it (the type chips sit under it:
 // over the picture they covered faces, owner 2026-12-09); then
 // Continue watching as wide cards, each with a small Resume pill.
-import React, { useCallback, useState } from 'react';
-import { useFocusEffect } from '@react-navigation/native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import Feather from '@react-native-vector-icons/feather';
 import Animated, { Easing, interpolate, interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
@@ -16,6 +16,7 @@ import { imageSource } from '@/services/addons/http';
 import { typeLabel } from '@/services/addons/parse';
 import type { MetaPreview } from '@/services/addons/types';
 import { metrics, type } from '@/theme/theme';
+import { runtimeOf } from '@/components/addons/TvSeries';
 
 /**
  * "Discover" and the search circle over the picture. A tap stretches the circle sideways into the
@@ -117,6 +118,66 @@ function Featured({ item, width, height, onPlay, onDetails }: {
     );
 }
 
+/** Board 960×540: the picture is 430 high; Continue watching's title starts at 418. */
+const TV_TOP = 418;
+const TV_PICTURE = 430;
+/** The next featured title comes every 8 s while the remote is elsewhere. */
+const NEXT_MS = 8000;
+
+/**
+ * TV Discover's top (board 3, "TV Discover like the phone", owner 2026-12-10): the first row's
+ * titles one at a time over their wide picture (title, details, story, Play and Details, dots), with
+ * Search and the type chips above. The next title comes every 8 s unless `paused` (the remote is on
+ * Play or Details, or down in the rows).
+ */
+export function TvDiscoverHero({ items, chips, paused, onPlay, onDetails, onButtonFocus }: {
+    items: MetaPreview[];
+    /** Search and the type chips, over the top of the picture. */
+    chips: React.ReactNode;
+    paused: boolean;
+    onPlay: (item: MetaPreview) => void;
+    onDetails: (item: MetaPreview) => void;
+    onButtonFocus: () => void;
+}) {
+    const { colors } = useTheme();
+    const shown = useIsFocused();
+    const [page, setPage] = useState(0);
+    const at = page % items.length;
+    useEffect(() => {
+        if (paused || !shown || items.length < 2) { return; }
+        const t = setInterval(() => setPage(p => p + 1), NEXT_MS);
+        return () => clearInterval(t);
+    }, [paused, shown, items.length]);
+    const item = items[at];
+    const picture = item.background ?? item.poster;
+    const info = joinMeta(item.releaseInfo, item.genres[0] ?? typeLabel(item.type), runtimeOf(item), item.imdbRating && `★ ${item.imdbRating}`);
+    return (
+        <View style={styles.tvTop}>
+            <View style={styles.tvPicture} pointerEvents="none">
+                {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0)']} locations={[0, 0.28, 0.6, 0.8]} style={StyleSheet.absoluteFill} />
+                <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', colors.background]} locations={[0.45, 0.72, 1]} style={StyleSheet.absoluteFill} />
+            </View>
+            <View style={styles.tvChips}>{chips}</View>
+            {/* Grows upwards: a longer title or story takes room from above, never from the row under it. */}
+            <View style={styles.tvText} accessibilityLiveRegion="polite">
+                <Text style={[styles.tvName, { color: colors.text }]} numberOfLines={2}>{item.name}</Text>
+                {!!info && <Text style={[type.caption, styles.tvInfo]} numberOfLines={1}>{info}</Text>}
+                {!!item.description && <Text style={[type.body, styles.tvStory]} numberOfLines={3}>{item.description}</Text>}
+                <View style={styles.tvButtons}>
+                    <Button label="Play" icon="play" variant="primary" size="lg" preferFocus onPress={() => onPlay(item)} onFocus={onButtonFocus} />
+                    <Button label="Details" icon="info" size="lg" onPress={() => onDetails(item)} onFocus={onButtonFocus} />
+                </View>
+                {items.length > 1 && (
+                    <View style={styles.tvDots} importantForAccessibility="no-hide-descendants">
+                        {items.map((i, n) => <View key={`${i.type}/${i.id}`} style={[styles.tvDot, n === at && styles.dotOn]} />)}
+                    </View>
+                )}
+            </View>
+        </View>
+    );
+}
+
 /** Continue watching on the phone: wide cards with the picture and a small Resume pill ("S1 E2 · 6 min left"). */
 export function ContinueCards({ items, onOpen, onMore }: {
     items: { key: string; name: string; picture?: string; line: string; progress: number }[];
@@ -187,4 +248,14 @@ const styles = StyleSheet.create({
     },
     pillText: { fontSize: 12, fontWeight: '600', color: '#000', flexShrink: 1 },
     cardName: { fontWeight: '500', paddingLeft: 2 },
+    tvTop: { height: TV_TOP },
+    tvPicture: { position: 'absolute', top: 0, left: 0, right: 0, height: TV_PICTURE },
+    tvChips: { position: 'absolute', top: 30, left: 0, right: 0 },
+    tvText: { position: 'absolute', left: metrics.gutter, bottom: 34, width: 460, gap: 10 },
+    tvName: { fontSize: 44, lineHeight: 50, fontWeight: '700', letterSpacing: -1 },
+    tvInfo: { color: 'rgba(255,255,255,0.8)' },
+    tvStory: { color: 'rgba(255,255,255,0.78)' },
+    tvButtons: { flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 8 },
+    tvDots: { flexDirection: 'row', gap: 6, marginTop: 10 },
+    tvDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.4)' },
 });

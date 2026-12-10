@@ -53,7 +53,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { haptic } from '@/native/HapticModule';
 import { metrics, motion, playerTheme, type, Theme } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
-import { focusColors, pictureOpacity, tvGrow, type TvFocusStyle } from './focus';
+import { focusColors, pictureShade, tvGrow, type TvFocusStyle } from './focus';
 
 export { focusColors, type TvFocusStyle } from './focus';
 
@@ -87,13 +87,14 @@ interface TouchableProps extends Omit<PressableProps, 'style' | 'children'> {
     ref?: React.Ref<React.ComponentRef<typeof View>>;
 }
 
-/** Posters in one row: while one has the TV focus, the others dim (`tvFocus="picture"`). Holds the focused one's id, '' for none. */
-const PictureRowContext = React.createContext<SharedValue<string> | null>(null);
+/** Pictures in PictureRows darken while another picture has the TV focus (board 3, the darker frame). */
+const PictureRowContext = React.createContext(false);
+/** The `tvFocus="picture"` touchable that has the TV focus, page-wide; '' for none. */
+const focusedPicture = makeMutable('');
 
-/** Wrap a row of `tvFocus="picture"` touchables so the unfocused ones dim. */
+/** Wrap a row of `tvFocus="picture"` touchables so they darken while another picture has focus. */
 export function PictureRow({ children }: { children: React.ReactNode }) {
-    const focused = useSharedValue('');
-    return <PictureRowContext.Provider value={focused}>{children}</PictureRowContext.Provider>;
+    return <PictureRowContext.Provider value>{children}</PictureRowContext.Provider>;
 }
 
 /**
@@ -101,7 +102,7 @@ export function PictureRow({ children }: { children: React.ReactNode }) {
  *
  * D-pad and keyboard: Android focuses it and OK / Enter clicks it (onPress). On a TV, off the
  * player, focus has no outline (§12.8): the control turns solid white with black text, grows a
- * little and lifts; a picture grows and its row dims. The player and phones (keyboard) keep the
+ * little and lifts; a picture grows and the other pictures darken. The player and phones (keyboard) keep the
  * 3 dp accent ring. Touch never focuses it, so phones look the same as before.
  */
 export function Touchable({
@@ -112,7 +113,7 @@ export function Touchable({
     // The ring as before on phones (keyboard focus). TV, the player included: the white fill.
     const ring = !IS_TV;
     const mode = ring ? undefined : tvFocus;
-    const row = useContext(PictureRowContext);
+    const inRow = useContext(PictureRowContext);
     const pictureId = useId();
     const pressed = useSharedValue(0);
     const focus = useSharedValue(0);
@@ -127,14 +128,18 @@ export function Touchable({
     // once the frame settles (TvRemoteModule.watch), and the ring follows that.
     const tagRef = useRef<number | null>(null);
     const focusedRef = useRef(false);
+    const lessMotion = useLessMotion();
+    const lessMotionRef = useRef(lessMotion);
+    lessMotionRef.current = lessMotion;
     const showFocus = useCallback((on: boolean) => {
         focusedRef.current = on;
         setFocused(on);
-        focus.value = withTiming(on ? 1 : 0, { duration: motion.fadeIn });
-        if (row && mode === 'picture') {
-            if (on) { row.value = pictureId; } else if (row.value === pictureId) { row.value = ''; }
+        // Less motion: a picture still grows, at once.
+        focus.value = lessMotionRef.current ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: motion.fadeIn });
+        if (mode === 'picture') {
+            if (on) { focusedPicture.value = pictureId; } else if (focusedPicture.value === pictureId) { focusedPicture.value = ''; }
         }
-    }, [focus, row, mode, pictureId]);
+    }, [focus, mode, pictureId]);
     useEffect(() => {
         if (!IS_TV) { return; }
         const sub = DeviceEventEmitter.addListener('onTvFocus', (id: number) => {
@@ -143,6 +148,8 @@ export function Touchable({
         });
         return () => sub.remove();
     }, [showFocus]);
+    // A focused picture that goes away (a list re-rendered) must not leave the others dark.
+    useEffect(() => () => { if (focusedPicture.value === pictureId) { focusedPicture.value = ''; } }, [pictureId]);
     // TV: React Native has no D-pad long press. While focused, this view names itself to the
     // native remote, which sends OK held on it here (and drops the click its release would make).
     const holdRef = useRef(onLongPress);
@@ -158,20 +165,21 @@ export function Touchable({
             if (tagRef.current !== null) { NativeModules.TvRemoteModule?.setHoldTarget(-1, tagRef.current); }
         };
     }, [holds]);
-    // Less motion: no grow (it costs frames on weak TVs); the ring or the fill alone marks focus.
-    const lessMotion = useLessMotion();
+    // Less motion: no grow (it costs frames on weak TVs) but a picture's; the ring or the fill alone marks focus.
     const grow = mode
         ? tvGrow(mode, { stateLayer, scaleTo, lessMotion })
         : IS_TV && scaleTo !== 1 && !stateLayer && !lessMotion ? metrics.focus.tvScale : 1;
     // The player on a TV keeps the ripple's focus tint under its ring; elsewhere it is press feedback for rows.
     const ripple = stateLayer || (IS_TV && ring);
-    const dims = !!row && mode === 'picture';
+    const dims = inRow && mode === 'picture';
 
-    const animatedStyle = useAnimatedStyle(() => {
-        const scale = { transform: [{ scale: (1 - (1 - scaleTo) * pressed.value) * (1 + (grow - 1) * focus.value) }] };
-        if (!dims) { return scale; }
-        const opacity = pictureOpacity(row.value, pictureId);
-        return { ...scale, opacity: lessMotion ? opacity : withTiming(opacity, { duration: motion.fadeIn }) };
+    const animatedStyle = useAnimatedStyle(() => ({
+        transform: [{ scale: (1 - (1 - scaleTo) * pressed.value) * (1 + (grow - 1) * focus.value) }],
+    }));
+    // A black layer, not opacity: see-through pictures showed what lay behind them.
+    const shadeStyle = useAnimatedStyle(() => {
+        const shade = dims ? pictureShade(focusedPicture.value, pictureId) : 0;
+        return { opacity: lessMotion ? shade : withTiming(shade, { duration: motion.fadeIn }) };
     });
     const tvFocused = focused && !!mode;
 
@@ -223,6 +231,7 @@ export function Touchable({
             ]}
         >
             {typeof children === 'function' ? children(tvFocused) : children}
+            {dims && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.shade, shadeStyle]} />}
         </AnimatedPressable>
     );
 }
@@ -316,6 +325,8 @@ interface ButtonProps {
     badge?: string;
     /** TV: take the D-pad focus on mount (Touchable's `preferFocus`). */
     preferFocus?: boolean;
+    /** TV: the remote reached it. */
+    onFocus?: () => void;
     onPlayer?: boolean;
     accessibilityLabel?: string;
     style?: StyleProp<ViewStyle>;
@@ -323,7 +334,7 @@ interface ButtonProps {
 
 export function Button({
     label, onPress, variant = 'secondary', icon, loading, disabled, size = 'md', block, badge,
-    preferFocus, onPlayer, accessibilityLabel, style,
+    preferFocus, onFocus, onPlayer, accessibilityLabel, style,
 }: ButtonProps) {
     const { colors } = useUiTheme(onPlayer);
     // TV: only the focused control is white, so the main action is grey until focused (§12.8).
@@ -342,6 +353,7 @@ export function Button({
             // `preferFocus` while loading). It stays focusable there and ignores OK instead.
             disabled={off && !IS_TV}
             preferFocus={preferFocus}
+            onFocus={onFocus}
             onPlayer={onPlayer}
             hitSlop={size === 'md' ? 4 : 0}
             accessibilityRole="button"
@@ -503,6 +515,8 @@ interface ChipProps {
     onPlayer?: boolean;
     /** TV: choose as the remote reaches it (see useChooseOnFocus). */
     chooseOnFocus?: boolean | number;
+    /** TV: the remote reached it. */
+    onFocus?: () => void;
     accessibilityLabel?: string;
     style?: StyleProp<ViewStyle>;
 }
@@ -511,7 +525,7 @@ interface ChipProps {
  * One option in a set (the lists rule, board page 7): the solid grey strip, selected is the accent
  * pill. The fill crossfades between them. TV: selected is a lighter grey with bold words.
  */
-export function Chip({ label, selected, onPress, icon, count, onPlayer, chooseOnFocus, accessibilityLabel, style }: ChipProps) {
+export function Chip({ label, selected, onPress, icon, count, onPlayer, chooseOnFocus, onFocus, accessibilityLabel, style }: ChipProps) {
     const { colors } = useUiTheme(onPlayer);
     const moving = useChooseOnFocus(chooseOnFocus);
     const on = useSharedValue(selected ? 1 : 0);
@@ -530,7 +544,7 @@ export function Chip({ label, selected, onPress, icon, count, onPlayer, chooseOn
     return (
         <Touchable
             onPress={onPress}
-            onFocus={moving.focus && (() => { if (!selected) { moving.focus!(onPress); } })}
+            onFocus={(moving.focus || onFocus) && (() => { onFocus?.(); if (moving.focus && !selected) { moving.focus(onPress); } })}
             onBlur={moving.blur}
             hitSlop={6}
             scaleTo={0.94}
@@ -1386,6 +1400,7 @@ export function DialogHost() {
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
+    shade: { backgroundColor: '#000' },
     flex: { flex: 1 },
     dialogScrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: metrics.gutter },
     dialog: {
