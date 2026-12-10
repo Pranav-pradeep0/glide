@@ -700,16 +700,15 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         </View>
     );
 
-    // With counts where there are any (board 2c: "Built-in 2", "Addons 9", "Tracks 4").
-    const count = (n: number) => (n > 0 ? n : undefined);
-    const files = externalSubtitles.filter(s => s.source !== 'addon').length;
+    // Audio with its count (board 2c: "Tracks 4"). Subtitles' four tabs without: "Addons 20" in a
+    // quarter of the bar touched the pill's edges (owner, 2026-12-10).
     const tabs = type === 'audio'
-        ? [{ key: 'tracks', label: 'Tracks', n: count(tracks.length) }, { key: 'effects', label: 'Sound' }]
+        ? [{ key: 'tracks', label: 'Tracks', n: tracks.length > 0 ? tracks.length : undefined }, { key: 'effects', label: 'Sound' }]
         : [
-            { key: 'embedded', label: 'Built-in', n: count(tracks.length) },
-            ...(addonSubtitles.length > 0 ? [{ key: 'addons', label: 'Addons', n: count(addonSubtitles.length) }] : []),
-            { key: 'external', label: 'Files', n: count(files) },
-            { key: 'online', label: 'Online', n: count(searchResults.length) },
+            { key: 'embedded', label: 'Built-in' },
+            ...(addonSubtitles.length > 0 ? [{ key: 'addons', label: 'Addons' }] : []),
+            { key: 'external', label: 'Files' },
+            { key: 'online', label: 'Online' },
         ];
     const currentTab = type === 'audio' ? audioTab : activeTab;
 

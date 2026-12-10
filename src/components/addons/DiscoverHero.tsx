@@ -17,6 +17,7 @@ import { typeLabel } from '@/services/addons/parse';
 import type { MetaPreview } from '@/services/addons/types';
 import { metrics, type } from '@/theme/theme';
 import { runtimeOf } from '@/components/addons/TvSeries';
+import { Bones } from '@/components/Skeleton';
 
 /**
  * "Discover" and the search circle over the picture. A tap stretches the circle sideways into the
@@ -76,7 +77,7 @@ export function DiscoverHero({ items, onSearch, onPlay, onDetails }: {
     const height = Math.round(width * HERO_RATIO);
     const [page, setPage] = useState(0);
     return (
-        <View style={{ height, backgroundColor: colors.surfaceVariant }}>
+        <View style={{ height, backgroundColor: items.length ? colors.surfaceVariant : colors.background }}>
             <FlatList
                 horizontal
                 pagingEnabled
@@ -86,6 +87,7 @@ export function DiscoverHero({ items, onSearch, onPlay, onDetails }: {
                 onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
                 renderItem={({ item }) => <Featured item={item} width={width} height={height} onPlay={onPlay} onDetails={onDetails} />}
             />
+            {items.length === 0 && <HeroBones tv={false} />}
             <ExpandingSearch top={insets.top + 4} width={width} onSearch={onSearch} />
             {items.length > 1 && (
                 <View style={styles.dots} pointerEvents="none">
@@ -161,7 +163,14 @@ export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetail
     const fade = useAnimatedStyle(() => ({ opacity: Math.abs(1 - 2 * (slide.value - Math.floor(slide.value))) }));
     const n = items.length;
     // The first row still loading: the top at its size with Search and the chips, so nothing jumps.
-    if (n === 0) { return <View style={styles.tvTop}><View style={styles.tvChips}>{chips}</View></View>; }
+    if (n === 0) {
+        return (
+            <View style={styles.tvTop}>
+                <View style={styles.tvChips}>{chips}</View>
+                <HeroBones tv />
+            </View>
+        );
+    }
     const item = items[textPage % n];
     const info = joinMeta(item.releaseInfo, item.genres[0] ?? typeLabel(item.type), runtimeOf(item), item.imdbRating && `★ ${item.imdbRating}`);
     // Two pictures take turns: the one shown, and the next waiting (already loaded) just off the right.
@@ -197,6 +206,27 @@ export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetail
 
 /** The featured pictures glide sideways, over 0.9 s, easing in and out. */
 const SLIDE = { duration: 900, easing: Easing.bezier(0.65, 0, 0.35, 1) };
+
+/**
+ * The featured block while its first row loads: pulsing bones where the title, details, story and
+ * buttons will be, as every other loading place shows (owner, 2026-12-10).
+ */
+function HeroBones({ tv }: { tv: boolean }) {
+    const { colors } = useTheme();
+    const bone = { backgroundColor: colors.fillStrong };
+    return (
+        <Bones style={tv ? styles.tvText : styles.foot}>
+            <View style={[tv ? styles.tvNameBone : styles.nameBone, bone]} />
+            <View style={[styles.infoBone, bone]} />
+            {tv && STORY_BONES.map(w => <View key={w} style={[styles.storyBone, { width: w }, bone]} />)}
+            <View style={tv ? styles.tvButtons : styles.buttons}>
+                <View style={[styles.buttonBone, tv ? styles.tvPlayBone : styles.flex, bone]} />
+                <View style={[styles.buttonBone, tv ? styles.tvDetailsBone : styles.flex, bone]} />
+            </View>
+        </Bones>
+    );
+}
+const STORY_BONES = ['100%', '92%', '60%'] as const;
 
 /** One featured picture, placed by how far the slide has got: at 0 when its page is the one shown. */
 function Slide({ page, item, width, slide }: { page: number; item: MetaPreview; width: number; slide: SharedValue<number> }) {
@@ -340,6 +370,13 @@ const styles = StyleSheet.create({
     tvTop: { height: TV_TOP },
     tvPicture: { position: 'absolute', top: 0, left: 0, right: 0, height: TV_PICTURE, overflow: 'hidden' },
     tvChips: { position: 'absolute', top: 30, left: 0, right: 0 },
+    nameBone: { width: '60%', height: 28, marginVertical: 5, borderRadius: metrics.radius.xs },
+    tvNameBone: { width: 340, height: 36, marginVertical: 7, borderRadius: metrics.radius.xs },
+    infoBone: { width: 180, height: 9, marginVertical: 3.5, borderRadius: metrics.radius.xs },
+    storyBone: { height: 12, marginVertical: 5, borderRadius: metrics.radius.xs },
+    buttonBone: { height: 48, borderRadius: 24 },
+    tvPlayBone: { width: 116 },
+    tvDetailsBone: { width: 140 },
     tvText: { position: 'absolute', left: metrics.gutter, bottom: 14, width: 460, gap: 10 },
     tvWords: { gap: 10 },
     tvName: { fontSize: 44, lineHeight: 50, fontWeight: '700', letterSpacing: -1 },
