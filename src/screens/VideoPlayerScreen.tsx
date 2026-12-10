@@ -1863,6 +1863,8 @@ export default function VideoPlayerScreen({ route }: Props) {
             tvFocus(playButtonRef);
         } else if (e.key === 'captions') {
             handleToggleSubtitle();
+        } else if (e.key === 'audio') {
+            handleToggleAudio();
         } else if (e.key === 'down') {
             showControls();
             tvFocus(seekBarRef);
