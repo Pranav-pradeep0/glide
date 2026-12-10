@@ -31,6 +31,11 @@ import java.lang.ref.WeakReference
  * JS only hears it.
  *
  * [OFF] (the default, phones, any other screen) leaves every key alone.
+ *
+ * Holding OK, any screen: React Native turns OK into a click and has no D-pad long press. A
+ * Touchable with an onLongPress names itself here while focused ([setHoldTarget]); OK held on it
+ * (the key starts repeating, after the system's long-press time) is sent to JS as [HOLD_EVENT],
+ * and its release is swallowed so no click follows.
  */
 @ReactModule(name = TvRemoteModule.NAME)
 class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
@@ -40,6 +45,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         const val EVENT = "onTvRemoteKey"
         /** The id of the view that has focus, once a frame's focus changes settle (Touchable's ring). */
         const val FOCUS_EVENT = "onTvFocus"
+        /** OK held on the [setHoldTarget] view: its id. */
+        const val HOLD_EVENT = "onTvHold"
         const val OFF = 0
         const val HIDDEN = 1
         const val FOCUS = 2
@@ -113,9 +120,15 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
          */
         private val held = HashSet<Int>()
         private var module: WeakReference<TvRemoteModule>? = null
+        /** The focused view that has a hold action (a Touchable's onLongPress), or none. */
+        private var holdTarget = View.NO_ID
+        /** This press of OK was a hold: its repeats and release are swallowed. */
+        private var holdFired = false
+        private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
 
         /** From the Activity's dispatchKeyEvent. True: the key was the player's, stop there. */
         fun dispatch(activity: Activity, event: KeyEvent): Boolean {
+            if (event.keyCode in OK_KEYS && hold(activity, event)) return true
             if (mode == OFF && held.isEmpty()) return false
             val code = event.keyCode
             val name = KEYS[code] ?: return false
@@ -141,6 +154,27 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             if (event.repeatCount == 0) emit(name, event, consumed = false)
             val direction = DIRECTIONS[code] ?: return false
             return contain(activity, focused, direction)
+        }
+
+        /** OK held on the hold target: tell JS once, then swallow the rest of the press. */
+        private fun hold(activity: Activity, event: KeyEvent): Boolean {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) { holdFired = false; return false }
+                if (holdFired) return true
+                val focused = activity.currentFocus ?: return false
+                if (holdTarget == View.NO_ID || focused.id != holdTarget) return false
+                holdFired = true
+                // The first press made the view pressed (its ripple); the swallowed release won't undo it.
+                focused.isPressed = false
+                emitId(HOLD_EVENT, holdTarget)
+                return true
+            }
+            if (event.action == KeyEvent.ACTION_UP && holdFired) {
+                holdFired = false
+                activity.currentFocus?.isPressed = false
+                return true
+            }
+            return false
         }
 
         /**
@@ -199,16 +233,16 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     syncPosted = true
                     decor.post {
                         syncPosted = false
-                        emitFocus(decor.findFocus()?.id ?: View.NO_ID)
+                        emitId(FOCUS_EVENT, decor.findFocus()?.id ?: View.NO_ID)
                     }
                 }
             }
         }
 
-        private fun emitFocus(id: Int) {
+        private fun emitId(event: String, id: Int) {
             val context = module?.get()?.reactApplicationContext ?: return
             if (!context.hasActiveReactInstance()) return
-            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)?.emit(FOCUS_EVENT, id)
+            context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)?.emit(event, id)
         }
 
         private fun emit(key: String, event: KeyEvent, consumed: Boolean) {
@@ -314,6 +348,14 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         defaultView = view?.let { WeakReference(it) }
     }
 
+    /** A Touchable with a hold action got focus ([tag]), or lost it (-1 and the tag it had). */
+    @ReactMethod
+    fun setHoldTarget(tag: Int, was: Int) {
+        UiThreadUtil.runOnUiThread {
+            if (tag != View.NO_ID) holdTarget = tag else if (holdTarget == was) holdTarget = View.NO_ID
+        }
+    }
+
     /** Focus this view, or the first focusable view inside it. */
     @ReactMethod
     fun focus(tag: Int) {
@@ -337,6 +379,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             overlays.clear()
             starts.clear()
             held.clear()
+            holdTarget = View.NO_ID
+            holdFired = false
             opener = null
             defaultView = null
         }

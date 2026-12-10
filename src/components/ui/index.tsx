@@ -15,7 +15,9 @@ import { useLessMotion } from '@/hooks/useLessMotion';
 import {
     ActivityIndicator,
     DeviceEventEmitter,
+    GestureResponderEvent,
     Modal,
+    NativeModules,
     Pressable,
     PressableProps,
     StyleProp,
@@ -141,6 +143,21 @@ export function Touchable({
         });
         return () => sub.remove();
     }, [showFocus]);
+    // TV: React Native has no D-pad long press. While focused, this view names itself to the
+    // native remote, which sends OK held on it here (and drops the click its release would make).
+    const holdRef = useRef(onLongPress);
+    holdRef.current = onLongPress;
+    const holds = IS_TV && !!onLongPress;
+    useEffect(() => {
+        if (!holds) { return; }
+        const sub = DeviceEventEmitter.addListener('onTvHold', (id: number) => {
+            if (id === tagRef.current) { holdRef.current?.({} as GestureResponderEvent); }
+        });
+        return () => {
+            sub.remove();
+            if (tagRef.current !== null) { NativeModules.TvRemoteModule?.setHoldTarget(-1, tagRef.current); }
+        };
+    }, [holds]);
     // Less motion: no grow (it costs frames on weak TVs); the ring or the fill alone marks focus.
     const lessMotion = useLessMotion();
     const grow = mode
@@ -169,10 +186,12 @@ export function Touchable({
             disabled={disabled}
             onFocus={e => {
                 tagRef.current = e.nativeEvent.target;
+                if (holds) { NativeModules.TvRemoteModule?.setHoldTarget(tagRef.current, -1); }
                 showFocus(true);
                 onFocus?.(e);
             }}
             onBlur={e => {
+                if (holds && tagRef.current !== null) { NativeModules.TvRemoteModule?.setHoldTarget(-1, tagRef.current); }
                 showFocus(false);
                 setWantsFocus(false);
                 onBlur?.(e);
