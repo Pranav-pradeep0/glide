@@ -88,7 +88,7 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
 export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: string; onSeeAll?: () => void }) {
     const { colors } = useTheme();
     return (
-        <View style={styles.header}>
+        <View style={[styles.header, IS_TV && styles.headerTv]}>
             {/* One line, so See all lines up with the title. */}
             <View style={styles.headerText}>
                 <Text style={[type.section, styles.shrink, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">{title}</Text>
@@ -207,6 +207,9 @@ const styles = StyleSheet.create({
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm,
         paddingLeft: metrics.gutter, paddingRight: metrics.gutter - metrics.space.sm,
     },
+    // TV: See all is taller than the title; it overhangs the line evenly instead of pushing the
+    // pictures down (board: 12 from the title to the pictures).
+    headerTv: { height: type.section.lineHeight },
     headerText: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: metrics.space.sm },
     shrink: { flexShrink: 1 },
     rowContent: { paddingHorizontal: metrics.gutter, paddingVertical: FOCUS_ROOM },

@@ -130,11 +130,13 @@ const NEXT_MS = 8000;
  * Search and the type chips above. The next title comes every 8 s unless `paused` (the remote is on
  * Play or Details, or down in the rows).
  */
-export function TvDiscoverHero({ items, chips, paused, onPlay, onDetails, onButtonFocus }: {
+export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetails, onButtonFocus }: {
     items: MetaPreview[];
     /** Search and the type chips, over the top of the picture. */
     chips: React.ReactNode;
     paused: boolean;
+    /** The still top is up: the picture, which reaches below Continue watching's title, is hidden. */
+    covered: boolean;
     onPlay: (item: MetaPreview) => void;
     onDetails: (item: MetaPreview) => void;
     onButtonFocus: () => void;
@@ -164,7 +166,7 @@ export function TvDiscoverHero({ items, chips, paused, onPlay, onDetails, onButt
     const slots = [0, 1].map(s => (page % 2 === s ? page : page + 1));
     return (
         <View style={styles.tvTop}>
-            <View style={styles.tvPicture} pointerEvents="none" onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+            <View style={[styles.tvPicture, covered && styles.hidden]} pointerEvents="none" onLayout={e => setWidth(e.nativeEvent.layout.width)}>
                 {width > 0 && slots.map((p, s) => <Slide key={s} page={p} item={items[p % n]} width={width} slide={slide} />)}
                 <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0)']} locations={[0, 0.28, 0.6, 0.8]} style={StyleSheet.absoluteFill} />
                 <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', colors.background]} locations={[0.45, 0.72, 1]} style={StyleSheet.absoluteFill} />
@@ -208,8 +210,10 @@ function Slide({ page, item, width, slide }: { page: number; item: MetaPreview; 
 /** What the still top shows for the selected poster or card. */
 export interface TvSelected { name: string; info?: string; story?: string; picture?: string }
 
-/** Board 3 "the top stays": 300 high on the board; the rows' titles sit at 258, so it covers down to 250. */
-const STILL_TOP = 250;
+/** Board 3 "the top stays": a focused row's title line sits this far down, under the still top. */
+export const TV_ROW_TOP = 258;
+/** The still top stops short of it: See all (40 high) overhangs the 22-high title line by 9. */
+const STILL_TOP = TV_ROW_TOP - 10;
 /** The picture changes only once the remote rests this long, so a held key doesn't load every one. */
 const REST_MS = 300;
 
@@ -341,6 +345,7 @@ const styles = StyleSheet.create({
     tvStory: { color: 'rgba(255,255,255,0.78)' },
     tvButtons: { flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 8 },
     tvDots: { flexDirection: 'row', gap: 6, marginTop: 10 },
+    hidden: { opacity: 0 },
     still: { position: 'absolute', top: 0, left: 0, right: 0, height: STILL_TOP, overflow: 'hidden' },
     stillText: { position: 'absolute', left: metrics.gutter, top: 56, width: 470, gap: 10 },
     stillName: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.5 },

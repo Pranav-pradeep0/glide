@@ -10,7 +10,7 @@ import { Button, Chip, CHOOSE_WAIT_MS, IconButton, PictureRow, Touchable } from 
 import Feather from '@react-native-vector-icons/feather';
 import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
-import { ContinueCards, DiscoverHero, FEATURED, TvDiscoverHero, TvSelectedTop, type TvSelected } from '@/components/addons/DiscoverHero';
+import { ContinueCards, DiscoverHero, FEATURED, TvDiscoverHero, TvSelectedTop, TV_ROW_TOP, type TvSelected } from '@/components/addons/DiscoverHero';
 import { runtimeOf } from '@/components/addons/TvSeries';
 import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { minutesLeft } from '@/utils/playbackResume';
@@ -291,7 +291,7 @@ export default function DiscoverScreen() {
                         ListHeaderComponent={
                             <View style={styles.top}>
                                 {featured.length > 0
-                                    ? <TvDiscoverHero items={featured} chips={chipLine} paused={zone !== 'top'} onPlay={play} onDetails={openTitle} onButtonFocus={() => { setZone('hero'); toTop(); }} />
+                                    ? <TvDiscoverHero items={featured} chips={chipLine} paused={zone !== 'top'} covered={zone === 'rows'} onPlay={play} onDetails={openTitle} onButtonFocus={() => { setZone('hero'); toTop(); }} />
                                     : chipLine}
                                 {resumeRow}
                             </View>
@@ -361,9 +361,6 @@ export default function DiscoverScreen() {
     );
 }
 
-/** TV: a focused row's title sits this far down the screen, under the still top (board 3, "the top stays"). */
-const ROW_TOP = 258;
-
 /**
  * TV (board 3, Discover B, Search option 1, owner 2026-12-09): a round search button at the start of
  * the chips that opens into "Search" when the remote is on it.
@@ -388,8 +385,8 @@ function SearchChip({ onPress, onFocus }: { onPress: () => void; onFocus?: () =>
  */
 function TvRowBox({ posters, children }: { posters: unknown; children: React.ReactNode }) {
     const ref = useRef<React.ComponentRef<typeof View>>(null);
-    // The remote's Up / Down into it scrolls the page so its top sits ROW_TOP down.
-    useTvRow(ref, posters, ROW_TOP);
+    // The remote's Up / Down into it scrolls the page so its top sits TV_ROW_TOP down.
+    useTvRow(ref, posters, TV_ROW_TOP);
     return <View ref={ref} collapsable={false} style={styles.row}>{children}</View>;
 }
 
@@ -458,7 +455,7 @@ const styles = StyleSheet.create({
     top: { gap: IS_TV ? 20 : metrics.space.md, paddingBottom: IS_TV ? 12 : metrics.space.lg },
     // TV: the featured picture starts at the very top.
     list: { paddingBottom: metrics.space.xxl + metrics.overscanY },
-    // TV: room under the last row, so even a short one (Retry) can rise to ROW_TOP.
+    // TV: room under the last row, so even a short one (Retry) can rise to TV_ROW_TOP.
     listTv: { paddingBottom: 300 },
     chipScroll: { flexGrow: 0 },
     chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },

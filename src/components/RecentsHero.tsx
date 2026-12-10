@@ -161,7 +161,8 @@ const styles = StyleSheet.create({
     tvCaption: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     tvTitle: { fontSize: 44, lineHeight: 50, fontWeight: '700', letterSpacing: -1 },
     tvButtons: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 },
-    tvRow: { position: 'absolute', left: 0, right: 0, top: 318, bottom: 0, gap: 12 },
+    // Board 330; raised so the cards don't crowd the screen's foot (owner, 2026-12-10).
+    tvRow: { position: 'absolute', left: 0, right: 0, top: 290, bottom: 0, gap: 12 },
     tvRowTitle: { paddingHorizontal: metrics.gutter },
     tvRowBody: { paddingHorizontal: metrics.gutter, paddingVertical: 10 },
     gap: { width: 20 },
