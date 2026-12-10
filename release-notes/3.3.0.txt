@@ -1,8 +1,7 @@
-Glide 3.3: a fresh look, and smoother on TVs and low-memory devices.
+Glide 3.3: a cleaner look, smoother on TVs and low-memory devices, and bug fixes.
 - New video page, Recents and player menus
 - Player shows quality, sound and when the video ends
 - Low-memory mode for 1 GB TVs and phones
 - TV: new side menu and easier remote control
 - Recap opens at once beside the paused picture
 - Fixed Videos/Music swipe getting stuck and lists jumping when sorting
-- Telegram sign-in now says Glide isn't an official Telegram app
