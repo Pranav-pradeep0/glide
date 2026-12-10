@@ -281,7 +281,8 @@ export default function TitleScreen({ navigation, route }: Props) {
                     <Text style={[styles.tvTitle, { color: colors.text }]} numberOfLines={2} accessibilityRole="header">{meta.name}</Text>
                     {details.loading ? <InfoBone color={colors.fillStrong} />
                         : !!info && <Text style={[type.caption, { color: colors.textSecondary }]}>{info}</Text>}
-                    {meta.description ? <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={3}>{meta.description}</Text>
+                    {/* As much of the story as fits above the buttons (owner, 2026-12-10). */}
+                    {meta.description ? <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={6}>{meta.description}</Text>
                         : details.loading && <DescriptionBones color={colors.fillStrong} />}
                     <View style={styles.tvButtons}>
                         {noSources ? (

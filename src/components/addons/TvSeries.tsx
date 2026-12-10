@@ -100,7 +100,7 @@ export function TvSeries({ meta, info, picture, button, loading, onMain, saved, 
                 <Animated.View style={[styles.info, top]}>
                     <Text style={[styles.title, { color: colors.text }]} numberOfLines={2} accessibilityRole="header">{meta.name}</Text>
                     {!!info && <Text style={[styles.caption, { color: colors.textSecondary }]}>{info}</Text>}
-                    {!!meta.description && <Text style={[styles.body, { color: colors.textSecondary }]} numberOfLines={2}>{meta.description}</Text>}
+                    {!!meta.description && <Text style={[styles.body, { color: colors.textSecondary }]} numberOfLines={4}>{meta.description}</Text>}
                     <View style={styles.buttons}>
                         {button && (
                             <ResumeButton
