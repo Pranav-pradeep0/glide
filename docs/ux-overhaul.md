@@ -798,6 +798,32 @@ choice); still to do with the owner present.
   - Cancel while loading: root cause was the Loading card's focus scope outliving the player screen
     and pulling focus into the leaving card; `useTvFocusScope` now gates on `useIsFocused()`.
   - Remote audio-track key opens the Audio panel. TV not checked (needs playback).
+- **Session 2026-12-10 (late), owner's TV findings fixed (commits 81f3ca9, af07438, 0b6c1a1):**
+  - Row scrolling is native now (`TvRemoteModule.rowKey`): Left/Right moves focus to the next
+    poster itself (FocusFinder inside the row's HorizontalScrollView, found even off screen) and
+    `centre()` glides the row so the poster sits mid-screen (`reactSmoothScrollTo`); a held key
+    (repeatCount > 0) steps with no glide (a restarted glide stuttered). Rows and the TV page have
+    `scrollsChildToFocus` off: Android's own scroll-to-focus jumped first and the JS glide fought it.
+  - Up/Down between rows: searched inside the page's ScrollView first (from the whole screen the
+    rail's Settings icon was nearer than a row below the edge), then focus the row's last-left
+    poster, else its first; `place()` glides the page so the row's top sits at the dp it registered
+    (`useTvRow(ref, key, ROW_TOP=150)`; positions from `View.x/y`). Row memory key: the row's id +
+    loaded (paging no longer forgets where you were).
+  - Row end: Right stays (no drop into the next row). Left at a row start (scrollX <= one poster)
+    goes to the rail; from a row header (See all, Retry) `headerKey` sends Left to the rail, Right
+    stays (Android picked a poster below).
+  - Rows page on: `AddonService.pager` per Discover row, `onEndReached` (phone too).
+  - See all: the genre chips are one remote row, so Up comes back to the chosen genre (choosing
+    happens on focus; fast Up used to land on a random chip and switch the list).
+  - Darkening: the settled native focus (`onTvFocus`) now re-asserts the focused picture, so a stale
+    focus event can't leave the others undimmed.
+  - Top shorter (TV_TOP 380); Continue watching shows whole.
+  - Frames on the TV (gfxinfo, 0.25 s presses): rows 45 deadline misses / 421 frames; Up/Down 12 / 63
+    (was 22 / 73). TV is a 1 GB box; more lag needs Phase 0 (docs/tv-low-memory.md).
+  - **Proposal on the board (not approved):** "TV Discover: the top stays and shows the selected
+    title" (page 3, frames tv-discover-fixedtop-rows / -resume). Open question: "Starring"/director
+    (one more request per title, new words).
+  - Not checked: phone (screen locked), hold OK, Cancel while loading, audio key, Resume/Start over.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

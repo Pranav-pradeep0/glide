@@ -4,10 +4,11 @@ Done 2026-12-10: all seven steps below built and committed, plus smooth Discover
 gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
 
 ## Next, in order
-1. TV check with the owner: hold OK on a Continue watching / Recents card; Cancel while loading
-   leaves focus on the title page; remote audio key; Resume ring + Start over; longer descriptions.
-2. Phone check of the latest build (Discover, film page, long-press More).
-3. TV smoothness on Discover with the owner (feel of held Left/Right, hero glide).
+1. Owner's answer on the board proposal "TV Discover: the top stays and shows the selected title"
+   (page 3); build it if approved (Starring/director only if he says yes).
+2. Owner's TV feel check of rows, Up/Down, See all, Left to the rail (fixed 2026-12-10 late).
+3. TV check with the owner: hold OK, Cancel while loading, audio key, Resume ring + Start over.
+4. Phone check of the latest build (Discover rows now page on; film page; long-press More).
 
 ## Needs the TV (only when the owner says so at that moment)
 - Series page More.
