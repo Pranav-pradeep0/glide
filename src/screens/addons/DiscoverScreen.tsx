@@ -28,6 +28,7 @@ import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
+import { useTvRow } from '@/hooks/video-player/useTvRemote';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 /** A row's first page: items, or it didn't answer. Absent while loading. */
@@ -336,6 +337,7 @@ function TvContinueRow({ items, entries, onOpen, onMore, onFocusItem }: {
 }) {
     const { colors } = useTheme();
     const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+    useTvRow(scroll, items);
     const viewWidth = useRef(0);
     // The focused card stays near the centre (the remote doesn't run to the right edge).
     const focusAt = (i: number) => {

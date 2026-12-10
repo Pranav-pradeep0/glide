@@ -1,10 +1,12 @@
 package com.glide.app.player
 
 import android.app.Activity
+import android.graphics.Rect
 import android.view.FocusFinder
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.HorizontalScrollView
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -36,6 +38,13 @@ import java.lang.ref.WeakReference
  * Touchable with an onLongPress names itself here while focused ([setHoldTarget]); OK held on it
  * (the key starts repeating, after the system's long-press time) is sent to JS as [HOLD_EVENT],
  * and its release is swallowed so no click follows.
+ *
+ * Poster rows, any screen ([addRow]): Android moves focus to the nearest view, so Down into a row
+ * landed on whichever poster was nearest, not the one last left there. And a row (a recycling
+ * list) draws its next poster a moment after a move: Left before it was drawn made the scroll
+ * view jump half a screen and hand focus to its first child, which after scrolling right was the
+ * row's far right poster (owner, 2026-12-10). So entering a row goes to the poster last focused in
+ * it (else the first shown), and Left / Right wait while the next poster isn't drawn yet.
  */
 @ReactModule(name = TvRemoteModule.NAME)
 class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
@@ -125,10 +134,15 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         /** This press of OK was a hold: its repeats and release are swallowed. */
         private var holdFired = false
         private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
+        /** Poster rows' views ([addRow]), and the view last focused in each. */
+        private val rows = HashSet<Int>()
+        private val lastInRow = HashMap<Int, WeakReference<View>>()
+        private val rect = Rect()
 
         /** From the Activity's dispatchKeyEvent. True: the key was the player's, stop there. */
         fun dispatch(activity: Activity, event: KeyEvent): Boolean {
             if (event.keyCode in OK_KEYS && hold(activity, event)) return true
+            if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && rowKey(activity, event.keyCode)) return true
             if (mode == OFF && held.isEmpty()) return false
             val code = event.keyCode
             val name = KEYS[code] ?: return false
@@ -177,6 +191,50 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             return false
         }
 
+        /** The poster row [view] is in, if any. */
+        private fun rowOf(view: View): ViewGroup? {
+            var v: Any? = view
+            while (v is View) {
+                if (v.id in rows) return v as? ViewGroup
+                v = v.parent
+            }
+            return null
+        }
+
+        /** A D-pad move into or along a poster row (see the class comment). True: handled here. */
+        private fun rowKey(activity: Activity, code: Int): Boolean {
+            if (rows.isEmpty()) return false
+            val direction = DIRECTIONS[code] ?: return false
+            val focused = activity.currentFocus ?: return false
+            val from = rowOf(focused)
+            if (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT) {
+                if (from == null) return false
+                var scroller: Any? = focused.parent
+                while (scroller is View && scroller !is HorizontalScrollView && scroller !== from) scroller = scroller.parent
+                if (scroller !is HorizontalScrollView) return false
+                // Nothing more that way: the normal move (out of the row, to the rail).
+                if (!scroller.canScrollHorizontally(if (direction == View.FOCUS_RIGHT) 1 else -1)) return false
+                val next = FocusFinder.getInstance().findNextFocus(scroller, focused, direction)
+                if (next != null) {
+                    // As HorizontalScrollView.arrowScroll decides whether it can move to it.
+                    next.getDrawingRect(rect)
+                    scroller.offsetDescendantRectToMyCoords(next, rect)
+                    val jump = scroller.width / 2
+                    if (rect.right + jump >= scroller.scrollX && rect.left - jump <= scroller.scrollX + scroller.width) return false
+                }
+                return true
+            }
+            val root = activity.window.decorView as? ViewGroup ?: return false
+            val next = FocusFinder.getInstance().findNextFocus(root, focused, direction) ?: return false
+            val to = rowOf(next) ?: return false
+            if (to === from) return false
+            val target = lastInRow[to.id]?.get()?.takeIf { it.isAttachedToWindow && it.isShown && isInside(to, it) }
+                ?: FocusFinder.getInstance().findNextFocus(to, null, View.FOCUS_RIGHT)
+                ?: return false
+            target.requestFocus(direction)
+            return true
+        }
+
         /**
          * Lets the focus system move focus when it stays in scope; otherwise moves it within the
          * scope, or not at all. False: let the normal handling (ScrollView's included) do it.
@@ -218,6 +276,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
          */
         fun watch(decor: View) {
             decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
+                now?.let { v -> rowOf(v)?.let { lastInRow[it.id] = WeakReference(v) } }
                 val top = overlays.lastOrNull()
                 val scope = top?.let { decor.findViewById<View>(it) }
                 if (top != null && scope != null) {
@@ -356,6 +415,23 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         }
     }
 
+    /** A poster row's view, by React tag; again when its posters change (forgets where focus was). */
+    @ReactMethod
+    fun addRow(tag: Int) {
+        UiThreadUtil.runOnUiThread {
+            rows.add(tag)
+            lastInRow.remove(tag)
+        }
+    }
+
+    @ReactMethod
+    fun removeRow(tag: Int) {
+        UiThreadUtil.runOnUiThread {
+            rows.remove(tag)
+            lastInRow.remove(tag)
+        }
+    }
+
     /** Focus this view, or the first focusable view inside it. */
     @ReactMethod
     fun focus(tag: Int) {
@@ -380,6 +456,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             starts.clear()
             held.clear()
             holdTarget = View.NO_ID
+            rows.clear()
+            lastInRow.clear()
             holdFired = false
             opener = null
             defaultView = null

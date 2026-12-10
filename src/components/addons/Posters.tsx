@@ -11,6 +11,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { TILE_RATIO } from '@/services/addons/discover';
 import type { MetaPreview, PosterShape } from '@/services/addons/types';
 import { metrics, type } from '@/theme/theme';
+import { useTvRow } from '@/hooks/video-player/useTvRemote';
 import type { RootStackParamList } from '@/types';
 import { IS_TV } from '@/utils/tv';
 import { imageSource } from '@/services/addons/http';
@@ -112,12 +113,14 @@ const rowHeight = (shape: PosterShape, bare?: boolean) => tileWidth(shape) * TIL
 export function PosterRow({ items, shape, onPress, onFocusItem, bare }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem' | 'bare'> & { items: MetaPreview[] }) {
     const width = tileWidth(shape);
     const list = useRef<React.ComponentRef<typeof FlashList<MetaPreview>>>(null);
+    const rowRef = useRef<React.ComponentRef<typeof View>>(null);
+    useTvRow(rowRef, items);
     // TV: the row keeps the focused tile at the centre (the remote doesn't run to the right edge).
     const onFocusAt = useCallback((i: number) => {
         list.current?.scrollToIndex({ index: i, animated: true, viewPosition: 0.5 });
     }, []);
     return (
-        <View style={{ height: rowHeight(shape, bare), marginTop: -FOCUS_PULL }}>
+        <View ref={rowRef} collapsable={false} style={{ height: rowHeight(shape, bare), marginTop: -FOCUS_PULL }}>
             <PictureRow>
             <FlashList
                 ref={list}
