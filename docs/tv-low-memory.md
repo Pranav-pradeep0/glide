@@ -360,3 +360,25 @@ bench build, `scripts/mem-profile.sh` (rows in `reports/mem-profile.csv`):**
   On screen: it played on what was downloaded to 4:53, then **"Stremio stopped / Open it again to
   keep watching"** (with the sender's name this time), Close focused; the code `SOURCE_APP_STOPPED`
   shows on the card (wording pass, §12.7).
+
+**2026-12-10 night, TV smoothness session part 1 (owner present; bench build at `79c6c91`):**
+- Method: keys through the TV's own remote device (`sendevent /dev/input/event4`, Xiaomi RC: Up 103,
+  Down 108, Left 105, Right 106; its Enter does not click, so OK still goes by `input dpad keyevent`),
+  250 ms apart, each run from a fresh launch into Discover. `atrace` works (perfetto's service is off
+  on Android 9). `debug.hwui.overdraw show` crashes every app's RenderThread on this TV (firmware
+  bug): don't use it. Scripts and raw `gfxinfo` in `reports/trace/frames-2026-12-10/` (untracked).
+- Repeat runs agree within ~1 ms. Discover today is much worse than 2026-12-04: full path 88–97%
+  janky, median frame 22–25 ms, 90th 42–53 ms. Along a row (12 Right, 6 Left): median 22, 90th 34;
+  between rows (6 Down, 6 Up): median 21, 90th 45. Nothing draws while idle.
+- Trace: each frame = UI thread (median 7 ms, mostly waiting for the render thread) + render thread
+  (median 15.6 ms, CPU-bound) back to back, so row glides run ~40 fps and uneven ("steppy").
+  JS thread 36% CPU during browsing; the "High input latency" count is not trustworthy here.
+- What costs (test builds, along a row / between rows, median and 90th ms):
+  - rounded pictures instead of a rounded clip on each poster tile: 21/31 vs 22/34 (kept,
+    uncommitted, phone not checked yet).
+  - + no still top and no darkening: **14/20** and **13/19**, frames drawn 378 → 160.
+  - + darkening back, still top off: 17/24 and 15/48. So the still top is the biggest cost (it also
+    more than doubles the frames drawn per key), the darkening layers next (~3–4 ms a frame).
+  - Not yet known: why the still top doubles the frame count (its picture does not reload: Android
+    skips an equal source). Next: trace with and without it (`rowtrace.sh t-top` vs `t-notop`, the
+    latter is recorded).

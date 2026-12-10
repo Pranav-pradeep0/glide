@@ -859,6 +859,9 @@ choice); still to do with the owner present.
   - Slow sources: addons answer in <1 s; links are tested 2 per server, so one refusing server
     keeps Recommended "still testing" 10+ s. Not changed; owner to report a case.
   - Next: TV smoothness (Phase 0 frames), owner approved a trace on the TV in the next chat.
+- **Session 2026-12-10 (late night), TV smoothness part 1:** measured and traced Discover on the TV
+  (docs/tv-low-memory.md §7). Frames ~22 ms median (target 16); the render thread is the limit. Test
+  builds: without the still top and the poster darkening, 14 ms median / 20 ms 90th. Fixes next session.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

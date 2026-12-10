@@ -7,7 +7,9 @@ gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
 1. TV smoothness (owner approved 2026-12-10 night, owner present): record a trace on the TV while
    moving through Discover rows and Home with the remote; find what makes frames late ("Slow UI
    thread" dominated: 14–22% janky vs ≤5%, docs/tv-low-memory.md §7); fix the biggest causes;
-   measure again with gfxinfo.
+   measure again with gfxinfo. Part 1 done 2026-12-10 night (docs/tv-low-memory.md §7): the still
+   top is the biggest cost, the poster darkening next; next is a trace with/without the still top,
+   then fix both, then Home.
 2. Slow source testing: one refusing server keeps Recommended "still testing" 10+ s (2 tests per
    server). Wait for the owner's example.
 3. Phone screenshots of the latest build: Discover loading bones, subtitle tabs, PiP, keyboard in
