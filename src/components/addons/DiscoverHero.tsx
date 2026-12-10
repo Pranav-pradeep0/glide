@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import Feather from '@react-native-vector-icons/feather';
-import Animated, { Easing, interpolate, interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, interpolate, interpolateColor, runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Polygon } from 'react-native-svg';
@@ -141,40 +141,67 @@ export function TvDiscoverHero({ items, chips, paused, onPlay, onDetails, onButt
 }) {
     const { colors } = useTheme();
     const shown = useIsFocused();
+    const [width, setWidth] = useState(0);
+    // Pages count up for ever (item = page % length). `slide` runs on the UI thread from page to
+    // page + 1: the pictures glide left, and the text fades out and back in as the new one.
     const [page, setPage] = useState(0);
-    const at = page % items.length;
+    const slide = useSharedValue(0);
+    const [textPage, setTextPage] = useState(0);
+    useAnimatedReaction(() => Math.round(slide.value), (now, before) => { if (now !== before) { runOnJS(setTextPage)(now); } });
     useEffect(() => {
         if (paused || !shown || items.length < 2) { return; }
-        const t = setInterval(() => setPage(p => p + 1), NEXT_MS);
+        const t = setInterval(() => {
+            const next = Math.round(slide.value) + 1;
+            slide.value = withTiming(next, SLIDE, done => { if (done) { runOnJS(setPage)(next); } });
+        }, NEXT_MS);
         return () => clearInterval(t);
-    }, [paused, shown, items.length]);
-    const item = items[at];
-    const picture = item.background ?? item.poster;
+    }, [paused, shown, items.length, slide]);
+    const fade = useAnimatedStyle(() => ({ opacity: Math.abs(1 - 2 * (slide.value - Math.floor(slide.value))) }));
+    const n = items.length;
+    const item = items[textPage % n];
     const info = joinMeta(item.releaseInfo, item.genres[0] ?? typeLabel(item.type), runtimeOf(item), item.imdbRating && `★ ${item.imdbRating}`);
+    // Two pictures take turns: the one shown, and the next waiting (already loaded) just off the right.
+    const slots = [0, 1].map(s => (page % 2 === s ? page : page + 1));
     return (
         <View style={styles.tvTop}>
-            <View style={styles.tvPicture} pointerEvents="none">
-                {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+            <View style={styles.tvPicture} pointerEvents="none" onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+                {width > 0 && slots.map((p, s) => <Slide key={s} page={p} item={items[p % n]} width={width} slide={slide} />)}
                 <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0)']} locations={[0, 0.28, 0.6, 0.8]} style={StyleSheet.absoluteFill} />
                 <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', colors.background]} locations={[0.45, 0.72, 1]} style={StyleSheet.absoluteFill} />
             </View>
             <View style={styles.tvChips}>{chips}</View>
             {/* Grows upwards: a longer title or story takes room from above, never from the row under it. */}
-            <View style={styles.tvText} accessibilityLiveRegion="polite">
-                <Text style={[styles.tvName, { color: colors.text }]} numberOfLines={2}>{item.name}</Text>
-                {!!info && <Text style={[type.caption, styles.tvInfo]} numberOfLines={1}>{info}</Text>}
-                {!!item.description && <Text style={[type.body, styles.tvStory]} numberOfLines={3}>{item.description}</Text>}
+            <View style={styles.tvText}>
+                <Animated.View style={[styles.tvWords, fade]} accessibilityLiveRegion="polite">
+                    <Text style={[styles.tvName, { color: colors.text }]} numberOfLines={2}>{item.name}</Text>
+                    {!!info && <Text style={[type.caption, styles.tvInfo]} numberOfLines={1}>{info}</Text>}
+                    {!!item.description && <Text style={[type.body, styles.tvStory]} numberOfLines={3}>{item.description}</Text>}
+                </Animated.View>
                 <View style={styles.tvButtons}>
                     <Button label="Play" icon="play" variant="primary" size="lg" preferFocus onPress={() => onPlay(item)} onFocus={onButtonFocus} />
                     <Button label="Details" icon="info" size="lg" onPress={() => onDetails(item)} onFocus={onButtonFocus} />
                 </View>
-                {items.length > 1 && (
+                {n > 1 && (
                     <View style={styles.tvDots} importantForAccessibility="no-hide-descendants">
-                        {items.map((i, n) => <View key={`${i.type}/${i.id}`} style={[styles.tvDot, n === at && styles.dotOn]} />)}
+                        {items.map((i, k) => <View key={`${i.type}/${i.id}`} style={[styles.tvDot, k === textPage % n && styles.dotOn]} />)}
                     </View>
                 )}
             </View>
         </View>
+    );
+}
+
+/** The featured pictures glide sideways, over 0.9 s, easing in and out. */
+const SLIDE = { duration: 900, easing: Easing.bezier(0.65, 0, 0.35, 1) };
+
+/** One featured picture, placed by how far the slide has got: at 0 when its page is the one shown. */
+function Slide({ page, item, width, slide }: { page: number; item: MetaPreview; width: number; slide: SharedValue<number> }) {
+    const picture = item.background ?? item.poster;
+    const place = useAnimatedStyle(() => ({ transform: [{ translateX: (page - slide.value) * width }] }), [page, width]);
+    return (
+        <Animated.View style={[StyleSheet.absoluteFill, place]}>
+            {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" fadeDuration={0} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+        </Animated.View>
     );
 }
 
@@ -249,9 +276,10 @@ const styles = StyleSheet.create({
     pillText: { fontSize: 12, fontWeight: '600', color: '#000', flexShrink: 1 },
     cardName: { fontWeight: '500', paddingLeft: 2 },
     tvTop: { height: TV_TOP },
-    tvPicture: { position: 'absolute', top: 0, left: 0, right: 0, height: TV_PICTURE },
+    tvPicture: { position: 'absolute', top: 0, left: 0, right: 0, height: TV_PICTURE, overflow: 'hidden' },
     tvChips: { position: 'absolute', top: 30, left: 0, right: 0 },
     tvText: { position: 'absolute', left: metrics.gutter, bottom: 34, width: 460, gap: 10 },
+    tvWords: { gap: 10 },
     tvName: { fontSize: 44, lineHeight: 50, fontWeight: '700', letterSpacing: -1 },
     tvInfo: { color: 'rgba(255,255,255,0.8)' },
     tvStory: { color: 'rgba(255,255,255,0.78)' },
