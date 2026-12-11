@@ -59,13 +59,14 @@ function Moving({ g, index, cycle, running, period, pad, h }: {
     const prev = useRef(-1);
     useEffect(() => {
         if (!running) {
+            // Stopped: freeze where they are (a finger on the picture), or hide when the dot changed.
             cancelAnimation(t); cancelAnimation(u);
-            vis.value = 0; u.value = DOT_MS; from.value = -1; to.value = index; prev.current = -1;
+            if (index !== prev.current) { vis.value = 0; u.value = DOT_MS; from.value = -1; to.value = index; prev.current = -1; }
             return;
         }
         const p = prev.current;
         const wrap = p === g.n - 1 && index === 0 && g.n > 1;
-        const step = p >= 0 && index === p + 1;
+        const step = p >= 0 && Math.abs(index - p) === 1;
         from.value = p >= 0 && p !== index ? p : -1;
         to.value = index;
         hand.value = wrap ? WRAP_MS : step ? HAND_MS : 0;

@@ -23,3 +23,11 @@ test('dot halves rest closed and the path is the board size', () => {
     expect(g.splitMs[0]).toBeGreaterThan(g.splitMs[4]);
     expect(piecesPath(g, true, 0).startsWith('M3,11.5A8,8 0 0 1 19,11.5')).toBe(true);
 });
+
+test('a step back ends with the piece head at the new dot left, on the middle line', () => {
+    const { dotsGeom, pieceAt, HAND_MS } = require('../src/components/addons/countdownGeometry');
+    const g = dotsGeom(5, 'phone');
+    const [d, len] = pieceAt(g, 3, 2, HAND_MS, 6000, HAND_MS - 0.001);
+    const xE = (g.n - 1) * g.slot + 2 * g.r;
+    expect(d + len).toBeCloseTo(g.E + xE - 2 * g.slot, 2);
+});

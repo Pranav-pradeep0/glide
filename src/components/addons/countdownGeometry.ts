@@ -92,7 +92,15 @@ export function pieceAt(g: DotsGeom, from: number, to: number, H: number, total:
             const q = bez(0.45, 0, 0.55, 1, (t - GATHER_MS - SETTLE_MS) / (WRAP_MS - GATHER_MS - SETTLE_MS));
             return [b + (g.T - L - b) * q, L];
         }
-        const a = from * S + arc - L, q = bez(0.45, 0, 0.25, 1, t / H);
+        const q = bez(0.45, 0, 0.25, 1, t / H);
+        if (to < from) {
+            // Back one title: the piece runs left along the straight line through the middle of the
+            // dots (the path's last stretch, which starts at the last dot's right, x = xE).
+            const xE = (g.n - 1) * g.slot + 2 * r;
+            const a = E + xE - from * g.slot, b = E + xE - to * g.slot - L;
+            return [a + (b - a) * q, L];
+        }
+        const a = from * S + arc - L;
         return [a + (to * S - a) * q, L];
     }
     const e = bez(0.45, 0, 0.55, 1, clamp01((t - H) / (total - H)));

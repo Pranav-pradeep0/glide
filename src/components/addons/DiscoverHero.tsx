@@ -94,6 +94,7 @@ export function DiscoverHero({ items, offScreen, onSearch, onPlay, onDetails }: 
     const height = Math.round(width * HERO_RATIO);
     const [page, setPage] = useState(0);
     const [held, setHeld] = useState(false);
+    const dragging = useRef(false);
     const active = useActive();
     const listRef = useRef<FlatList<MetaPreview>>(null);
     const n = items.length;
@@ -116,10 +117,18 @@ export function DiscoverHero({ items, offScreen, onSearch, onPlay, onDetails }: 
                 data={items}
                 keyExtractor={i => `${i.type}/${i.id}`}
                 showsHorizontalScrollIndicator={false}
+                // Held from touch until the page settles, so the dots run the hand-over once, to the new page.
                 onTouchStart={() => setHeld(true)}
-                onTouchEnd={() => setHeld(false)}
-                onTouchCancel={() => setHeld(false)}
-                onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
+                onTouchEnd={() => { if (!dragging.current) { setHeld(false); } }}
+                onTouchCancel={() => { if (!dragging.current) { setHeld(false); } }}
+                onScrollBeginDrag={() => { dragging.current = true; }}
+                // A drag that ends on a page (at an edge) gets no momentum end: let go here.
+                onScrollEndDrag={e => { if (Math.abs(e.nativeEvent.contentOffset.x - page * width) < 1) { dragging.current = false; setHeld(false); } }}
+                onMomentumScrollEnd={e => {
+                    dragging.current = false;
+                    setPage(Math.round(e.nativeEvent.contentOffset.x / width));
+                    setHeld(false);
+                }}
                 renderItem={({ item }) => <Featured item={item} width={width} height={height} onPlay={onPlay} onDetails={onDetails} />}
             />
             {items.length === 0 && <HeroBones tv={false} />}
