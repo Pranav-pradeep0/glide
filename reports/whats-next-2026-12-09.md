@@ -1,4 +1,4 @@
-# What's next (as of 2026-12-11 night) — read this when the owner asks "what's next"
+# What's next (as of 2026-12-11 late night) — read this when the owner asks "what's next"
 
 Done 2026-12-10: all seven steps below built and committed, plus smooth Discover rows on TV and the
 gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
@@ -16,7 +16,7 @@ gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
    the TV (TV was away). Next: check both on the TV, then Home focus moves, Continue watching / See all.
    §12.9 (featured top, dots, wheel, layout choice) and Session 10's Settings part are built
    2026-12-11 night (ux-overhaul §9); phone check pending, TV check + rowtrace of dots and wheel
-   when the TV is here. Next: build the approved subtitle editor (ux-overhaul §9 2026-12-11 night); then fixes from the owner's check; Settings mockups need approval;
+   when the TV is here. Subtitle editor and stream auto sync built 2026-12-11 late night (ux-overhaul §9). Next: owner decides on built-in stream subtitles (cue list fix) and the stream sync method (listening vs hybrid); owner tests stream auto sync; then fixes from the owner's check; Search mockups on the board await approval; Settings mockups need approval;
    Session 10's search part (recent searches,
    typo tolerance, "Nothing found" next step).
 2. Slow source testing: one refusing server keeps Recommended "still testing" 10+ s (2 tests per

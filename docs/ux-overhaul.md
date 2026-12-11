@@ -910,6 +910,35 @@ choice); still to do with the owner present.
     New word to approve: accessibility label "Customise subtitles".
   - New words for approval: "Lighter animations" (plus §12.9's list).
 
+- **Session 2026-12-11 (late night), subtitle editor + stream auto sync (owner checked the editor on the phone):**
+  - Subtitle editor built (523085e, 655396e): phone Settings › Subtitles is one picture card +
+    round expand (Feather maximize-2, "Customise subtitles"); `SubtitleEditorScreen` locks
+    landscape (new native `VideoOrientation.lockLandscape`), still fills the screen (cover), subtitle
+    at k = 1, controls (`src/components/settings/SubtitleControls.tsx`) in one-colour panel right
+    (`ListGroup bare`). TV keeps today's inline Subtitles layout. Owner: "all good".
+  - TV Resumed card: X takes focus on appear (`IconButton preferFocus`), not yet seen on the TV.
+  - Search mockups on the board (page 3, "Search" row: search-phone-recent, -video-recent,
+    -nothing, -nothing-videos, -typo; search-tv-recent, -nothing, -nothing-videos). Owner: later.
+    New words pending: "Recent searches", "Clear", "Check the spelling or try another word."
+  - Stream auto sync (41455b6), untested: streams (http, smb, tg://, addon) no longer read the
+    file; `HeardAudio.kt` taps the played PCM (first AudioProcessor; content time from
+    `LevelerAudioSink.handleBuffer` pts), keeps ≤20 min of speech levels as 60 s clips;
+    `alignHeard` aligns them (ratio 1 only if < 10 min heard). JS (`useSubtitleAutoSync`,
+    `streamRunDue`): listens whenever subtitle cues exist and video plays; automatic try at 120 s
+    and 300 s of playing, external subtitle + untouched only, toast only on success. Local files
+    unchanged. Pending owner word: "Couldn’t auto sync yet: keep watching for a few minutes and try
+    again." (now shows the 'unsure' text).
+  - Owner asked about the file-reading (audio track) method for streams: it would download
+    ~300–600 MB (1080p) to 1.5–2.5 GB (4K) per sync; offered hybrid (short clips on fast links +
+    light files, else listening). Owner has not chosen.
+  - Found: built-in TEXT subtitles on streams (e.g. Telegram) reach JS only one line at a time via
+    `onCues` (`handleCues` in VideoPlayerScreen sets the current cue, end time guessed now + 2 s);
+    no cue list, so the sync panel hides Auto sync and Pick a line, and Earlier/Later likely does
+    nothing for them (verify). Proposed fix (explained, owner not yet approved): capture cues with
+    real times when Media3 parses them at extraction (wrap the SubtitleParser.Factory), send them
+    to JS as a growing cue list, draw them like external cues (delay works up to the buffer ahead),
+    then Pick a line / Auto sync work. Automatic sync never runs on built-in subtitles.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
