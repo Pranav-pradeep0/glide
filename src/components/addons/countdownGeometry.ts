@@ -1,7 +1,7 @@
 /**
  * Pure geometry for the countdown dots (docs/ux-overhaul.md §12.9 part 2). Everything here is a
  * 'worklet' so the dots can call it on the UI thread every frame; no React, no Reanimated import.
- * Time is in ms since the 8 s count restarted. A "piece" is a dash on one long path that runs over
+ * Time is in ms since the count restarted. A "piece" is a dash on one long path that runs over
  * every dot (the top one over the tops, the bottom one under); `d` is where the dash starts along it.
  */
 
@@ -40,7 +40,7 @@ export function bez(x1: number, y1: number, x2: number, y2: number, x: number) {
 const clamp01 = (v: number) => { 'worklet'; return v < 0 ? 0 : v > 1 ? 1 : v; };
 
 export function dotsGeom(n: number, size: 'tv' | 'phone'): DotsGeom {
-    const [dot, slot, r] = size === 'tv' ? [6, 22, 8] : [4, 16, 6];
+    const [dot, slot, r] = size === 'tv' ? [6, 22, 8] : [6, 22, 8].map(v => v * 5 / 6); // phone: the TV dots at 5/6, same proportions
     const arc = Math.PI * r;
     const S = arc + slot - 2 * r;
     const E = (n - 1) * S + arc;

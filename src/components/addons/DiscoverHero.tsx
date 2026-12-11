@@ -18,7 +18,7 @@ import type { MetaPreview } from '@/services/addons/types';
 import { metrics, type } from '@/theme/theme';
 import { runtimeOf } from '@/components/addons/TvSeries';
 import { Bones } from '@/components/Skeleton';
-import { CountdownDots } from '@/components/addons/CountdownDots';
+import { CountdownDots, dotsHeight } from '@/components/addons/CountdownDots';
 
 /**
  * "Discover" and the search circle over the picture. A tap stretches the circle sideways into the
@@ -61,8 +61,8 @@ function ExpandingSearch({ top, width, onSearch }: { top: number; width: number;
 const GROW = { duration: 280, easing: Easing.bezier(0.2, 0, 0, 1) };
 const SHRINK = { duration: 220, easing: Easing.bezier(0.2, 0, 0, 1) };
 
-/** The next featured title comes every 8 s, phone and TV. */
-const NEXT_MS = 8000;
+/** The next featured title comes every 6 s, phone and TV (owner, 2026-12-11: 8 s felt long). */
+const NEXT_MS = 6000;
 
 /** True while this screen is the one shown and the app is in front: the only time the featured top moves. */
 function useActive() {
@@ -426,6 +426,10 @@ function Ring({ progress }: { progress: number }) {
     );
 }
 
+/** Phone: room under Play/Details for the dots, with equal space above and below them. */
+const FOOT_BOTTOM = 44;
+const DOTS_H = dotsHeight('phone');
+
 const styles = StyleSheet.create({
     flex: { flex: 1 },
     bar: { position: 'absolute', left: metrics.gutter, right: 4, flexDirection: 'row', alignItems: 'center' },
@@ -435,12 +439,13 @@ const styles = StyleSheet.create({
     searchTouch: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: 11, gap: 12 },
     searchWords: { flex: 1 },
     heading: { flex: 1, fontSize: 26, lineHeight: 32, fontWeight: '700', letterSpacing: -0.4, color: '#fff' },
-    foot: { position: 'absolute', left: metrics.gutter, right: metrics.gutter, bottom: 28, alignItems: 'center', gap: 10 },
+    foot: { position: 'absolute', left: metrics.gutter, right: metrics.gutter, bottom: FOOT_BOTTOM, alignItems: 'center', gap: 10 },
     name: { fontSize: 34, lineHeight: 38, fontWeight: '700', letterSpacing: -0.8, color: '#fff', textAlign: 'center' },
     info: { color: 'rgba(255,255,255,0.78)' },
     buttons: { flexDirection: 'row', gap: 10, alignSelf: 'stretch', marginTop: 6 },
     details: { backgroundColor: 'rgba(255,255,255,0.16)' },
-    dots: { position: 'absolute', bottom: 12, left: 0, right: 0, alignItems: 'center' },
+    // The dots sit exactly midway between the buttons and the foot of the picture.
+    dots: { position: 'absolute', bottom: (FOOT_BOTTOM - DOTS_H) / 2, left: 0, right: 0, alignItems: 'center' },
     cards: { gap: 12, paddingHorizontal: metrics.gutter },
     card: { width: 250, gap: 8 },
     cardPicture: { width: 250, height: 141, borderRadius: 16, overflow: 'hidden' },

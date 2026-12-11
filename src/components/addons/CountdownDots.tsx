@@ -9,12 +9,15 @@ const AnimatedPath = Animated.createAnimatedComponent(Path);
 const LINEAR = { easing: Easing.linear };
 
 /**
- * The page dots with the 8 s countdown (docs/ux-overhaul.md §12.9 part 2). Two pieces leave the lit
+ * The page dots with the countdown (docs/ux-overhaul.md §12.9 part 2). Two pieces leave the lit
  * dot's left, go over and under it and meet at its right as the count ends; the joined piece then
  * runs through to the next dot (after the last dot: gathers back through all of them).
  * The dots own no timer: `cycle` changes whenever the hero restarts its count, and the pieces start
  * again from `index`'s left. All motion runs on the UI thread from shared values.
  */
+/** The dots row's height: one slot, plus a pixel for the stroke. */
+export const dotsHeight = (size: 'tv' | 'phone') => dotsGeom(1, size).slot + 1;
+
 export function CountdownDots({ count, index, cycle, size, running, period }: {
     count: number;
     /** The title being shown. */
