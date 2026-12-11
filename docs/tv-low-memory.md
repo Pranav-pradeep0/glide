@@ -387,6 +387,8 @@ bench build, `scripts/mem-profile.sh` (rows in `reports/mem-profile.csv`):**
 - The old scripts and traces were gone; rebuilt in `reports/trace/frames-2026-12-10/` (untracked):
   `fresh.sh`, `rowrun.sh LABEL`, `rowtrace.sh LABEL`, `hold.sh SECONDS KEYCODE`, `sum.py`, `tl.py`
   (per 0.5 s: frames and CPU per thread). Runs start with D D D from the chips (first poster row).
+  After a TV restart the Xiaomi RC is not an input device until the remote is used (`getevent -pl`);
+  then `input dpad keyevent` instead. The TV's address changed to `192.168.1.34`.
   `k.sh` keys arrive ~0.55 s apart, not 0.25 (sendevent is slow): close to a person's pace.
 - The uncommitted "rounded picture, no tile clip" change made every poster invisible on the TV
   (its 21/31 gain was nothing drawn). Dropped.
@@ -407,8 +409,8 @@ bench build, `scripts/mem-profile.sh` (rows in `reports/mem-profile.csv`):**
     Opacity instead of a black layer is not identical (Home's cards sit over the hero picture; the
     grey tile and progress bars show through), so no identical cheaper way without native code.
 - Bug seen: after a held Right then two taps, the poster just left and a newly shown one stay
-  bright (not darkened). Seen with the flag on and with it off (both with draw-ahead 400). Not yet
-  checked on the plain build (the TV went offline). After a held key the focused poster ends at the
+  bright (not darkened). Seen with the flag on, with it off, and on the plain build (draw-ahead 960,
+  no flag; 10 fast taps then 2): an old bug, not from this session. After a held key the focused poster ends at the
   right edge, not the centre (also not yet checked on the plain build).
 - Render thread is now the limit: ~14 ms per frame (sync ~3.4, flush ~2.1, swap ~1.8, the rest is
   drawing). simpleperf is in the NDK (`ndk/28.2.13676358/simpleperf/bin/android/arm`) but needs a
