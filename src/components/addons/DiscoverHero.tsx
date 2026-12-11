@@ -150,8 +150,8 @@ function Featured({ item, width, height, onPlay, onDetails }: {
     return (
         <View style={{ width, height }}>
             {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
-            {/* Board: dark at the top for the heading, clear in the middle, black at the foot for the title. */}
-            <Gradient colors={['rgba(0,0,0,0.7)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.88)', '#000']} locations={[0, 0.26, 0.48, 0.82, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+            {/* Board: dark at the top for the heading (a little deeper, owner 2026-12-11), clear in the middle, black at the foot for the title. */}
+            <Gradient colors={['rgba(0,0,0,0.8)', 'rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.88)', '#000']} locations={[0, 0.12, 0.3, 0.48, 0.82, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
             <View style={styles.foot}>
                 <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
                 {!!info && <Text style={[type.caption, styles.info]} numberOfLines={1}>{info}</Text>}
