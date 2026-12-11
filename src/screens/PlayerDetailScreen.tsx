@@ -19,7 +19,8 @@ import { qualityOfSize } from '@/services/addons/mkv';
 import { RootStackParamList } from '../types';
 import { ImdbIcon } from '../components/VideoPlayer/PlayerIcons';
 import { joinMeta } from '@/components/VideoRow';
-import { Bones } from '@/components/Skeleton';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withTiming, cancelAnimation } from 'react-native-reanimated';
+import { useLessMotion } from '@/hooks/useLessMotion';
 import { Button, Gradient, IconButton, ResumeButton, Touchable } from '@/components/ui';
 import { metrics, type } from '@/theme/theme';
 import { RECAP_AVAILABLE } from '@/utils/constants';
@@ -105,8 +106,8 @@ export default function PlayerDetailScreen() {
             accessibilityIgnoresInvertColors
         />
     );
-    // Over the picture while it isn't ready; Bones holds back 300 ms and pulses only when motion is on.
-    const loader = pictureLoading && <Bones style={[StyleSheet.absoluteFill, { backgroundColor: colors.fillStrong }]}><View /></Bones>;
+    // Over the picture while it isn't ready: a soft light sweep, not a grey block.
+    const loader = pictureLoading && <PictureLoader />;
     const title = movieDetails?.Title ?? videoName;
     const plot = known(movieDetails?.Plot);
     const imdbRating = known(movieDetails?.imdbRating);
@@ -297,3 +298,44 @@ function VibrateIcon({ color, size = 20 }: { color: string; size?: number }) {
 
 /** OMDB's "139 min" as "2 h 19 min", like the rest of the app; other forms as given. */
 const runtimeLabel = (r?: string) => (r && /^\d+\s*min$/i.test(r) ? minutesLabel(parseInt(r, 10) * 60) : r);
+
+/** Sweep: one pass of the light band, then a short rest. */
+const SWEEP_MS = 1400;
+const SWEEP_REST_MS = 400;
+
+/**
+ * The picture's place while it loads: the picture area's own dark tone, a faint film mark, and a
+ * soft band of light gliding across (UI thread only: one translateX). Fades in after 300 ms so a quick
+ * lookup shows nothing; still when motion is reduced.
+ */
+function PictureLoader() {
+    const { colors } = useTheme();
+    const lessMotion = useLessMotion();
+    const [w, setW] = useState(0);
+    const shown = useSharedValue(0);
+    const x = useSharedValue(0);
+    useEffect(() => {
+        shown.value = withDelay(300, withTiming(1, { duration: lessMotion ? 0 : 250 }));
+        if (!lessMotion) {
+            x.value = withDelay(300, withRepeat(withDelay(SWEEP_REST_MS, withTiming(1, { duration: SWEEP_MS, easing: Easing.inOut(Easing.cubic) })), -1));
+        }
+        return () => { cancelAnimation(shown); cancelAnimation(x); };
+    }, [lessMotion, shown, x]);
+    const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
+    // The band is as wide as the area and travels from fully left of it to fully right.
+    const sweep = useAnimatedStyle(() => ({ transform: [{ translateX: (x.value * 2 - 1) * w }] }), [w]);
+    return (
+        <Animated.View
+            style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceVariant, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }, fade]}
+            onLayout={e => setW(e.nativeEvent.layout.width)}
+            pointerEvents="none"
+        >
+            <Feather name="film" size={40} color={colors.textTertiary} style={{ opacity: 0.5 }} />
+            {!lessMotion && w > 0 && (
+                <Animated.View style={[StyleSheet.absoluteFill, sweep]}>
+                    <Gradient horizontal colors={['rgba(255,255,255,0)', 'rgba(255,255,255,0.07)', 'rgba(255,255,255,0)']} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} />
+                </Animated.View>
+            )}
+        </Animated.View>
+    );
+}

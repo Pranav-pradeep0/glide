@@ -180,11 +180,15 @@ const SubtitlePreviewSection = React.memo(({ fontSizeSV, settings }: {
     const playerH = Math.min(winW, winH);
     const g = subtitlePreviewGeometry(playerW, playerH, frameW, settings.subtitlePositionLandscape);
 
-    const textStyle = useAnimatedStyle(() => ({
-        fontSize: fontSizeSV.value * g.k,
-        lineHeight: fontSizeSV.value * SUBTITLE_LINE_HEIGHT_RATIO * g.k,
-    }));
-    const boxStyle = useAnimatedStyle(() => ({ minHeight: subtitleMinHeight(fontSizeSV.value) * g.k }));
+    // The scale lives in a shared value so the UI thread always has the measured one (before the
+    // frame is measured k is 0, and Android refuses a text size of 0).
+    const kSV = useSharedValue(g.k);
+    React.useEffect(() => { kSV.value = g.k; }, [g.k, kSV]);
+    const textStyle = useAnimatedStyle(() => {
+        const size = Math.max(1, fontSizeSV.value * kSV.value);
+        return { fontSize: size, lineHeight: size * SUBTITLE_LINE_HEIGHT_RATIO };
+    });
+    const boxStyle = useAnimatedStyle(() => ({ minHeight: subtitleMinHeight(fontSizeSV.value) * kSV.value }));
 
     const outlined = settings.subtitleEdgeStyle !== 'none';
     const boxColor = settings.subtitleBackgroundColor === 'transparent'
