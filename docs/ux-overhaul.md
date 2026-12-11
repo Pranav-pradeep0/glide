@@ -862,6 +862,11 @@ choice); still to do with the owner present.
 - **Session 2026-12-10 (late night), TV smoothness part 1:** measured and traced Discover on the TV
   (docs/tv-low-memory.md §7). Frames ~22 ms median (target 16); the render thread is the limit. Test
   builds: without the still top and the poster darkening, 14 ms median / 20 ms 90th. Fixes next session.
+- **Session 2026-12-11, TV smoothness part 2:** the still top's cost is its picture (a new 1280x720
+  backdrop decoded and faded on almost every press). Owner approved a 0.7 s rest (was 0.3): row
+  23/42 → 16/27 ms with the Reanimated direct-update flag (not committed yet). Rows drawing less far
+  ahead: 13/22. A darkening bug (some posters stay bright) is open; Home not started
+  (docs/tv-low-memory.md §7).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 

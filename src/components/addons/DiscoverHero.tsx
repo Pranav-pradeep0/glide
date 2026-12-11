@@ -246,8 +246,12 @@ export interface TvSelected { name: string; info?: string; story?: string; pictu
 export const TV_ROW_TOP = 258;
 /** The still top stops short of it: See all (40 high) overhangs the 22-high title line by 9. */
 const STILL_TOP = TV_ROW_TOP - 10;
-/** The picture changes only once the remote rests this long, so a held key doesn't load every one. */
-const REST_MS = 300;
+/**
+ * The picture changes only once the remote rests this long. People press about every 0.5 s while
+ * browsing; each new picture costs a 1280x720 decode and a fade on a weak TV, so it waits for a
+ * real pause (owner, 2026-12-11; was 0.3 s).
+ */
+const REST_MS = 700;
 
 /**
  * TV Discover, from Continue watching down (board 3, "TV Discover: the top stays and shows the

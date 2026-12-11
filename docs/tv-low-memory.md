@@ -382,3 +382,35 @@ bench build, `scripts/mem-profile.sh` (rows in `reports/mem-profile.csv`):**
   - Not yet known: why the still top doubles the frame count (its picture does not reload: Android
     skips an equal source). Next: trace with and without it (`rowtrace.sh t-top` vs `t-notop`, the
     latter is recorded).
+
+**2026-12-11, TV smoothness session part 2 (owner present; bench build at `3075ee3` + changes below):**
+- The old scripts and traces were gone; rebuilt in `reports/trace/frames-2026-12-10/` (untracked):
+  `fresh.sh`, `rowrun.sh LABEL`, `rowtrace.sh LABEL`, `hold.sh SECONDS KEYCODE`, `sum.py`, `tl.py`
+  (per 0.5 s: frames and CPU per thread). Runs start with D D D from the chips (first poster row).
+  `k.sh` keys arrive ~0.55 s apart, not 0.25 (sendevent is slow): close to a person's pace.
+- The uncommitted "rounded picture, no tile clip" change made every poster invisible on the TV
+  (its 21/31 gain was nothing drawn). Dropped.
+- Baseline (this session): along a row 23/42 ms (median/90th), between rows 22/34.
+- Still top, traced (18 keys): with it 435 frames drawn, Fresco helper threads 3.3 s CPU; words
+  only, no picture: 291 frames, ~0 Fresco; no still top: 277. So the words cost nothing; the picture
+  is the whole cost: after the 0.3 s rest every press loaded, decoded (100–500 ms each, 1280x720
+  JPEG; `resizeMethod="scale"` only moves the work to the decoder) and faded in (~8 extra frames,
+  each a full redraw at ~15 ms) a new backdrop.
+- Measured fixes (row / between, median/90th ms):
+  - Reanimated `ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS` (package.json `reanimated.staticFeatureFlags`;
+    opacity/transform applied straight to views, not through a React Native commit): 20/30, 19/32.
+    NOT committed: package.json is the owner's; and see the darkening bug below.
+  - + still top rest 0.3 → 0.7 s (owner approved): 16/27, 15/26. Committed.
+  - + rows draw ahead 400 dp instead of 960 (`DRAW_AHEAD`, Posters.tsx): 13/22, 15/25; views
+    507 → 395. Not committed (back at 960) until the darkening bug is understood.
+  - Darkening off (test only), with the flag: 17/28 vs 20/30. Its ~60 layers cost ~3 ms a frame.
+    Opacity instead of a black layer is not identical (Home's cards sit over the hero picture; the
+    grey tile and progress bars show through), so no identical cheaper way without native code.
+- Bug seen: after a held Right then two taps, the poster just left and a newly shown one stay
+  bright (not darkened). Seen with the flag on and with it off (both with draw-ahead 400). Not yet
+  checked on the plain build (the TV went offline). After a held key the focused poster ends at the
+  right edge, not the centre (also not yet checked on the plain build).
+- Render thread is now the limit: ~14 ms per frame (sync ~3.4, flush ~2.1, swap ~1.8, the rest is
+  drawing). simpleperf is in the NDK (`ndk/28.2.13676358/simpleperf/bin/android/arm`) but needs a
+  debuggable build on this Android 9 TV.
+
