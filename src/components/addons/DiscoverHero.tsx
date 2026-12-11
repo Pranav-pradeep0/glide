@@ -296,6 +296,12 @@ function Slide({ page, item, width, slide }: { page: number; item: MetaPreview; 
 /** What the still top shows for the selected poster or card. */
 export interface TvSelected { name: string; info?: string; story?: string; picture?: string }
 
+/** The still top's words for a title (rows and wheel). */
+export const selectedOf = (item: MetaPreview): TvSelected => ({
+    name: item.name, story: item.description, picture: item.background ?? item.poster,
+    info: joinMeta(item.releaseInfo, item.genres[0] ?? typeLabel(item.type), runtimeOf(item), item.imdbRating && `★ ${item.imdbRating}`),
+});
+
 /** Board 3 "the top stays": a focused row's title line sits this far down, under the still top. */
 export const TV_ROW_TOP = 258;
 /** The still top stops short of it: See all (40 high) overhangs the 22-high title line by 9. */
@@ -312,8 +318,10 @@ const REST_MS = 700;
  * selected title", owner 2026-12-10): the top stays still over the rows and shows the selected
  * title. `bind` hands over the setter, so a move re-draws only this, not the page.
  */
-export function TvSelectedTop({ bind }: { bind: (set: (s: TvSelected) => void) => void }) {
+export function TvSelectedTop({ bind, wheel }: { bind: (set: (s: TvSelected) => void) => void; wheel?: boolean }) {
     const { colors } = useTheme();
+    // Wheel layout: the backdrop fills the screen (board tv-discover-wheel-level), fades 200/400/620 dp in.
+    const w = Math.max(1, useWindowDimensions().width - 80);
     const [sel, setSel] = useState<TvSelected | null>(null);
     useEffect(() => bind(setSel), [bind]);
     // The pictures shown: the last one over the one before, fading in once loaded.
@@ -340,15 +348,25 @@ export function TvSelectedTop({ bind }: { bind: (set: (s: TvSelected) => void) =
         return () => clearTimeout(t);
     }, [uri]);
     return (
-        <View style={[styles.still, { backgroundColor: colors.background }]} pointerEvents="none">
-            <Animated.View style={[StyleSheet.absoluteFill, oldStyle]}>{layers.map(u => <FadeImage key={u} uri={u} />)}</Animated.View>
-            <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.82)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0)']} locations={[0, 0.3, 0.62, 0.82]} style={StyleSheet.absoluteFill} />
-            <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)', colors.background]} locations={[0.4, 0.7, 1]} style={StyleSheet.absoluteFill} />
+        <View style={[wheel ? StyleSheet.absoluteFill : styles.still, { backgroundColor: colors.background }]} pointerEvents="none">
+            <Animated.View style={[StyleSheet.absoluteFill, oldStyle]}>{layers.map(u => <FadeImage key={u} uri={u} fill={wheel} />)}</Animated.View>
+            {wheel ? (
+                <>
+                    <Gradient horizontal colors={['rgba(0,0,0,0.88)', 'rgba(0,0,0,0.7)', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0)']} locations={[0, 200 / w, 400 / w, 620 / w]} style={StyleSheet.absoluteFill} />
+                    <Gradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']} locations={[0, 0.38]} style={StyleSheet.absoluteFill} />
+                    <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']} locations={[0.3, 1]} style={styles.wheelCorner} />
+                </>
+            ) : (
+                <>
+                    <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.82)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0)']} locations={[0, 0.3, 0.62, 0.82]} style={StyleSheet.absoluteFill} />
+                    <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)', colors.background]} locations={[0.4, 0.7, 1]} style={StyleSheet.absoluteFill} />
+                </>
+            )}
             {sel && (
-                <View style={styles.stillText}>
-                    <Text style={[styles.stillName, { color: colors.text }]} numberOfLines={1}>{sel.name}</Text>
+                <View style={wheel ? styles.wheelText : styles.stillText}>
+                    <Text style={[styles.stillName, { color: colors.text }]} numberOfLines={wheel ? 2 : 1}>{sel.name}</Text>
                     {!!sel.info && <Text style={[type.caption, styles.tvInfo]} numberOfLines={1}>{sel.info}</Text>}
-                    {!!sel.story && <Text style={[type.body, styles.tvStory]} numberOfLines={3}>{sel.story}</Text>}
+                    {!!sel.story && <Text style={[type.body, styles.tvStory]} numberOfLines={wheel ? 2 : 3}>{sel.story}</Text>}
                 </View>
             )}
         </View>
@@ -356,12 +374,12 @@ export function TvSelectedTop({ bind }: { bind: (set: (s: TvSelected) => void) =
 }
 
 /** A picture that fades in over the one under it once it has loaded. */
-function FadeImage({ uri }: { uri: string }) {
+function FadeImage({ uri, fill }: { uri: string; fill?: boolean }) {
     const shown = useSharedValue(0);
     const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
     return (
         <Animated.View style={[StyleSheet.absoluteFill, fade]}>
-            <Image source={imageSource(uri)} resizeMethod="resize" resizeMode="cover" fadeDuration={0} onLoad={() => { shown.value = withTiming(1, { duration: 250 }); }} style={styles.stillPicture} accessibilityIgnoresInvertColors />
+            <Image source={imageSource(uri)} resizeMethod="resize" resizeMode="cover" fadeDuration={0} onLoad={() => { shown.value = withTiming(1, { duration: 250 }); }} style={fill ? StyleSheet.absoluteFill : styles.stillPicture} accessibilityIgnoresInvertColors />
         </Animated.View>
     );
 }
@@ -457,5 +475,8 @@ const styles = StyleSheet.create({
     // edge, the strip cutting its bottom, so heads stay in (it showed the middle band).
     stillPicture: { position: 'absolute', top: 0, left: 0, right: 0, aspectRatio: 16 / 9 },
     stillText: { position: 'absolute', left: metrics.gutter, top: 56, width: 470, gap: 10 },
+    // Wheel: board text block at (48, 44) local, 460 wide; the corner shade is the bottom-left 60% x 70%.
+    wheelText: { position: 'absolute', left: 48, top: 44, width: 460, gap: 8 },
+    wheelCorner: { position: 'absolute', left: 0, bottom: 0, width: '60%', height: '70%' },
     stillName: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.5 },
 });

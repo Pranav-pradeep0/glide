@@ -10,8 +10,9 @@ import { Button, Chip, IconButton, PictureRow, Touchable } from '@/components/ui
 import Feather from '@react-native-vector-icons/feather';
 import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
-import { ContinueCards, DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, TvSelectedTop, TV_ROW_TOP, type TvSelected } from '@/components/addons/DiscoverHero';
+import { ContinueCards, DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, TvSelectedTop, TV_ROW_TOP, selectedOf, type TvSelected } from '@/components/addons/DiscoverHero';
 import { runtimeOf } from '@/components/addons/TvSeries';
+import { TvDiscoverWheel } from '@/components/addons/TvDiscoverWheel';
 import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { minutesLeft } from '@/utils/playbackResume';
 import { PosterRow, RowError, RowHeader, SkeletonRow, SkeletonRows, useOpenTitle } from '@/components/addons/Posters';
@@ -24,6 +25,7 @@ import { discoverRows } from '@/services/addons/route';
 import { NavigationService } from '@/services/NavigationService';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import type { MetaPreview, Row } from '@/services/addons/types';
+import { useAppStore } from '@/store/appStore';
 import { useActiveAddons } from '@/store/addonStore';
 import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
@@ -33,6 +35,7 @@ import { useTvRow } from '@/hooks/video-player/useTvRemote';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 /** A row's first page: items, or it didn't answer. Absent while loading. */
+const NO_ITEMS: MetaPreview[] = [];
 type Loaded = { items: MetaPreview[]; ended?: boolean } | { error: true };
 
 export default function DiscoverScreen() {
@@ -40,6 +43,7 @@ export default function DiscoverScreen() {
     const insets = useSafeAreaInsets();
     const navigation = useNavigation<Nav>();
     const openTitle = useOpenTitle();
+    const layout = useAppStore(s => s.settings.discoverLayout);
     const active = useActiveAddons();
     const rows = useMemo(() => active && discoverRows(active), [active]);
     const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
@@ -62,10 +66,7 @@ export default function DiscoverScreen() {
     }, []);
     const onFocusItem = useMemo(() => (IS_TV ? (item: MetaPreview) => {
         setZone('rows');
-        select.current({
-            name: item.name, story: item.description, picture: item.background ?? item.poster,
-            info: joinMeta(item.releaseInfo, item.genres[0] ?? typeLabel(item.type), runtimeOf(item), item.imdbRating && `★ ${item.imdbRating}`),
-        });
+        select.current(selectedOf(item));
     } : undefined), []);
     // TV: a focused row moves up to sit under what's above it (board: its title 150 dp down), so the
     // row and the name under its focused poster are always whole.
@@ -279,6 +280,7 @@ export default function DiscoverScreen() {
     // time at the top, Search and the type chips above them, then Continue watching, then the rows.
     // It all scrolls: going down moves the top away.
     if (IS_TV) {
+        const wheel = layout === 'wheel' && shown.length > 0;
         const chipLine = (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={[styles.chips, styles.chipsTv]}>
                 <SearchChip onPress={() => navigation.navigate('DiscoverSearch')} onFocus={onChipFocus} />
@@ -287,7 +289,15 @@ export default function DiscoverScreen() {
         );
         return (
             <View style={[styles.flex, { backgroundColor: colors.background }]}>
-                {nothing ? <View style={styles.flex}>{chipLine}{empty}</View> : (
+                {nothing ? <View style={styles.flex}>{chipLine}{empty}</View> : wheel ? (
+                    <TvDiscoverWheel
+                        rows={shown}
+                        itemsOf={row => { const l = loaded[rowId(row)]; return l && 'items' in l ? l.items : NO_ITEMS; }}
+                        nameOf={row => joinMeta(row.catalog.name, sharedNames.has(row.catalog.name) && typeLabel(row.catalog.type))}
+                        onOpen={openTitle}
+                        onEnd={more}
+                    />
+                ) : (
                     <FlashList
                         ref={tvList}
                         scrollsChildToFocus={false}
@@ -310,7 +320,7 @@ export default function DiscoverScreen() {
                         showsVerticalScrollIndicator={false}
                     />
                 )}
-                {zone === 'rows' && <TvSelectedTop bind={bindSelect} />}
+                {zone === 'rows' && !wheel && <TvSelectedTop bind={bindSelect} />}
                 {moreSheet}
             </View>
         );

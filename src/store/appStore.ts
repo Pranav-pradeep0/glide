@@ -57,6 +57,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     shakeAction: 'play_pause',
     onlineLyricsEnabled: true,
     crashReportsEnabled: true,
+    discoverLayout: 'rows',
+    discoverLayoutAsked: false,
 };
 
 export function migrateSettings(settings: AppSettings): AppSettings {

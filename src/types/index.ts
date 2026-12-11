@@ -119,6 +119,8 @@ export interface AppSettings {
     shakeAction: ShakeAction; // Action triggered by shake gesture
     onlineLyricsEnabled: boolean; // Fetch lyrics online via LRCLIB
     crashReportsEnabled: boolean; // After a crash, offer to email a report (ACRA)
+    discoverLayout: 'rows' | 'wheel'; // TV Discover: rows of posters, or the wheel
+    discoverLayoutAsked: boolean; // TV: the "How should Discover look?" card has been answered
 }
 
 export type ShakeAction = 'play_pause' | 'next' | 'previous' | 'seek_forward' | 'seek_backward';
