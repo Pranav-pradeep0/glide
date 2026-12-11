@@ -431,4 +431,18 @@ bench build, `scripts/mem-profile.sh` (rows in `reports/mem-profile.csv`):**
   - Open: Android 9's WebP decoder crashed once at launch (SIGSEGV in WebPRescalerImport on a Fresco
     decode thread: the old libwebp's lazy init is not thread-safe). The still top shows the middle
     band of a 16:9 backdrop in a 330 px strip, so heads get cut: owner wants the top kept (mock first).
+- 2026-12-11, part 3 (TV not available after the first minutes; nothing measured):
+  - The darkening fix, draw-ahead 400 and the package.json flag went in with 15967c6.
+  - Still top: the old picture fades out (0.15 s) as soon as the selection moves, so one title's
+    words never sit over another's picture; owner checked it on the TV (46a2b2c).
+  - Still top crop: owner approved board 3 "keep the top part" (TV Discover still top: which part
+    of the picture). The picture is the whole-width 16:9 box from its top edge, the strip cutting
+    its bottom. Built, types pass, NOT yet seen on the TV.
+  - WebP launch crash: Android ≤ 9's system libwebp sets up its decoder/scaler parts on first use
+    with no lock; Fresco's decode threads raced on it. Fix: at app start (before any image thread),
+    on API ≤ 28, decode one tiny lossy and one lossless WebP at half size (MainApplication.warmWebp).
+    Not yet run on the TV; the crash was seen once, so the check is: the app starts and Discover
+    shows pictures; watch for it over the next launches.
+  - Next: check both on the TV, then Home focus moves (last: 22% janky, 90th 23 ms), Continue
+    watching / See all.
 

@@ -867,6 +867,10 @@ choice); still to do with the owner present.
   23/42 → 16/27 ms with the Reanimated direct-update flag (not committed yet). Rows drawing less far
   ahead: 13/22. A darkening bug (some posters stay bright) is open; Home not started
   (docs/tv-low-memory.md §7).
+- **Session 2026-12-11 (evening), still top fixes:** darkening fixed and committed (15967c6); the
+  old picture fades out on a move (46a2b2c, owner checked); the still top keeps the top of the
+  picture so heads stay in (board 3, approved; not yet seen on the TV); Android 9 WebP launch crash
+  fixed at app start (not yet run on the TV). Home not started (docs/tv-low-memory.md §7 part 3).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
