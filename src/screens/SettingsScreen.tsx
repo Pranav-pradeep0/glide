@@ -10,9 +10,7 @@ import {
     useWindowDimensions,
     Linking,
     DeviceEventEmitter,
-    NativeScrollEvent,
     ScrollViewInstance,
-    NativeSyntheticEvent,
 } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { DEFAULT_APP_SETTINGS, HAPTIC_PRESETS, HAPTIC_STRENGTH_MIN, hapticPresetAt, SUBTITLE_FONT_FAMILY, useAppStore } from '../store/appStore';
@@ -26,7 +24,8 @@ import HapticModule from '../native/HapticModule';
 import { ShakeDetector } from '../hooks/video-player';
 import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { SharedValue, useSharedValue, useAnimatedStyle } from 'react-native-reanimated';
+import Animated, { SharedValue, runOnJS, useAnimatedScrollHandler, useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { useLessMotion } from '@/hooks/useLessMotion';
 import { LicencesSheet } from '@/components/LicencesSheet';
 import { TvStepper } from '@/components/ui/TvStepper';
 import { Chip, focusColors, groupItemStyle, IconButton, ListGroup, ListRow, SectionLabel, Segmented, Sheet, showDialog, showSnackbar, Touchable } from '@/components/ui';
@@ -53,6 +52,27 @@ import { useAlbums } from '@/hooks/useMediaService';
 import { useHiddenFolders } from '@/storage/prefs';
 
 const AnimatedText = Animated.createAnimatedComponent(Text);
+
+// Phone: once the chips have scrolled away, a column of section icons keeps the jump (board settings-phone-rail).
+const RAIL_W = 56;
+const RAIL_ICONS: Record<string, React.ComponentProps<typeof Feather>['name']> = {
+    addons: 'package', playback: 'play-circle', display: 'sun', home: 'home', gestures: 'smartphone',
+    subtitles: 'message-square', music: 'music', storage: 'archive', about: 'info',
+};
+
+const RailButton = React.memo(function RailButton({ id, title, lit, onJump }: { id: string; title: string; lit: boolean; onJump: (id: string) => void }) {
+    const { colors } = useTheme();
+    return (
+        <Touchable
+            onPress={() => onJump(id)}
+            accessibilityLabel={title}
+            accessibilityState={{ selected: lit }}
+            style={[styles.railBtn, lit && { backgroundColor: colors.primary }]}
+        >
+            <Feather name={RAIL_ICONS[id] ?? 'circle'} size={22} color={lit ? colors.onPrimary : colors.textSecondary} />
+        </Touchable>
+    );
+});
 const noop = () => {};
 const PREVIEW_STILL = require('../assets/subtitle-preview.jpg');
 
@@ -826,26 +846,51 @@ export default function SettingsScreen() {
     const current = sections.find(s => s.key === active) ?? sections[0];
 
     // Phone
+    const lessMotion = useLessMotion();
     const scrollRef = useRef<ScrollViewInstance>(null);
     const chipsRef = useRef<ScrollViewInstance>(null);
     const sectionY = useRef<Record<string, number>>({});
     const chipX = useRef<Record<string, number>>({});
-    const barHeight = useRef(0);
-    // A tapped chip owns the highlight until the finger drags again (the last sections can't reach the top).
-    const pinned = useRef(false);
+    const keys = useRef(sections.map(s => s.key)).current;
+    // UI-thread copies for the scroll handler: section tops (in `keys` order), the chip bar's bottom edge,
+    // the lit section, and whether a tap owns the highlight until the finger drags again (the last
+    // sections can't reach the top).
+    const tops = useSharedValue<number[]>([]);
+    const barBottom = useSharedValue(1e9);
+    const litKey = useSharedValue(keys[0]);
+    const pinned = useSharedValue(false);
+    // `railed`: 0 = chips at the top, 1 = icon column. Only the crossing re-renders (the list shifts right once).
+    const railed = useSharedValue(0);
+    const [railOn, setRailOn] = React.useState(false);
 
-    function jumpTo(key: string) {
-        pinned.current = true;
+    const jumpTo = useCallback((key: string) => {
+        pinned.value = true;
+        litKey.value = key;
         setActive(key);
-        scrollRef.current?.scrollTo({ y: Math.max(0, (sectionY.current[key] ?? 0) - barHeight.current), animated: false });
-    }
-    function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
-        if (pinned.current) { return; }
-        const y = e.nativeEvent.contentOffset.y + barHeight.current + 1;
-        let key = sections[0].key;
-        for (const s of sections) { if ((sectionY.current[s.key] ?? Infinity) <= y) { key = s.key; } }
-        setActive(key); // same key: React skips the render
-    }
+        scrollRef.current?.scrollTo({ y: sectionY.current[key] ?? 0, animated: false });
+    }, [pinned, litKey]);
+    const onScroll = useAnimatedScrollHandler({
+        onBeginDrag: () => { pinned.value = false; },
+        onScroll: e => {
+            const y = e.contentOffset.y;
+            const on = y >= barBottom.value;
+            if (on !== (railed.value === 1)) {
+                railed.value = lessMotion ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: 180 });
+                runOnJS(setRailOn)(on);
+            }
+            if (pinned.value) { return; }
+            let k = 0;
+            for (let i = 0; i < tops.value.length; i++) { if (tops.value[i] <= y + 1) { k = i; } }
+            if (keys[k] !== litKey.value) {
+                litKey.value = keys[k];
+                runOnJS(setActive)(keys[k]);
+            }
+        },
+    }, [lessMotion]);
+    const railStyle = useAnimatedStyle(() => ({
+        opacity: railed.value,
+        transform: [{ translateX: (railed.value - 1) * RAIL_W }],
+    }));
     React.useEffect(() => {
         if (!IS_TV) { chipsRef.current?.scrollTo({ x: Math.max(0, (chipX.current[active] ?? 0) - metrics.gutter * 2), animated: true }); }
     }, [active]);
@@ -899,19 +944,17 @@ export default function SettingsScreen() {
                 </View>
             ) : (
                 <View style={[styles.flex, { paddingTop: insets.top }]}>
-                    <ScrollView
+                    <Animated.ScrollView
                         ref={scrollRef}
                         contentContainerStyle={[styles.content, styles.contentPhone]}
                         keyboardShouldPersistTaps="handled"
-                        stickyHeaderIndices={[1]}
                         onScroll={onScroll}
-                        scrollEventThrottle={100}
-                        onScrollBeginDrag={() => { pinned.current = false; }}
+                        scrollEventThrottle={16}
                     >
                         <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">Settings</Text>
                         <View
-                            style={[styles.chipBar, { backgroundColor: colors.background, borderBottomColor: colors.border }]}
-                            onLayout={e => { barHeight.current = e.nativeEvent.layout.height; }}
+                            style={[styles.chipBar, { borderBottomColor: colors.border }]}
+                            onLayout={e => { barBottom.value = e.nativeEvent.layout.y + e.nativeEvent.layout.height; }}
                         >
                             <ScrollView ref={chipsRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipBarRow} keyboardShouldPersistTaps="handled">
                                 {sections.map(s => (
@@ -922,12 +965,26 @@ export default function SettingsScreen() {
                             </ScrollView>
                         </View>
                         {sections.map((s, i) => (
-                            <View key={s.key} onLayout={e => { sectionY.current[s.key] = e.nativeEvent.layout.y; }}>
+                            <View
+                                key={s.key}
+                                style={railOn && styles.railed}
+                                onLayout={e => {
+                                    sectionY.current[s.key] = e.nativeEvent.layout.y;
+                                    tops.value = keys.map(k => sectionY.current[k] ?? Infinity);
+                                }}
+                            >
                                 <SectionLabel title={s.title} style={i === 0 && styles.firstLabel} />
                                 {s.body}
                             </View>
                         ))}
-                    </ScrollView>
+                    </Animated.ScrollView>
+                    <Animated.View
+                        style={[styles.rail, { backgroundColor: colors.background, borderRightColor: colors.border, top: insets.top }, railStyle]}
+                        pointerEvents={railOn ? 'box-none' : 'none'}
+                        importantForAccessibility={railOn ? 'auto' : 'no-hide-descendants'}
+                    >
+                        {sections.map(s => <RailButton key={s.key} id={s.key} title={s.title} lit={s.key === active} onJump={jumpTo} />)}
+                    </Animated.View>
                 </View>
             )}
 
@@ -1091,13 +1148,17 @@ const styles = StyleSheet.create({
     // Chips stretch to fill each line, so a row of them spans the card like the theme switch.
     chipFill: { flexGrow: 1 },
     contentPhone: { paddingTop: metrics.space.lg },
-    // Sticky under the title: edge to edge (cancels the content's gutter), so chips scroll off the screen edge.
+    // Under the title: edge to edge (cancels the content's gutter), so chips scroll off the screen edge.
     // Board settings-phone-top: 12 under the title, 8 round the chips, a hairline under the bar; the
     // first heading then starts 12 under it, so the chips have 20 above and 20 below.
     chipBar: {
         marginHorizontal: -metrics.gutter, marginTop: metrics.space.md, paddingVertical: metrics.space.sm,
         borderBottomWidth: StyleSheet.hairlineWidth,
     },
+    // Icon column (board settings-phone-rail): 56 wide, 44 round buttons, 6 round them; the list then starts 8 right of it.
+    rail: { position: 'absolute', left: 0, bottom: 0, width: RAIL_W, padding: 6, gap: 6, justifyContent: 'center', borderRightWidth: StyleSheet.hairlineWidth },
+    railBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+    railed: { paddingLeft: RAIL_W + 8 - metrics.gutter },
     firstLabel: { paddingTop: metrics.space.md },
     chipBarRow: { paddingHorizontal: metrics.gutter, gap: metrics.space.sm },
     tvRow: { flex: 1, flexDirection: 'row', paddingLeft: 48 },
