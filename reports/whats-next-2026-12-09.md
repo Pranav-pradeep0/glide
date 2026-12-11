@@ -14,6 +14,8 @@ gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
    picture crop (mock first), WebP launch crash, then Home. Part 3 done 2026-12-11 evening (§7):
    everything committed; crop "keep the top part" and the WebP crash fix built but not yet seen on
    the TV (TV was away). Next: check both on the TV, then Home focus moves, Continue watching / See all.
+   Then (approved on the board 2026-12-11, spec in ux-overhaul §12.9): featured top moves on its
+   own + countdown dots (phone and TV), wheel layout B and the layout choice (TV).
 2. Slow source testing: one refusing server keeps Recommended "still testing" 10+ s (2 tests per
    server). Wait for the owner's example.
 3. Phone screenshots of the latest build: Discover loading bones, subtitle tabs, PiP, keyboard in

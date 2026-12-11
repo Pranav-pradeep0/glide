@@ -1691,3 +1691,78 @@ Still to redo (Session 3): the title page's sources (size shown twice, plain row
 Verify after the fix: screenshot plus `uiautomator dump` on the TV with the owner: ring bounds
 inside the list's bounds, the first row's posters inside the 5% margins, Spotlight text present
 before any D-pad press.
+
+### 12.9 Discover: featured top moves, dots, wheel layout (owner, 2026-12-11) — build exactly this
+
+Board (page "3 Discover and search"): "Featured top: moves on its own…" (dots, option 1 = the
+approved one, TV + phone), "TV Discover: a wheel instead of rows" (**version B, cards stay
+level**, approved), and the layout choice (first-time card + Settings row). Build in this order,
+one commit each, phone and TV both checked before the next.
+
+**1. Featured top moves on its own** (`src/components/addons/DiscoverHero.tsx`,
+`src/screens/addons/DiscoverScreen.tsx`). Today the phone hero has no timer, and the TV one is
+paused whenever focus is on Play/Details (`paused={zone !== 'top'}`, DiscoverScreen ~l.300),
+which is where focus lands on open, so it almost never moves.
+- Both: next title every 8 s (`NEXT_MS`), wraps from last to first; stops when Discover is not
+  the visible screen or the app is in the background.
+- Phone: stops while a finger is on the hero; a swipe to a page restarts the 8 s count; stops
+  while the hero is scrolled out of view.
+- TV: keeps moving while focus is on Play/Details or Search/chips; any key press restarts the
+  8 s count (so it never changes under a press); stops while focus is in the rows (`zone ===
+  'rows'`). Pressing OK on Play/Details acts on the title shown at that moment.
+- The dots (below) show the countdown, so a move is never a surprise.
+
+**2. Countdown dots** (replace `styles.dot`/`dotOn` and `tvDots`/`tvDot`). One shared component,
+react-native-svg + Reanimated (both installed), all animation on the UI thread; no JS work per
+frame. Sizes: TV dot 6 dp, slot 22 dp, path radius 8 dp; phone dot 4 dp, slot 16 dp, radius
+6 dp; stroke 1.5 dp, white, round caps. Dots white at 40% opacity; the lit dot 100%.
+- While a title shows (8 s): two short pieces (each ¾·r long, like a small slice of a pie) start
+  at the lit dot's left; one goes round over the top, one under, easing in and out
+  (cubic-bezier .45,0,.55,1), and meet at its right exactly when the 8 s end.
+- Hand-over (0.45 s): the joined piece runs straight through the middle into the next dot's left
+  (cubic-bezier .45,0,.25,1), where it splits into two again. The new dot lights as it arrives;
+  the old one fades back to 40%.
+- After the last dot (0.9 s): the piece gathers speed leftwards through the middle of every dot
+  (0.45 s, ends at ~2× its mean speed); each dot splits into a top and bottom half the moment the
+  line is at its centre (halves part by 35% of the dot size, inner corners rounded ~¼ dot while
+  apart, square again when closed, then fall back with one light bounce ~15%); the line carries
+  on past the first dot by 1.6·r, slows to a stop (0.15 s) and is pulled back into the first dot
+  (0.3 s), which then splits into the two pieces and starts again.
+- A resting dot is one solid shape (fade the whole dot, not each half), so no seam shows.
+- A press/swipe that changes title jumps the pieces to the new dot's left and restarts.
+- Reduce motion on: plain dots, lit dot solid, no pieces.
+- TV cost check: measure Discover with the dots running (rowtrace.sh); must not raise janky
+  frames along a row versus today (13/20 ms median/90th, 22% janky).
+
+**3. Wheel layout, version B** (TV only, `IS_TV`; new component next to the rows). Mockup:
+board file `tv-discover-wheel-level.dc.html`.
+- Picture: the selected title's backdrop fills the screen right of the side menu; left fade
+  black .88 → .7 at 200 dp → .35 at 400 dp → 0 at 620 dp; top fade .45 → 0 over 38%; soft dark
+  corner bottom-left. Title, details line and a 2-line story top-left (as rows' top).
+- Wheel: centre at (120, 640) dp, radius 400 dp, cards 120×180 dp, 13° apart, the selected one
+  at −50° (upper right of the centre). About 4 cards each side are drawn. Cards stay level
+  (counter-rotated), so they read upright.
+- Depth (no flipping, no blur): selected card lifted (−6 dp) and 7% larger with a deep soft
+  shadow (a ready-made shadow image on TV) and a faint light edge, drawn on top. Others are
+  9% smaller per step away (min ~62%), darker by a black layer of opacity min(.45 + .13·steps,
+  .85), and stacked behind in order.
+- Left/Right turns the wheel one card (0.6 s, cubic-bezier .45,0,.2,1); the backdrop cross-fades
+  and the texts change as on the rows still top (keep its wait/fade rules). Up/Down changes row.
+- Row names inside the wheel's curve (~(104, 352) dp): the current row 24 dp bold white, the row
+  above and the row below 16 dp at 35% white. Names come from the addons' lists; no addon name.
+- Focus: the selected card is the focus (no white frame). Back goes to the side menu as today.
+
+**4. Choosing the layout** (TV only; phones keep rows and show neither). New setting
+`discoverLayout: 'rows' | 'wheel'` in `src/store/appStore.ts`, default `'rows'`, plus a
+`discoverLayoutAsked` flag.
+- First time Discover has titles and `discoverLayoutAsked` is false: a card over the dimmed
+  screen, "How should Discover look?", two tiles "Rows" and "Wheel" with small previews drawn
+  from plain shapes (no picture files: dark gradient, grey bars, grey poster boxes, row names),
+  Rows focused. OK picks; Back keeps Rows. Either sets `discoverLayoutAsked`. Under the tiles:
+  "You can change this later in Settings."
+- Settings › new section "Discover" › row "Layout", second line "Rows of posters, or one row at
+  a time on a wheel", a two-part pill Rows | Wheel (selected one grey + bold; focused one white
+  per the focus rule), with the two small previews under it.
+- New words (owner said OK to the design; review wording with the rest before 4.0.0): "How
+  should Discover look?", "Rows", "Wheel", "You can change this later in Settings.", "Discover",
+  "Layout", "Rows of posters, or one row at a time on a wheel".
