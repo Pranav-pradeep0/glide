@@ -268,6 +268,8 @@ export function TvSelectedTop({ bind }: { bind: (set: (s: TvSelected) => void) =
     const shownOnce = useRef(false);
     useEffect(() => {
         if (!uri) { return; }
+        // Downloaded at once (to disk only, no decode): when the rest ends it is there, not fetched then.
+        Image.prefetch(uri).catch(() => {});
         const put = () => setLayers(l => (l[l.length - 1] === uri ? l : [...l.slice(-1), uri]));
         // The first one at once: the top shouldn't open empty.
         if (!shownOnce.current) { shownOnce.current = true; put(); return; }
