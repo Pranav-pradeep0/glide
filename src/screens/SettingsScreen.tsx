@@ -8,6 +8,10 @@ import {
     TextInput,
     useWindowDimensions,
     Linking,
+    DeviceEventEmitter,
+    NativeScrollEvent,
+    ScrollViewInstance,
+    NativeSyntheticEvent,
 } from 'react-native';
 import Slider from '@react-native-community/slider';
 import { DEFAULT_APP_SETTINGS, HAPTIC_PRESETS, HAPTIC_STRENGTH_MIN, hapticPresetAt, SUBTITLE_FONT_FAMILY, useAppStore } from '../store/appStore';
@@ -186,6 +190,45 @@ const SubtitlePreviewSection = React.memo(({ fontSizeSV, settings }: {
 
 // ---------------------------------------------------------------------------
 
+interface Section { key: string; title: string; body: React.ReactNode }
+
+/**
+ * TV: one name in the section list. Memoised with stable callbacks, so a focus move re-renders only
+ * the row that gains the "chosen" state and the one that loses it. Focus chooses (no picture loads).
+ */
+const SectionRow = React.memo(function SectionRow({ id, title, chosen, focusable, preferFocus, onChoose, onTag }: {
+    id: string;
+    title: string;
+    chosen: boolean;
+    focusable: boolean;
+    preferFocus: boolean;
+    onChoose: (id: string) => void;
+    onTag: (tag: number) => void;
+}) {
+    const { colors } = useTheme();
+    return (
+        <Touchable
+            onPress={() => onChoose(id)}
+            onFocus={e => { onTag(e.nativeEvent.target); onChoose(id); }}
+            focusable={focusable}
+            preferFocus={preferFocus}
+            accessibilityLabel={title}
+            accessibilityState={{ selected: chosen }}
+            // Touchable's TV focus fill (white) replaces this grey while the row has focus.
+            style={[styles.tvSection, chosen && { backgroundColor: colors.stripChosen }]}
+        >
+            {tvFocused => (
+                <Text
+                    style={[type.row, chosen && styles.bold, { color: tvFocused ? colors.onPrimary : chosen ? colors.text : colors.textSecondary }]}
+                    numberOfLines={1}
+                >
+                    {title}
+                </Text>
+            )}
+        </Touchable>
+    );
+});
+
 export default function SettingsScreen() {
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
@@ -352,360 +395,481 @@ export default function SettingsScreen() {
         setSearchQuery('');
     }
 
-    return (
-        <View style={[styles.flex, { backgroundColor: colors.background }]}>
-            {shakeTestEnabled && (
-                <ShakeDetector
-                    onShake={noop}
-                    onThresholdHit={handleShakeTestHit}
-                    mode="tuning"
-                    shakeThreshold={settings.shakeThreshold}
+    // One entry per section: the phone stacks them under sticky chips, the TV lists the names and shows one.
+    // Shaking and vibration need a phone in hand; TV is videos only, so music stays on phones.
+    const sections: Section[] = [
+        ...(ADDONS_ENABLED ? [
+    { key: 'addons', title: 'Addons', body: (
+        <>
+            <ListGroup>
+                <AddonsRow onPress={() => navigation.navigate('Addons')} />
+            </ListGroup>
+        </>
+    ) },
+        ] : []),
+        ...(ADDONS_ENABLED && IS_TV ? [
+    { key: 'discover', title: 'Discover', body: (
+        <>
+            <ListGroup>
+                <ListRow
+                    title="Layout"
+                    caption="Rows of posters, or one row at a time on a wheel"
+                    trailing={<Segmented
+                        options={LAYOUTS}
+                        value={settings.discoverLayout}
+                        onChange={discoverLayout => updateSettings({ discoverLayout, discoverLayoutAsked: true })}
+                        style={styles.layoutPill}
+                    />}
                 />
-            )}
-            <ScrollView
-                contentContainerStyle={[styles.content, IS_TV && styles.contentTv, { paddingTop: insets.top + metrics.space.lg + metrics.overscanY }]}
-                keyboardShouldPersistTaps="handled"
-            >
-                <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">Settings</Text>
-
-                <SectionLabel title="Playback" />
-                <ListGroup>
-                    <ListRow
-                        preferFocus
-                        icon="skip-forward"
-                        title="Auto-play next"
-                        caption="Next video in the folder"
-                        toggle={{ value: settings.autoPlayNext, onChange: autoPlayNext => updateSettings({ autoPlayNext }) }}
+            </ListGroup>
+            <LayoutPreviews value={settings.discoverLayout} />
+        </>
+    ) },
+        ] : []),
+    { key: 'playback', title: 'Playback', body: (
+        <>
+            <ListGroup>
+                <ListRow
+                    icon="skip-forward"
+                    title="Auto-play next"
+                    caption="Next video in the folder"
+                    toggle={{ value: settings.autoPlayNext, onChange: autoPlayNext => updateSettings({ autoPlayNext }) }}
+                />
+                <ListRow
+                    icon="fast-forward"
+                    title="Seek buttons"
+                    toggle={{ value: settings.showSeekButtons, onChange: showSeekButtons => updateSettings({ showSeekButtons }) }}
+                />
+                <SliderRow
+                    title="Seek by"
+                    valueText={`${settings.seekDuration} s`}
+                    minimumValue={5}
+                    maximumValue={60}
+                    step={5}
+                    value={settings.seekDuration}
+                    onValueChange={seekDuration => updateSettings({ seekDuration })}
+                />
+                <ListRow
+                    icon="volume-2"
+                    title="Volume leveler"
+                    caption="Evens out loud action and quiet voices. Best on TV and 2.1 audio systems"
+                    toggle={{ value: settings.volumeLevelerDefault, onChange: on => updateSettings({ volumeLevelerDefault: on }) }}
+                />
+                <ListRow
+                    icon="globe"
+                    title="Audio language"
+                    value={settings.defaultAudioLanguage || 'Auto'}
+                    chevron
+                    onPress={() => setLanguageModalVisible(true)}
+                />
+            </ListGroup>
+        </>
+    ) },
+    { key: 'display', title: 'Display', body: (
+        <>
+            <ListGroup>
+                <ChipRow title="Theme">
+                    <Segmented
+                        options={THEME_MODES}
+                        value={settings.darkMode}
+                        onChange={mode => updateSettings({ darkMode: mode })}
                     />
-                    <ListRow
-                        icon="fast-forward"
-                        title="Seek buttons"
-                        toggle={{ value: settings.showSeekButtons, onChange: showSeekButtons => updateSettings({ showSeekButtons }) }}
-                    />
-                    <SliderRow
-                        title="Seek by"
-                        valueText={`${settings.seekDuration} s`}
-                        minimumValue={5}
-                        maximumValue={60}
-                        step={5}
-                        value={settings.seekDuration}
-                        onValueChange={seekDuration => updateSettings({ seekDuration })}
-                    />
-                    <ListRow
-                        icon="volume-2"
-                        title="Volume leveler"
-                        caption="Evens out loud action and quiet voices. Best on TV and 2.1 audio systems"
-                        toggle={{ value: settings.volumeLevelerDefault, onChange: on => updateSettings({ volumeLevelerDefault: on }) }}
-                    />
-                    <ListRow
-                        icon="globe"
-                        title="Audio language"
-                        value={settings.defaultAudioLanguage || 'Auto'}
-                        chevron
-                        onPress={() => setLanguageModalVisible(true)}
-                    />
-                </ListGroup>
-
-                <SectionLabel title="Display" />
-                <ListGroup>
-                    <ChipRow title="Theme">
-                        <Segmented
-                            options={THEME_MODES}
-                            value={settings.darkMode}
-                            onChange={mode => updateSettings({ darkMode: mode })}
-                        />
-                    </ChipRow>
-                    {/* A TV has no screen brightness to set, nor a phone's picture-in-picture. */}
-                    {!IS_TV && <ListRow
-                        icon="sun"
-                        title="Same brightness for all videos"
-                        caption="Otherwise each video keeps its own"
-                        toggle={{
-                            value: settings.brightnessMode === 'global',
-                            onChange: (val) => updateSettings({ brightnessMode: val ? 'global' : 'video' }),
-                        }}
-                    />}
-                    {!IS_TV && <ListRow
-                        icon="minimize-2"
-                        title="System brightness in picture-in-picture"
-                        toggle={{
-                            value: settings.pipBrightnessMode === 'system',
-                            onChange: (val) => updateSettings({ pipBrightnessMode: val ? 'system' : 'player' }),
-                        }}
-                    />}
-                </ListGroup>
-
-                <SectionLabel title="Home" />
-                <ListGroup>
-                    <HomeFoldersRow onPress={() => setFoldersVisible(true)} />
-                </ListGroup>
-
-                {/* Shaking and vibration need a phone in hand. */}
-                {!IS_TV && <>
-                <SectionLabel title="Gestures & haptics" />
-                <ListGroup>
-                    <ListRow
-                        icon="smartphone"
-                        title="Shake to control"
-                        caption="Control playback by shaking device"
-                        toggle={{ value: settings.shakeEnabled, onChange: shakeEnabled => updateSettings({ shakeEnabled }) }}
-                    />
-                    {settings.shakeEnabled && (
-                        <ChipRow title="Shake action">
-                            <View style={styles.chips}>
-                                {[
-                                    { key: 'play_pause', label: 'Play/Pause' },
-                                    { key: 'next', label: 'Next' },
-                                    { key: 'previous', label: 'Previous' },
-                                    { key: 'seek_forward', label: `Forward ${settings.seekDuration} s` },
-                                    { key: 'seek_backward', label: `Backward ${settings.seekDuration} s` },
-                                ].map((opt) => (
-                                    <Chip
-                                        style={styles.chipFill}
-                                        key={opt.key}
-                                        label={opt.label}
-                                        selected={settings.shakeAction === opt.key}
-                                        onPress={() => updateSettings({ shakeAction: opt.key as ShakeAction })}
-                                    />
-                                ))}
-                            </View>
-                        </ChipRow>
-                    )}
-                    <SliderRow
-                        title="Shake strength"
-                        caption="How hard to shake before it counts"
-                        valueText={`${settings.shakeThreshold.toFixed(1)} g`}
-                        minimumValue={0.8}
-                        maximumValue={4.0}
-                        step={0.1}
-                        value={settings.shakeThreshold}
-                        onValueChange={shakeThreshold => updateSettings({ shakeThreshold })}
-                    />
-                    <ListRow
-                        icon="smartphone"
-                        title="Test shake"
-                        caption="Vibrates when a shake counts"
-                        toggle={{ value: shakeTestEnabled, onChange: setShakeTestEnabled }}
-                    />
-                    <ListRow
-                        icon="rotate-ccw"
-                        title={RESET_LABEL}
-                        caption="Shake strength"
-                        onPress={handleResetShakeIntensity}
-                    />
-                </ListGroup>
-                <ListGroup style={styles.gap}>
-                    <ListRow
-                        icon="activity"
-                        title="Haptic feedback"
-                        badge="Experimental"
-                        caption="Rumbles with loud scenes and deep sounds"
-                        toggle={{ value: hapticSettings.enabled, onChange: toggleHaptics }}
-                    />
-                    {hapticSettings.enabled && (
-                        <ChipRow title="Style">
-                            <View style={styles.chips}>
-                                {HAPTIC_PRESETS.map(p => (
-                                    <Chip
-                                        style={styles.chipFill}
-                                        key={p.key}
-                                        label={p.label}
-                                        selected={hapticPresetAt(hapticSettings.strength).key === p.key}
-                                        onPress={() => setHapticStrength(p.strength)}
-                                    />
-                                ))}
-                            </View>
-                            <Text style={[type.caption, { color: colors.textSecondary }]}>
-                                {hapticPresetAt(hapticSettings.strength).caption}
-                            </Text>
-                        </ChipRow>
-                    )}
-                    {hapticSettings.enabled && (
-                        <SliderRow
-                            title="Strength"
-                            valueText={`${Math.round(hapticSettings.strength * 100)}%`}
-                            minimumValue={HAPTIC_STRENGTH_MIN}
-                            maximumValue={1}
-                            step={0.05}
-                            value={hapticSettings.strength}
-                            onValueChange={setHapticStrength}
-                        />
-                    )}
-                </ListGroup>
-                </>}
-
-                <SectionLabel title="Subtitles" />
-                <ListGroup>
-                    <SubtitlePreviewSection fontSizeSV={fontSizeSV} settings={settings} />
-                    <ChipRow title="Font">
+                </ChipRow>
+                <ListRow
+                    icon="zap-off"
+                    title="Lighter animations"
+                    toggle={{ value: settings.lighterAnimations, onChange: lighterAnimations => updateSettings({ lighterAnimations }) }}
+                />
+                {/* A TV has no screen brightness to set, nor a phone's picture-in-picture. */}
+                {!IS_TV && <ListRow
+                    icon="sun"
+                    title="Same brightness for all videos"
+                    caption="Otherwise each video keeps its own"
+                    toggle={{
+                        value: settings.brightnessMode === 'global',
+                        onChange: (val) => updateSettings({ brightnessMode: val ? 'global' : 'video' }),
+                    }}
+                />}
+                {!IS_TV && <ListRow
+                    icon="minimize-2"
+                    title="System brightness in picture-in-picture"
+                    toggle={{
+                        value: settings.pipBrightnessMode === 'system',
+                        onChange: (val) => updateSettings({ pipBrightnessMode: val ? 'system' : 'player' }),
+                    }}
+                />}
+            </ListGroup>
+        </>
+    ) },
+    { key: 'home', title: 'Home', body: (
+        <>
+            <ListGroup>
+                <HomeFoldersRow onPress={() => setFoldersVisible(true)} />
+            </ListGroup>
+        </>
+    ) },
+        ...(!IS_TV ? [
+    { key: 'gestures', title: 'Gestures & haptics', body: (
+        <>
+            <ListGroup>
+                <ListRow
+                    icon="smartphone"
+                    title="Shake to control"
+                    caption="Control playback by shaking device"
+                    toggle={{ value: settings.shakeEnabled, onChange: shakeEnabled => updateSettings({ shakeEnabled }) }}
+                />
+                {settings.shakeEnabled && (
+                    <ChipRow title="Shake action">
                         <View style={styles.chips}>
                             {[
-                                { key: SUBTITLE_FONT_FAMILY, label: 'Atkinson Hyperlegible' },
-                                { key: 'sans-serif', label: 'System' },
+                                { key: 'play_pause', label: 'Play/Pause' },
+                                { key: 'next', label: 'Next' },
+                                { key: 'previous', label: 'Previous' },
+                                { key: 'seek_forward', label: `Forward ${settings.seekDuration} s` },
+                                { key: 'seek_backward', label: `Backward ${settings.seekDuration} s` },
                             ].map((opt) => (
                                 <Chip
                                     style={styles.chipFill}
                                     key={opt.key}
                                     label={opt.label}
-                                    selected={settings.subtitleFontFamily === opt.key}
-                                    onPress={() => updateSettings({ subtitleFontFamily: opt.key })}
+                                    selected={settings.shakeAction === opt.key}
+                                    onPress={() => updateSettings({ shakeAction: opt.key as ShakeAction })}
                                 />
                             ))}
                         </View>
                     </ChipRow>
-                    <FontSizeSliderControl fontSizeSV={fontSizeSV} onFinalChange={setSubtitleFontSize} />
-                    <SliderRow
-                        title="Weight"
-                        valueText={String(Math.round(settings.subtitleFontWeight))}
-                        minimumValue={300}
-                        maximumValue={900}
-                        step={100}
-                        value={settings.subtitleFontWeight}
-                        onValueChange={subtitleFontWeight => updateSettings({ subtitleFontWeight })}
-                    />
-                    <ChipRow title="Colour">
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatchRow}>
-                            {SUBTITLE_COLORS.map(color => {
-                                const selected = settings.subtitleColor === color.value;
-                                return (
-                                    <Touchable
-                                        key={color.value}
-                                        onPress={() => updateSettings({ subtitleColor: color.value })}
-                                        scaleTo={0.9}
-                                        // A colour, not a control: it grows, its ring says which is chosen.
-                                        tvFocus="picture"
-                                        accessibilityRole="button"
-                                        accessibilityLabel={color.name}
-                                        accessibilityState={{ selected }}
-                                        style={[styles.swatchRing, selected && { borderColor: colors.primary }]}
-                                    >
-                                        <View style={[styles.swatch, { backgroundColor: color.value, borderColor: colors.border }]} />
-                                    </Touchable>
-                                );
-                            })}
-                        </ScrollView>
-                    </ChipRow>
+                )}
+                <SliderRow
+                    title="Shake strength"
+                    caption="How hard to shake before it counts"
+                    valueText={`${settings.shakeThreshold.toFixed(1)} g`}
+                    minimumValue={0.8}
+                    maximumValue={4.0}
+                    step={0.1}
+                    value={settings.shakeThreshold}
+                    onValueChange={shakeThreshold => updateSettings({ shakeThreshold })}
+                />
+                <ListRow
+                    icon="smartphone"
+                    title="Test shake"
+                    caption="Vibrates when a shake counts"
+                    toggle={{ value: shakeTestEnabled, onChange: setShakeTestEnabled }}
+                />
+                <ListRow
+                    icon="rotate-ccw"
+                    title={RESET_LABEL}
+                    caption="Shake strength"
+                    onPress={handleResetShakeIntensity}
+                />
+            </ListGroup>
+            <ListGroup style={styles.gap}>
+                <ListRow
+                    icon="activity"
+                    title="Haptic feedback"
+                    badge="Experimental"
+                    caption="Rumbles with loud scenes and deep sounds"
+                    toggle={{ value: hapticSettings.enabled, onChange: toggleHaptics }}
+                />
+                {hapticSettings.enabled && (
                     <ChipRow title="Style">
                         <View style={styles.chips}>
-                            {SUBTITLE_STYLES.map(opt => (
+                            {HAPTIC_PRESETS.map(p => (
                                 <Chip
                                     style={styles.chipFill}
-                                    key={opt.key}
-                                    label={opt.label}
-                                    selected={subtitleStyle === opt.key}
-                                    onPress={() => selectSubtitleStyle(opt.key)}
+                                    key={p.key}
+                                    label={p.label}
+                                    selected={hapticPresetAt(hapticSettings.strength).key === p.key}
+                                    onPress={() => setHapticStrength(p.strength)}
                                 />
                             ))}
                         </View>
+                        <Text style={[type.caption, { color: colors.textSecondary }]}>
+                            {hapticPresetAt(hapticSettings.strength).caption}
+                        </Text>
                     </ChipRow>
-                    {settings.subtitleEdgeStyle === 'outline' && (
-                        <SliderRow
-                            title="Outline width"
-                            valueText={settings.subtitleOutlineWidth.toFixed(1)}
-                            minimumValue={0.5}
-                            maximumValue={6}
-                            tvStep={0.5}
-                            value={settings.subtitleOutlineWidth}
-                            onValueChange={subtitleOutlineWidth => updateSettings({ subtitleOutlineWidth })}
-                        />
-                    )}
-                    {settings.subtitleBackgroundColor !== 'transparent' && (
-                        <SliderRow
-                            title="Background opacity"
-                            valueText={`${Math.round(settings.subtitleBackgroundOpacity * 100)}%`}
-                            minimumValue={0}
-                            maximumValue={1}
-                            tvStep={0.1}
-                            value={settings.subtitleBackgroundOpacity}
-                            onValueChange={subtitleBackgroundOpacity => updateSettings({ subtitleBackgroundOpacity })}
-                        />
-                    )}
-                    <ListRow
-                        icon="rotate-ccw"
-                        title={RESET_LABEL}
-                        caption="Subtitle appearance"
-                        onPress={resetSubtitleSettings}
+                )}
+                {hapticSettings.enabled && (
+                    <SliderRow
+                        title="Strength"
+                        valueText={`${Math.round(hapticSettings.strength * 100)}%`}
+                        minimumValue={HAPTIC_STRENGTH_MIN}
+                        maximumValue={1}
+                        step={0.05}
+                        value={hapticSettings.strength}
+                        onValueChange={setHapticStrength}
                     />
-                </ListGroup>
+                )}
+            </ListGroup>
+        </>
+    ) },
+        ] : []),
+    { key: 'subtitles', title: 'Subtitles', body: (
+        <>
+            <ListGroup>
+                <SubtitlePreviewSection fontSizeSV={fontSizeSV} settings={settings} />
+                <ChipRow title="Font">
+                    <View style={styles.chips}>
+                        {[
+                            { key: SUBTITLE_FONT_FAMILY, label: 'Atkinson Hyperlegible' },
+                            { key: 'sans-serif', label: 'System' },
+                        ].map((opt) => (
+                            <Chip
+                                style={styles.chipFill}
+                                key={opt.key}
+                                label={opt.label}
+                                selected={settings.subtitleFontFamily === opt.key}
+                                onPress={() => updateSettings({ subtitleFontFamily: opt.key })}
+                            />
+                        ))}
+                    </View>
+                </ChipRow>
+                <FontSizeSliderControl fontSizeSV={fontSizeSV} onFinalChange={setSubtitleFontSize} />
+                <SliderRow
+                    title="Weight"
+                    valueText={String(Math.round(settings.subtitleFontWeight))}
+                    minimumValue={300}
+                    maximumValue={900}
+                    step={100}
+                    value={settings.subtitleFontWeight}
+                    onValueChange={subtitleFontWeight => updateSettings({ subtitleFontWeight })}
+                />
+                <ChipRow title="Colour">
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatchRow}>
+                        {SUBTITLE_COLORS.map(color => {
+                            const selected = settings.subtitleColor === color.value;
+                            return (
+                                <Touchable
+                                    key={color.value}
+                                    onPress={() => updateSettings({ subtitleColor: color.value })}
+                                    scaleTo={0.9}
+                                    // A colour, not a control: it grows, its ring says which is chosen.
+                                    tvFocus="picture"
+                                    accessibilityRole="button"
+                                    accessibilityLabel={color.name}
+                                    accessibilityState={{ selected }}
+                                    style={[styles.swatchRing, selected && { borderColor: colors.primary }]}
+                                >
+                                    <View style={[styles.swatch, { backgroundColor: color.value, borderColor: colors.border }]} />
+                                </Touchable>
+                            );
+                        })}
+                    </ScrollView>
+                </ChipRow>
+                <ChipRow title="Style">
+                    <View style={styles.chips}>
+                        {SUBTITLE_STYLES.map(opt => (
+                            <Chip
+                                style={styles.chipFill}
+                                key={opt.key}
+                                label={opt.label}
+                                selected={subtitleStyle === opt.key}
+                                onPress={() => selectSubtitleStyle(opt.key)}
+                            />
+                        ))}
+                    </View>
+                </ChipRow>
+                {settings.subtitleEdgeStyle === 'outline' && (
+                    <SliderRow
+                        title="Outline width"
+                        valueText={settings.subtitleOutlineWidth.toFixed(1)}
+                        minimumValue={0.5}
+                        maximumValue={6}
+                        tvStep={0.5}
+                        value={settings.subtitleOutlineWidth}
+                        onValueChange={subtitleOutlineWidth => updateSettings({ subtitleOutlineWidth })}
+                    />
+                )}
+                {settings.subtitleBackgroundColor !== 'transparent' && (
+                    <SliderRow
+                        title="Background opacity"
+                        valueText={`${Math.round(settings.subtitleBackgroundOpacity * 100)}%`}
+                        minimumValue={0}
+                        maximumValue={1}
+                        tvStep={0.1}
+                        value={settings.subtitleBackgroundOpacity}
+                        onValueChange={subtitleBackgroundOpacity => updateSettings({ subtitleBackgroundOpacity })}
+                    />
+                )}
+                <ListRow
+                    icon="rotate-ccw"
+                    title={RESET_LABEL}
+                    caption="Subtitle appearance"
+                    onPress={resetSubtitleSettings}
+                />
+            </ListGroup>
+        </>
+    ) },
+        ...(!IS_TV ? [
+    { key: 'music', title: 'Music', body: (
+        <>
+            <ListGroup>
+                <ListRow
+                    icon="music"
+                    title="Online lyrics"
+                    caption="Fetch lyrics from LRCLIB when not found locally"
+                    toggle={{ value: settings.onlineLyricsEnabled, onChange: onlineLyricsEnabled => updateSettings({ onlineLyricsEnabled }) }}
+                />
+            </ListGroup>
+        </>
+    ) },
+        ] : []),
+    { key: 'storage', title: 'Storage', body: (
+        <>
+            <ListGroup>
+                <ListRow icon="trash-2" title="Clear subtitle cache" destructive onPress={handleClearCache} />
+                {telegramBytes !== null && (
+                    <ListRow icon="trash-2" title="Clear Telegram cache" value={formatFileSize(telegramBytes)} destructive onPress={handleClearTelegram} />
+                )}
+                {telegramSaves.length > 0 && (
+                    <ListRow icon="trash-2" title="Delete downloaded films" value={formatFileSize(savedBytes)} destructive onPress={handleDeleteSaves} />
+                )}
+                <ListRow icon="trash-2" title="Clear watch history" destructive onPress={handleClearHistory} />
+            </ListGroup>
+        </>
+    ) },
+    { key: 'about', title: 'About', body: (
+        <>
+            <ListGroup>
+                {/* In debug builds, seven taps open the Haptics Lab, a dev screen. */}
+                <ListRow
+                    icon="info"
+                    title="Version"
+                    // The JS version alone can't tell an OTA from a new APK; the native level can.
+                    value={`${pkg.version} (${NATIVE_API_LEVEL})${ACTIVE_RELEASE_HASH ? ` · OTA ${ACTIVE_RELEASE_HASH.slice(0, 7)}` : ''}${LOW_MEMORY ? ' · low-memory mode' : ''}`}
+                    onPress={__DEV__ && !IS_TV ? () => { if (++versionTaps.current % 7 === 0) navigation.navigate('HapticsLab'); } : undefined}
+                />
+                <ListRow
+                    icon="send"
+                    title="Offer to send crash reports"
+                    caption="After a crash, ask to email the error details. Nothing is sent unless you press Send"
+                    toggle={{ value: settings.crashReportsEnabled, onChange: setCrashReportsEnabled }}
+                />
+                <ListRow
+                    icon="shield"
+                    title="Privacy policy"
+                    chevron
+                    onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => showSnackbar({ text: PRIVACY_POLICY_URL }))}
+                />
+                <ListRow
+                    icon="file-text"
+                    title="Open source licences"
+                    chevron
+                    onPress={() => setLicencesVisible(true)}
+                />
+            </ListGroup>
+        </>
+    ) },
+    ];
 
-                {/* TV is videos only for now, so music settings stay on phones. */}
-                {!IS_TV && <>
-                <SectionLabel title="Music" />
-                <ListGroup>
-                    <ListRow
-                        icon="music"
-                        title="Online lyrics"
-                        caption="Fetch lyrics from LRCLIB when not found locally"
-                        toggle={{ value: settings.onlineLyricsEnabled, onChange: onlineLyricsEnabled => updateSettings({ onlineLyricsEnabled }) }}
-                    />
-                </ListGroup>
-                </>}
+    // --- Layout state: phone = sticky chips over one scroll, TV = section list + one section ---
+    const [active, setActive] = React.useState(sections[0].key);
+    const current = sections.find(s => s.key === active) ?? sections[0];
 
-                {ADDONS_ENABLED && <>
-                <SectionLabel title="Addons" />
-                <ListGroup>
-                    <AddonsRow onPress={() => navigation.navigate('Addons')} />
-                </ListGroup>
-                {IS_TV && <>
-                <SectionLabel title="Discover" />
-                <ListGroup>
-                    <ListRow
-                        title="Layout"
-                        caption="Rows of posters, or one row at a time on a wheel"
-                        trailing={<Segmented
-                            options={LAYOUTS}
-                            value={settings.discoverLayout}
-                            onChange={discoverLayout => updateSettings({ discoverLayout, discoverLayoutAsked: true })}
-                            style={styles.layoutPill}
-                        />}
-                    />
-                </ListGroup>
-                <LayoutPreviews value={settings.discoverLayout} />
-                </>}
-                </>}
+    // Phone
+    const scrollRef = useRef<ScrollViewInstance>(null);
+    const chipsRef = useRef<ScrollViewInstance>(null);
+    const sectionY = useRef<Record<string, number>>({});
+    const chipX = useRef<Record<string, number>>({});
+    const barHeight = useRef(0);
+    // A tapped chip owns the highlight until the finger drags again (the last sections can't reach the top).
+    const pinned = useRef(false);
 
-                <SectionLabel title="Storage" />
-                <ListGroup>
-                    <ListRow icon="trash-2" title="Clear subtitle cache" destructive onPress={handleClearCache} />
-                    {telegramBytes !== null && (
-                        <ListRow icon="trash-2" title="Clear Telegram cache" value={formatFileSize(telegramBytes)} destructive onPress={handleClearTelegram} />
-                    )}
-                    {telegramSaves.length > 0 && (
-                        <ListRow icon="trash-2" title="Delete downloaded films" value={formatFileSize(savedBytes)} destructive onPress={handleDeleteSaves} />
-                    )}
-                    <ListRow icon="trash-2" title="Clear watch history" destructive onPress={handleClearHistory} />
-                </ListGroup>
+    function jumpTo(key: string) {
+        pinned.current = true;
+        setActive(key);
+        scrollRef.current?.scrollTo({ y: Math.max(0, (sectionY.current[key] ?? 0) - barHeight.current), animated: false });
+    }
+    function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
+        if (pinned.current) { return; }
+        const y = e.nativeEvent.contentOffset.y + barHeight.current + 1;
+        let key = sections[0].key;
+        for (const s of sections) { if ((sectionY.current[s.key] ?? Infinity) <= y) { key = s.key; } }
+        setActive(key); // same key: React skips the render
+    }
+    React.useEffect(() => {
+        if (!IS_TV) { chipsRef.current?.scrollTo({ x: Math.max(0, (chipX.current[active] ?? 0) - metrics.gutter * 2), animated: true }); }
+    }, [active]);
 
-                <SectionLabel title="About" />
-                <ListGroup>
-                    {/* In debug builds, seven taps open the Haptics Lab, a dev screen. */}
-                    <ListRow
-                        icon="info"
-                        title="Version"
-                        // The JS version alone can't tell an OTA from a new APK; the native level can.
-                        value={`${pkg.version} (${NATIVE_API_LEVEL})${ACTIVE_RELEASE_HASH ? ` · OTA ${ACTIVE_RELEASE_HASH.slice(0, 7)}` : ''}${LOW_MEMORY ? ' · low-memory mode' : ''}`}
-                        onPress={__DEV__ && !IS_TV ? () => { if (++versionTaps.current % 7 === 0) navigation.navigate('HapticsLab'); } : undefined}
-                    />
-                    <ListRow
-                        icon="send"
-                        title="Offer to send crash reports"
-                        caption="After a crash, ask to email the error details. Nothing is sent unless you press Send"
-                        toggle={{ value: settings.crashReportsEnabled, onChange: setCrashReportsEnabled }}
-                    />
-                    <ListRow
-                        icon="shield"
-                        title="Privacy policy"
-                        chevron
-                        onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch(() => showSnackbar({ text: PRIVACY_POLICY_URL }))}
-                    />
-                    <ListRow
-                        icon="file-text"
-                        title="Open source licences"
-                        chevron
-                        onPress={() => setLicencesVisible(true)}
-                    />
-                </ListGroup>
-            </ScrollView>
+    // TV: while focus is in the right pane, only the chosen list row can take Left, so Left lands on
+    // it (not on whichever row is level, which would switch section).
+    const listTags = useRef(new Set<number>());
+    const [inList, setInList] = React.useState(true);
+    const noteListTag = useCallback((tag: number) => { listTags.current.add(tag); }, []);
+    React.useEffect(() => {
+        if (!IS_TV) { return; }
+        const sub = DeviceEventEmitter.addListener('onTvFocus', (id: number) => {
+            if (id >= 0) { setInList(listTags.current.has(id)); }
+        });
+        return () => sub.remove();
+    }, []);
+
+    const shake = shakeTestEnabled && (
+        <ShakeDetector
+            onShake={noop}
+            onThresholdHit={handleShakeTestHit}
+            mode="tuning"
+            shakeThreshold={settings.shakeThreshold}
+        />
+    );
+
+    return (
+        <View style={[styles.flex, { backgroundColor: colors.background }]}>
+            {shake}
+            {IS_TV ? (
+                <View style={[styles.tvRow, { paddingTop: insets.top + metrics.space.lg + metrics.overscanY }]}>
+                    <View style={styles.tvList}>
+                        <Text style={[type.title, styles.tvTitle, { color: colors.text }]} accessibilityRole="header">Settings</Text>
+                        {sections.map((s, i) => (
+                            <SectionRow
+                                key={s.key}
+                                id={s.key}
+                                title={s.title}
+                                chosen={s.key === current.key}
+                                focusable={inList || s.key === current.key}
+                                preferFocus={i === 0}
+                                onChoose={setActive}
+                                onTag={noteListTag}
+                            />
+                        ))}
+                    </View>
+                    <ScrollView key={current.key} style={styles.flex} contentContainerStyle={[styles.content, styles.contentTv, styles.tvBody]} keyboardShouldPersistTaps="handled">
+                        <SectionLabel title={current.title} />
+                        {current.body}
+                    </ScrollView>
+                </View>
+            ) : (
+                <View style={[styles.flex, { paddingTop: insets.top }]}>
+                    <ScrollView
+                        ref={scrollRef}
+                        contentContainerStyle={[styles.content, styles.contentPhone]}
+                        keyboardShouldPersistTaps="handled"
+                        stickyHeaderIndices={[1]}
+                        onScroll={onScroll}
+                        scrollEventThrottle={100}
+                        onScrollBeginDrag={() => { pinned.current = false; }}
+                    >
+                        <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">Settings</Text>
+                        <View
+                            style={[styles.chipBar, { backgroundColor: colors.background }]}
+                            onLayout={e => { barHeight.current = e.nativeEvent.layout.height; }}
+                        >
+                            <ScrollView ref={chipsRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipBarRow} keyboardShouldPersistTaps="handled">
+                                {sections.map(s => (
+                                    <View key={s.key} onLayout={e => { chipX.current[s.key] = e.nativeEvent.layout.x; }}>
+                                        <Chip label={s.title} selected={s.key === active} onPress={() => jumpTo(s.key)} />
+                                    </View>
+                                ))}
+                            </ScrollView>
+                        </View>
+                        {sections.map(s => (
+                            <View key={s.key} onLayout={e => { sectionY.current[s.key] = e.nativeEvent.layout.y; }}>
+                                <SectionLabel title={s.title} />
+                                {s.body}
+                            </View>
+                        ))}
+                    </ScrollView>
+                </View>
+            )}
 
             <Sheet visible={languageModalVisible} onClose={closeLanguages} title="Audio language" maxHeight={0.8}>
                 <View style={[styles.search, { backgroundColor: focusColors(colors, searchFocused).fill ?? colors.fill }]}>
@@ -866,6 +1030,16 @@ const styles = StyleSheet.create({
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: metrics.space.sm },
     // Chips stretch to fill each line, so a row of them spans the card like the theme switch.
     chipFill: { flexGrow: 1 },
+    contentPhone: { paddingTop: metrics.space.lg },
+    // Sticky under the title: edge to edge (cancels the content's gutter), so chips scroll off the screen edge.
+    chipBar: { marginHorizontal: -metrics.gutter, paddingVertical: metrics.space.sm },
+    chipBarRow: { paddingHorizontal: metrics.gutter, gap: metrics.space.sm },
+    tvRow: { flex: 1, flexDirection: 'row', paddingLeft: 48 },
+    tvList: { width: 260, gap: metrics.space.xs },
+    tvTitle: { marginBottom: metrics.space.md },
+    tvBody: { paddingLeft: 32, paddingTop: 0 },
+    tvSection: { height: 48, paddingHorizontal: 18, borderRadius: metrics.radius.md, justifyContent: 'center' },
+    bold: { fontWeight: '700' },
     swatchRow: { gap: metrics.space.xs },
     swatchRing: {
         width: metrics.touch,

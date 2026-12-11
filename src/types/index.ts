@@ -120,6 +120,7 @@ export interface AppSettings {
     onlineLyricsEnabled: boolean; // Fetch lyrics online via LRCLIB
     crashReportsEnabled: boolean; // After a crash, offer to email a report (ACRA)
     discoverLayout: 'rows' | 'wheel'; // TV Discover: rows of posters, or the wheel
+    lighterAnimations: boolean; // Calmer motion everywhere, as the system's "remove animations"
     discoverLayoutAsked: boolean; // TV: the "How should Discover look?" card has been answered
 }
 

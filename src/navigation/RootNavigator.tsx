@@ -8,7 +8,7 @@ import { useTheme } from '../hooks/useTheme';
 import { Feather } from '@react-native-vector-icons/feather';
 import { DeepLinkService } from '../services/DeepLinkService';
 import { StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native';
-import Animated, { Easing, interpolateColor, SharedValue, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, interpolateColor, ReducedMotionConfig, ReduceMotion, SharedValue, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { Button, DialogHost, Touchable, SnackbarHost, useSnackbarClearance } from '@/components/ui';
 import { ErrorBoundary } from '../../ErrorBoundary';
 import { SystemBars } from 'react-native-edge-to-edge';
@@ -439,6 +439,7 @@ interface RootNavigatorProps {
 export default function RootNavigator({ onReady }: RootNavigatorProps) {
     const hasCompletedOnboarding = useAppStore((state) => state.settings.hasCompletedOnboarding);
     const theme = useTheme();
+    const lighterAnimations = useAppStore((state) => state.settings.lighterAnimations);
     const navigationRef = useRef<NavigationContainerRef<RootStackParamList>>(null);
     useActivityBackButton(navigationRef, 'MainActivity');
 
@@ -542,6 +543,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
             }}
         >
             {/* The base of the bars stack: the player pushes its own entry and this returns when it leaves. */}
+            {lighterAnimations && <ReducedMotionConfig mode={ReduceMotion.Always} />}
             <SystemBars style={theme.dark ? 'light' : 'dark'} hidden={false} />
             <Stack.Navigator
                 screenOptions={{

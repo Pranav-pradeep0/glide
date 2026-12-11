@@ -59,6 +59,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     crashReportsEnabled: true,
     discoverLayout: 'rows',
     discoverLayoutAsked: false,
+    lighterAnimations: false,
 };
 
 export function migrateSettings(settings: AppSettings): AppSettings {
