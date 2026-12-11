@@ -10,7 +10,7 @@
  *
  * `onPlayer` switches to the always-dark player palette for overlays on video.
  */
-import React, { useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { useLessMotion } from '@/hooks/useLessMotion';
 import {
     ActivityIndicator,
@@ -90,7 +90,17 @@ interface TouchableProps extends Omit<PressableProps, 'style' | 'children'> {
 /** Pictures in PictureRows darken while another picture has the TV focus (board 3, the darker frame). */
 const PictureRowContext = React.createContext(false);
 /** The `tvFocus="picture"` touchable that has the TV focus, page-wide; '' for none. */
-const focusedPicture = makeMutable('');
+let focusedPicture = '';
+const pictureListeners = new Set<() => void>();
+function setFocusedPicture(id: string) {
+    if (id === focusedPicture) { return; }
+    focusedPicture = id;
+    pictureListeners.forEach(l => l());
+}
+function onPictureFocus(listener: () => void) {
+    pictureListeners.add(listener);
+    return () => { pictureListeners.delete(listener); };
+}
 
 /** Wrap a row of `tvFocus="picture"` touchables so they darken while another picture has focus. */
 export function PictureRow({ children }: { children: React.ReactNode }) {
@@ -137,7 +147,7 @@ export function Touchable({
         // Less motion: a picture still grows, at once.
         focus.value = lessMotionRef.current ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: motion.fadeIn });
         if (mode === 'picture') {
-            if (on) { focusedPicture.value = pictureId; } else if (focusedPicture.value === pictureId) { focusedPicture.value = ''; }
+            if (on) { setFocusedPicture(pictureId); } else if (focusedPicture === pictureId) { setFocusedPicture(''); }
         }
     }, [focus, mode, pictureId]);
     useEffect(() => {
@@ -148,12 +158,12 @@ export function Touchable({
             if (on !== focusedRef.current) { showFocus(on); }
             // The settled focus is the truth for the darkening too: on fast keys a stale focus event
             // can clear it after this picture already showed its focus.
-            else if (on && mode === 'picture') { focusedPicture.value = pictureId; }
+            else if (on && mode === 'picture') { setFocusedPicture(pictureId); }
         });
         return () => sub.remove();
     }, [showFocus, mode, pictureId]);
     // A focused picture that goes away (a list re-rendered) must not leave the others dark.
-    useEffect(() => () => { if (focusedPicture.value === pictureId) { focusedPicture.value = ''; } }, [pictureId]);
+    useEffect(() => () => { if (focusedPicture === pictureId) { setFocusedPicture(''); } }, [pictureId]);
     // TV: React Native has no D-pad long press. While focused, this view names itself to the
     // native remote, which sends OK held on it here (and drops the click its release would make).
     const holdRef = useRef(onLongPress);
@@ -180,11 +190,6 @@ export function Touchable({
     const animatedStyle = useAnimatedStyle(() => ({
         transform: [{ scale: (1 - (1 - scaleTo) * pressed.value) * (1 + (grow - 1) * focus.value) }],
     }));
-    // A black layer, not opacity: see-through pictures showed what lay behind them.
-    const shadeStyle = useAnimatedStyle(() => {
-        const shade = dims ? pictureShade(focusedPicture.value, pictureId) : 0;
-        return { opacity: lessMotion ? shade : withTiming(shade, { duration: motion.fadeIn }) };
-    });
     const tvFocused = focused && !!mode;
 
     return (
@@ -235,10 +240,23 @@ export function Touchable({
             ]}
         >
             {typeof children === 'function' ? children(tvFocused) : children}
-            {dims && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.shade, shadeStyle]} />}
+            {dims && <Shade pictureId={pictureId} lessMotion={lessMotion} />}
         </AnimatedPressable>
     );
 }
+
+/**
+ * A picture's darkening: a black layer, not opacity (see-through pictures showed what lay behind
+ * them). Plain React state, not an animated style: Reanimated handing settled values back to React
+ * raced with cards re-rendering on fast keys and left some pictures bright. A focus move re-renders
+ * only the two shades that change; the fade is a style transition React owns.
+ */
+const Shade = React.memo(function Shade({ pictureId, lessMotion }: { pictureId: string; lessMotion: boolean }) {
+    const shade = useSyncExternalStore(onPictureFocus, () => pictureShade(focusedPicture, pictureId));
+    return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.shade, { opacity: shade }, !lessMotion && SHADE_FADE]} />;
+});
+/** Reanimated's style transition (bigger TVs): the shade fades as the focus moves. */
+const SHADE_FADE = { transitionProperty: 'opacity', transitionDuration: motion.fadeIn } as const;
 
 // ---------------------------------------------------------------------------
 // IconButton

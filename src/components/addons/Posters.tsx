@@ -148,7 +148,7 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare, onEndReach
 }
 
 const Gap = () => <View style={{ width: GAP }} />;
-const DRAW_AHEAD = 960;
+const DRAW_AHEAD = 400;
 
 /** Grey tiles while a row loads. */
 export function SkeletonRow({ shape = 'poster', bare }: { shape?: PosterShape; bare?: boolean }) {

@@ -58,5 +58,10 @@
   },
   "jest": {
     "preset": "@react-native/jest-preset"
+  },
+  "reanimated": {
+    "staticFeatureFlags": {
+      "ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS": true
+    }
   }
 }

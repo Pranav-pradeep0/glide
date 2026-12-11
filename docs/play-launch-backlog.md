@@ -19,7 +19,8 @@ RN layer, competitor gap). Line numbers are from that date; re-check before edit
 - 3.3.0 tagged 2026-12-10 with `ADDONS_ENABLED = false` (main switched back on right after).
   The AAB is the tag run's workflow artifact; the owner uploads it to Closed testing from the
   phone with `release-notes/3.3.0.txt`. Production access not applied for yet: let testers use
-  3.3.0 for a few days, then apply, answering with dates, counts and the fixes.
+  3.3.0 (approved on Closed testing 2026-12-11, within ~1 h); owner applies 2026-12-12 with the
+  drafted answers (dates, tester count, real feedback; no addons).
 
 ## Earlier plan (state at 2026-12-01)
 
