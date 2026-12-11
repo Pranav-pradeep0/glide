@@ -16,12 +16,17 @@ export const SUBTITLE_MIN_HEIGHT_EXTRA = 8;
 export const SUBTITLE_MAX_OFFSET = 0.45;
 export const SUBTITLE_OUTLINE_OFFSET_Y = 1;
 
-export const subtitleMinHeight = (fontSize: number) =>
-    Math.round(fontSize * SUBTITLE_LINE_HEIGHT_RATIO) + SUBTITLE_MIN_HEIGHT_EXTRA;
+// Worklets: the Settings preview calls these on the UI thread while the size slider moves.
+export const subtitleMinHeight = (fontSize: number) => {
+    'worklet';
+    return Math.round(fontSize * SUBTITLE_LINE_HEIGHT_RATIO) + SUBTITLE_MIN_HEIGHT_EXTRA;
+};
 
 /** Pixel offset of the box centre below the screen centre, as the player computes it. */
-export const subtitleOffsetY = (playerH: number, ratio: number) =>
-    playerH * Math.max(-SUBTITLE_MAX_OFFSET, Math.min(SUBTITLE_MAX_OFFSET, ratio));
+export const subtitleOffsetY = (playerH: number, ratio: number) => {
+    'worklet';
+    return playerH * Math.max(-SUBTITLE_MAX_OFFSET, Math.min(SUBTITLE_MAX_OFFSET, ratio));
+};
 
 /**
  * The player scaled to a frame `frameW` wide: every player dp times `k` gives the preview's dp.
