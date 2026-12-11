@@ -34,6 +34,7 @@ import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navig
 import { TelegramService, useTelegramSaves } from '@/services/TelegramService';
 import { formatFileSize } from '@/utils/formatUtils';
 import { IS_TV } from '@/utils/tv';
+import { LayoutPreviews } from '@/components/addons/DiscoverLayoutPick';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MainTabParamList, RootStackParamList } from '@/types';
 import { useAlbums } from '@/hooks/useMediaService';
@@ -104,6 +105,8 @@ function SliderRow({ title, valueText, caption, tvStep, ...slider }: SliderProps
         </View>
     );
 }
+
+const LAYOUTS = [{ key: 'rows' as const, label: 'Rows' }, { key: 'wheel' as const, label: 'Wheel' }];
 
 function ChipRow({ title, children }: { title: string; children: React.ReactNode }) {
     const { colors } = useTheme();
@@ -643,6 +646,22 @@ export default function SettingsScreen() {
                 <ListGroup>
                     <AddonsRow onPress={() => navigation.navigate('Addons')} />
                 </ListGroup>
+                {IS_TV && <>
+                <SectionLabel title="Discover" />
+                <ListGroup>
+                    <ListRow
+                        title="Layout"
+                        caption="Rows of posters, or one row at a time on a wheel"
+                        trailing={<Segmented
+                            options={LAYOUTS}
+                            value={settings.discoverLayout}
+                            onChange={discoverLayout => updateSettings({ discoverLayout, discoverLayoutAsked: true })}
+                            style={styles.layoutPill}
+                        />}
+                    />
+                </ListGroup>
+                <LayoutPreviews value={settings.discoverLayout} />
+                </>}
                 </>}
 
                 <SectionLabel title="Storage" />
@@ -836,6 +855,7 @@ const styles = StyleSheet.create({
     gap: { marginTop: metrics.space.sm },
     regular: { fontWeight: '400' },
     tnum: { fontVariant: ['tabular-nums'] },
+    layoutPill: { width: 180 },
     block: {
         paddingHorizontal: metrics.space.lg,
         paddingVertical: metrics.space.md,

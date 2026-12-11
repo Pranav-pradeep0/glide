@@ -13,6 +13,7 @@ import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/compo
 import { ContinueCards, DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, TvSelectedTop, TV_ROW_TOP, selectedOf, type TvSelected } from '@/components/addons/DiscoverHero';
 import { runtimeOf } from '@/components/addons/TvSeries';
 import { TvDiscoverWheel } from '@/components/addons/TvDiscoverWheel';
+import { DiscoverLayoutCard, type DiscoverLayout } from '@/components/addons/DiscoverLayoutPick';
 import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { minutesLeft } from '@/utils/playbackResume';
 import { PosterRow, RowError, RowHeader, SkeletonRow, SkeletonRows, useOpenTitle } from '@/components/addons/Posters';
@@ -44,6 +45,9 @@ export default function DiscoverScreen() {
     const navigation = useNavigation<Nav>();
     const openTitle = useOpenTitle();
     const layout = useAppStore(s => s.settings.discoverLayout);
+    const layoutAsked = useAppStore(s => s.settings.discoverLayoutAsked);
+    const updateSettings = useAppStore(s => s.updateSettings);
+    const pickLayout = useCallback((discoverLayout: DiscoverLayout) => updateSettings({ discoverLayout, discoverLayoutAsked: true }), [updateSettings]);
     const active = useActiveAddons();
     const rows = useMemo(() => active && discoverRows(active), [active]);
     const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
@@ -322,6 +326,7 @@ export default function DiscoverScreen() {
                 )}
                 {zone === 'rows' && !wheel && <TvSelectedTop bind={bindSelect} />}
                 {moreSheet}
+                {!layoutAsked && !nothing && featured.length > 0 && <DiscoverLayoutCard onPick={pickLayout} />}
             </View>
         );
     }
