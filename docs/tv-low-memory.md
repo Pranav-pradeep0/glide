@@ -415,4 +415,20 @@ bench build, `scripts/mem-profile.sh` (rows in `reports/mem-profile.csv`):**
 - Render thread is now the limit: ~14 ms per frame (sync ~3.4, flush ~2.1, swap ~1.8, the rest is
   drawing). simpleperf is in the NDK (`ndk/28.2.13676358/simpleperf/bin/android/arm`) but needs a
   debuggable build on this Android 9 TV.
+- Later the same day (owner present; TV now at `192.168.1.34`):
+  - Darkening bug, root cause: Reanimated hands settled animated values back to React
+    (`FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS`); on fast keys a card's re-render put back a stale
+    shade. Turning that flag off fixed it but doubled Reanimated's per-frame work (90th 61 ms). Fix:
+    the shade is plain React state (a small store, `useSyncExternalStore`), its own memoized
+    component; a move re-renders only the two shades that change; the fade is a Reanimated style
+    transition. Every other touchable no longer runs a shade mapper. Verified on TV, phone unchanged.
+  - With it + Reanimated `ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS` + draw-ahead 400: row 13/20 ms
+    (22% janky), between rows 15/24; a held Right goes further than before. Staged, not committed:
+    the flag lives in package.json (owner to decide).
+  - Down on Discover's last row scrolled the page into its 300 dp bottom room (Android's own scroll,
+    the key was passed on), hiding the row under the still top. Fixed in TvRemoteModule (9f80a30).
+  - Still top picture now downloads on focus (Image.prefetch, disk only): shows ~1 s after a press.
+  - Open: Android 9's WebP decoder crashed once at launch (SIGSEGV in WebPRescalerImport on a Fresco
+    decode thread: the old libwebp's lazy init is not thread-safe). The still top shows the middle
+    band of a 16:9 backdrop in a 330 px strip, so heads get cut: owner wants the top kept (mock first).
 

@@ -9,8 +9,9 @@ gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
    thread" dominated: 14–22% janky vs ≤5%, docs/tv-low-memory.md §7); fix the biggest causes;
    measure again with gfxinfo. Part 1 done 2026-12-10 night (docs/tv-low-memory.md §7): the still
    top is the biggest cost, the poster darkening next; next is a trace with/without the still top,
-   then fix both, then Home. Part 2 done 2026-12-11 (§7): rest 0.7 s committed; next: fix the old
-   darkening bug (some posters stay bright after fast keys), then the Reanimated flag + draw-ahead 400, then Home.
+   then fix both, then Home. Part 2 done 2026-12-11 (§7): rest 0.7 s committed; darkening bug fixed and
+   staged with the Reanimated flag + draw-ahead 400 (owner decides on package.json); next: still-top
+   picture crop (mock first), WebP launch crash, then Home.
 2. Slow source testing: one refusing server keeps Recommended "still testing" 10+ s (2 tests per
    server). Wait for the owner's example.
 3. Phone screenshots of the latest build: Discover loading bones, subtitle tabs, PiP, keyboard in
