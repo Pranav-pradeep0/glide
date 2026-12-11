@@ -307,7 +307,7 @@ function FadeImage({ uri }: { uri: string }) {
     const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
     return (
         <Animated.View style={[StyleSheet.absoluteFill, fade]}>
-            <Image source={imageSource(uri)} resizeMethod="resize" resizeMode="cover" fadeDuration={0} onLoad={() => { shown.value = withTiming(1, { duration: 250 }); }} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />
+            <Image source={imageSource(uri)} resizeMethod="resize" resizeMode="cover" fadeDuration={0} onLoad={() => { shown.value = withTiming(1, { duration: 250 }); }} style={styles.stillPicture} accessibilityIgnoresInvertColors />
         </Animated.View>
     );
 }
@@ -401,6 +401,9 @@ const styles = StyleSheet.create({
     tvDots: { flexDirection: 'row', gap: 6, marginTop: 10 },
     hidden: { opacity: 0 },
     still: { position: 'absolute', top: 0, left: 0, right: 0, height: STILL_TOP, overflow: 'hidden' },
+    // Board 3 "keep the top part" (owner, 2026-12-11): the whole-width 16:9 picture from its top
+    // edge, the strip cutting its bottom, so heads stay in (it showed the middle band).
+    stillPicture: { position: 'absolute', top: 0, left: 0, right: 0, aspectRatio: 16 / 9 },
     stillText: { position: 'absolute', left: metrics.gutter, top: 56, width: 470, gap: 10 },
     stillName: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.5 },
     tvDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.4)' },
