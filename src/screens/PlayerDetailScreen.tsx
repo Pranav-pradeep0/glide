@@ -19,6 +19,7 @@ import { qualityOfSize } from '@/services/addons/mkv';
 import { RootStackParamList } from '../types';
 import { ImdbIcon } from '../components/VideoPlayer/PlayerIcons';
 import { joinMeta } from '@/components/VideoRow';
+import { Bones } from '@/components/Skeleton';
 import { Button, Gradient, IconButton, ResumeButton, Touchable } from '@/components/ui';
 import { metrics, type } from '@/theme/theme';
 import { RECAP_AVAILABLE } from '@/utils/constants';
@@ -46,10 +47,17 @@ export default function PlayerDetailScreen() {
     const { videoPath, videoName, albumName, bucketId, videoSort, startPosition, external, file } = route.params;
 
     const [movieDetails, setMovieDetails] = useState<OMDBResult | null>(null);
+    // The lookup has ended (found or not): until then the picture is a loader, never the frame grab.
+    const [lookedUp, setLookedUp] = useState(false);
     useEffect(() => {
+        let live = true;
+        setMovieDetails(null);
+        setLookedUp(false);
         ContentDetector.classify(videoName, true)
-            .then(c => { if (c.omdbData) { setMovieDetails(c.omdbData); } })
-            .catch(error => console.warn(`${LOG_PREFIX} Failed to load details:`, error));
+            .then(c => { if (live && c.omdbData) { setMovieDetails(c.omdbData); } })
+            .catch(error => console.warn(`${LOG_PREFIX} Failed to load details:`, error))
+            .finally(() => { if (live) { setLookedUp(true); } });
+        return () => { live = false; };
     }, [videoName]);
 
     // Where it stopped, as the player will resume it.
@@ -78,9 +86,27 @@ export default function PlayerDetailScreen() {
     const [plotClamped, setPlotClamped] = useState(false);
     const onPlotLayout = useCallback((lines: number) => { if (!plotOpen) { setPlotClamped(lines > 4); } }, [plotOpen]);
 
-    const poster = known(movieDetails?.Poster);
-    const { thumbnail } = useThumbnail(poster ? undefined : videoPath);
-    const picture = poster ? highRes(poster) : thumbnail ?? undefined;
+    // The poster, else (only once the lookup is over) the video's own frame. A poster that fails to load falls back to the frame.
+    const [badPoster, setBadPoster] = useState<string>();
+    const [shownPoster, setShownPoster] = useState<string>();
+    const posterUrl = known(movieDetails?.Poster);
+    const poster = posterUrl && posterUrl !== badPoster ? highRes(posterUrl) : undefined;
+    const { thumbnail, loading: thumbLoading } = useThumbnail(lookedUp && !poster ? videoPath : undefined);
+    const picture = poster ?? (lookedUp ? thumbnail ?? undefined : undefined);
+    const pictureLoading = !lookedUp || (poster ? shownPoster !== poster : !thumbnail && thumbLoading);
+    const pictureImage = !!picture && (
+        <Image
+            source={{ uri: picture }}
+            resizeMethod="resize"
+            resizeMode="cover"
+            style={StyleSheet.absoluteFill}
+            onLoad={poster ? () => setShownPoster(poster) : undefined}
+            onError={poster ? () => setBadPoster(posterUrl) : undefined}
+            accessibilityIgnoresInvertColors
+        />
+    );
+    // Over the picture while it isn't ready; Bones holds back 300 ms and pulses only when motion is on.
+    const loader = pictureLoading && <Bones style={[StyleSheet.absoluteFill, { backgroundColor: colors.fillStrong }]}><View /></Bones>;
     const title = movieDetails?.Title ?? videoName;
     const plot = known(movieDetails?.Plot);
     const imdbRating = known(movieDetails?.imdbRating);
@@ -122,7 +148,8 @@ export default function PlayerDetailScreen() {
         return (
             <View style={styles.flex}>
                 <View style={styles.tvPicture}>
-                    {!!picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                    {pictureImage}
+                    {loader}
                 </View>
                 <Gradient horizontal colors={['#000', '#000', 'rgba(0,0,0,0.85)', 'rgba(0,0,0,0.25)', 'rgba(0,0,0,0)']} locations={[0, 0.19, 0.32, 0.62, 0.8]} style={StyleSheet.absoluteFill} pointerEvents="none" />
                 <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.85)']} locations={[0.6, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
@@ -159,8 +186,9 @@ export default function PlayerDetailScreen() {
         <View style={[styles.flex, { backgroundColor: colors.background }]}>
             <ScrollView contentContainerStyle={{ paddingBottom: metrics.space.xxl + insets.bottom }} showsVerticalScrollIndicator={false}>
                 <View style={{ height: Math.min(width * 470 / 390, 560, height), backgroundColor: colors.surfaceVariant }}>
-                    {!!picture && <Image source={{ uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
-                    {!picture && <View style={styles.placeholder}><Feather name="film" size={48} color={colors.textTertiary} /></View>}
+                    {pictureImage}
+                    {loader}
+                    {!picture && !pictureLoading && <View style={styles.placeholder}><Feather name="film" size={48} color={colors.textTertiary} /></View>}
                     <Gradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.85)', '#000']} locations={[0, 0.22, 0.45, 0.8, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
                     <View style={styles.name}>
                         <Text style={styles.title} accessibilityRole="header">{title}</Text>
