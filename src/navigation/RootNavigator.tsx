@@ -716,6 +716,13 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                 />
                             </>
                         )}
+                        {!IS_TV && (
+                            <Stack.Screen
+                                name="SubtitleEditor"
+                                getComponent={() => require('@/screens/SubtitleEditorScreen').default}
+                                options={{ animation: 'fade', animationDuration: 150 }}
+                            />
+                        )}
                         {/* Dev screen; release builds have no HapticsLab native module. */}
                         {__DEV__ && (
                             <Stack.Screen

@@ -106,6 +106,10 @@ class VideoOrientationModule(reactContext: ReactApplicationContext) : ReactConte
         }
     }
 
+    /** Landscape either way up, regardless of the sensor's portrait reading (the subtitle editor). */
+    @ReactMethod
+    fun lockLandscape(activityName: String) = request(activityName) { ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+
     /** Back to UNSPECIFIED: the system decides, usually following its own setting. */
     @ReactMethod
     fun release(activityName: String) = request(activityName) { ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }

@@ -26,6 +26,11 @@ export const VideoOrientationService = {
         VideoOrientation.disableAuto(activityName);
     },
 
+    /** Landscape only (either way up), whatever the device is held like. */
+    lockLandscape: (activityName: string) => {
+        VideoOrientation.lockLandscape(activityName);
+    },
+
     /** Camera cutout rects in dp, window coordinates. */
     getCutoutRects: async (): Promise<CutoutRect[] | null> => VideoOrientation.getCutoutRects(),
 

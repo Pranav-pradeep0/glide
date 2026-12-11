@@ -6,17 +6,15 @@ import {
     ScrollView,
     FlatList,
     TextInput,
-    Image,
     useWindowDimensions,
     Linking,
     DeviceEventEmitter,
     ScrollViewInstance,
 } from 'react-native';
-import Slider from '@react-native-community/slider';
-import { DEFAULT_APP_SETTINGS, HAPTIC_PRESETS, HAPTIC_STRENGTH_MIN, hapticPresetAt, SUBTITLE_FONT_FAMILY, useAppStore } from '../store/appStore';
+import { DEFAULT_APP_SETTINGS, HAPTIC_PRESETS, HAPTIC_STRENGTH_MIN, hapticPresetAt, useAppStore } from '../store/appStore';
 import { useVideoHistoryStore } from '../store/videoHistoryStore';
 import { useTheme } from '../hooks/useTheme';
-import { ADDONS_ENABLED, PRIVACY_POLICY_URL, SUBTITLE_COLORS } from '../utils/constants';
+import { ADDONS_ENABLED, PRIVACY_POLICY_URL } from '../utils/constants';
 import { shownAddons, useAddonStore } from '@/store/addonStore';
 import { FileService } from '@/services/FileService';
 import { LANGUAGES } from '@/utils/languages';
@@ -27,7 +25,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { SharedValue, runOnJS, useAnimatedScrollHandler, useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useLessMotion } from '@/hooks/useLessMotion';
 import { LicencesSheet } from '@/components/LicencesSheet';
-import { TvStepper } from '@/components/ui/TvStepper';
+import { SliderRow, ChipRow, SubtitleControls, SubtitleSample, RESET_LABEL, useFontSizeSV } from '@/components/settings/SubtitleControls';
 import { Chip, focusColors, groupItemStyle, IconButton, ListGroup, ListRow, SectionLabel, Segmented, Sheet, showDialog, showSnackbar, Touchable } from '@/components/ui';
 import { metrics, type } from '@/theme/theme';
 import { AppSettings, ShakeAction, ThemeMode } from '../types';
@@ -38,20 +36,11 @@ import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navig
 import { TelegramService, useTelegramSaves } from '@/services/TelegramService';
 import { formatFileSize } from '@/utils/formatUtils';
 import { IS_TV } from '@/utils/tv';
-import {
-    SUBTITLE_LINE_HEIGHT_RATIO,
-    SUBTITLE_MAX_WIDTH,
-    SUBTITLE_OUTLINE_OFFSET_Y,
-    subtitleMinHeight,
-    subtitlePreviewGeometry,
-} from '@/utils/subtitleGeometry';
 import { LayoutPreviews } from '@/components/addons/DiscoverLayoutPick';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MainTabParamList, RootStackParamList } from '@/types';
 import { useAlbums } from '@/hooks/useMediaService';
 import { useHiddenFolders } from '@/storage/prefs';
-
-const AnimatedText = Animated.createAnimatedComponent(Text);
 
 // Phone: once the chips have scrolled away, a column of section icons keeps the jump (board settings-phone-rail).
 const RAIL_W = 56;
@@ -74,194 +63,38 @@ const RailButton = React.memo(function RailButton({ id, title, lit, onJump }: { 
     );
 });
 const noop = () => {};
-const PREVIEW_STILL = require('../assets/subtitle-preview.jpg');
-
-const RESET_LABEL = 'Reset to default';
-
-const SUBTITLE_STYLES = [
-    { key: 'none', label: 'None' },
-    { key: 'outline', label: 'Outline' },
-    { key: 'box', label: 'Box' },
-] as const;
-
 const THEME_MODES: { key: ThemeMode; label: string }[] = [
     { key: 'system', label: 'Device' },
     { key: 'light', label: 'Light' },
     { key: 'dark', label: 'Dark' },
 ];
 
-// ---------------------------------------------------------------------------
-// Rows the kit does not cover: a slider with its label, and a row of chips.
-
-type SliderProps = React.ComponentProps<typeof Slider>;
-
-function SliderRow({ title, valueText, caption, tvStep, ...slider }: SliderProps & {
-    title: string;
-    valueText?: string;
-    caption?: string;
-    /** TV step where the slider has none (continuous). */
-    tvStep?: number;
-}) {
-    const { colors } = useTheme();
-    const { minimumValue = 0, maximumValue = 1, step, value = minimumValue, onValueChange, onSlidingComplete } = slider;
-    return (
-        <View style={styles.block}>
-            <View style={styles.blockHeader}>
-                <View style={styles.flex}>
-                    <Text style={[type.row, styles.regular, { color: colors.text }]}>{title}</Text>
-                    {!!caption && <Text style={[type.caption, { color: colors.textSecondary }]}>{caption}</Text>}
-                </View>
-                {/* TV: the D-pad can't drag a slider, so the value gets − and + buttons instead. */}
-                {IS_TV ? (
-                    <TvStepper
-                        value={value}
-                        min={minimumValue}
-                        max={maximumValue}
-                        step={tvStep ?? step ?? 1}
-                        format={() => valueText ?? String(value)}
-                        onChange={v => {
-                            onValueChange?.(v);
-                            onSlidingComplete?.(v);
-                        }}
-                        accessibilityLabel={title}
-                    />
-                ) : !!valueText && <Text style={[type.body, styles.tnum, { color: colors.textSecondary }]}>{valueText}</Text>}
-            </View>
-            {!IS_TV && <Slider
-                style={styles.slider}
-                accessibilityLabel={title}
-                minimumTrackTintColor={colors.primary}
-                maximumTrackTintColor={colors.fillStrong}
-                thumbTintColor={colors.primary}
-                {...slider}
-            />}
-        </View>
-    );
-}
-
 const LAYOUTS = [{ key: 'rows' as const, label: 'Rows' }, { key: 'wheel' as const, label: 'Wheel' }];
 
-function ChipRow({ title, children }: { title: string; children: React.ReactNode }) {
-    const { colors } = useTheme();
-    return (
-        <View style={styles.block}>
-            <Text style={[type.row, styles.regular, { color: colors.text }]}>{title}</Text>
-            {children}
-        </View>
-    );
-}
-
-// ---------------------------------------------------------------------------
-
-// Local state so dragging only re-renders this slider; the preview follows via the shared value.
-const FontSizeSliderControl = React.memo(({ fontSizeSV, onFinalChange }: {
-    fontSizeSV: SharedValue<number>;
-    onFinalChange: (size: number) => void;
-}) => {
-    const [displaySize, setDisplaySize] = React.useState(fontSizeSV.value);
-    return (
-        <SliderRow
-            title="Size"
-            caption={IS_TV ? undefined : 'Pinch subtitles in the player to resize'}
-            valueText={`${Math.round(displaySize)} px`}
-            minimumValue={12}
-            maximumValue={40}
-            tvStep={2}
-            value={displaySize}
-            onValueChange={(val) => {
-                fontSizeSV.value = val;
-                setDisplaySize(val);
-            }}
-            onSlidingComplete={(val) => onFinalChange(Math.round(val))}
-        />
-    );
-});
-
-function toRgba(hex: string, opacity: number) {
-    const channel = (i: number) => parseInt(hex.slice(i, i + 2), 16);
-    return `rgba(${channel(1)}, ${channel(3)}, ${channel(5)}, ${opacity})`;
-}
-
-// The still is 2.4:1 (3840x1600 original, stored 960 wide).
-const PREVIEW_STILL_ASPECT = 960 / 400;
-
-/**
- * A miniature of the player: the screen as full-screen landscape (long side first), the still
- * letterboxed in it, the subtitle drawn as SubtitleOverlay does with every dp times
- * k = frame width / player width. Only the slider's shared value moves while dragging.
- */
-const SubtitlePreviewSection = React.memo(({ fontSizeSV, settings }: {
+// The Settings card: a miniature of the player (the screen as full-screen landscape, long side
+// first) with the still and the subtitle drawn by SubtitleSample at k = frame width / player width.
+const SubtitlePreviewSection = React.memo(({ fontSizeSV, settings, flush }: {
     fontSizeSV: SharedValue<number>;
     settings: AppSettings;
+    flush?: boolean;
 }) => {
     const { width: winW, height: winH } = useWindowDimensions();
     const [frameW, setFrameW] = React.useState(0);
-    const playerW = Math.max(winW, winH);
-    const playerH = Math.min(winW, winH);
-    const g = subtitlePreviewGeometry(playerW, playerH, frameW, settings.subtitlePositionLandscape);
-
-    // The scale lives in a shared value so the UI thread always has the measured one (before the
-    // frame is measured k is 0, and Android refuses a text size of 0).
-    const kSV = useSharedValue(g.k);
-    React.useEffect(() => { kSV.value = g.k; }, [g.k, kSV]);
-    const textStyle = useAnimatedStyle(() => {
-        const size = Math.max(1, fontSizeSV.value * kSV.value);
-        return { fontSize: size, lineHeight: size * SUBTITLE_LINE_HEIGHT_RATIO };
-    });
-    const boxStyle = useAnimatedStyle(() => ({ minHeight: subtitleMinHeight(fontSizeSV.value) * kSV.value }));
-
-    const outlined = settings.subtitleEdgeStyle !== 'none';
-    const boxColor = settings.subtitleBackgroundColor === 'transparent'
-        ? 'transparent'
-        : toRgba(settings.subtitleBackgroundColor, settings.subtitleBackgroundOpacity);
-
     return (
-        <View style={styles.block}>
+        <View style={flush ? undefined : styles.block}>
             <View
                 style={styles.previewFrame}
                 onLayout={e => setFrameW(e.nativeEvent.layout.width)}
                 accessibilityLabel="Subtitle preview"
             >
                 {frameW > 0 && (
-                    <View style={{ width: frameW, height: g.frameH, backgroundColor: '#000' }}>
-                        <Image
-                            source={PREVIEW_STILL}
-                            // Exact size, no resizeMethod: "resize" cropped this bundled still on Android.
-                            style={{ width: frameW, height: g.frameH }}
-                            resizeMode="contain"
-                        />
-                        <View style={[styles.previewLayer, { paddingHorizontal: g.sideMargin, transform: [{ translateY: g.offsetY }] }]}>
-                            <Animated.View style={[
-                                {
-                                    backgroundColor: boxColor,
-                                    paddingHorizontal: g.padX,
-                                    paddingVertical: g.padY,
-                                    borderRadius: g.radius,
-                                    maxWidth: `${SUBTITLE_MAX_WIDTH * 100}%`,
-                                    justifyContent: 'center',
-                                },
-                                boxStyle,
-                            ]}>
-                                <AnimatedText numberOfLines={4} style={[
-                                    styles.previewText,
-                                    {
-                                        color: settings.subtitleColor,
-                                        fontWeight: String(settings.subtitleFontWeight) as any,
-                                        fontFamily: settings.subtitleFontFamily || 'Roboto',
-                                        letterSpacing: g.letterSpacing,
-                                    },
-                                    outlined && settings.subtitleOutlineWidth > 0 && {
-                                        textShadowColor: '#000000',
-                                        textShadowOffset: { width: 0, height: SUBTITLE_OUTLINE_OFFSET_Y * g.k },
-                                        textShadowRadius: settings.subtitleOutlineWidth * g.k,
-                                    },
-                                    textStyle,
-                                ]}>
-                                    This is a subtitle preview
-                                </AnimatedText>
-                            </Animated.View>
-                        </View>
-                    </View>
+                    <SubtitleSample
+                        fontSizeSV={fontSizeSV}
+                        settings={settings}
+                        frameW={frameW}
+                        playerW={Math.max(winW, winH)}
+                        playerH={Math.min(winW, winH)}
+                    />
                 )}
             </View>
         </View>
@@ -320,7 +153,6 @@ export default function SettingsScreen() {
     const updateSettings = useAppStore((state) => state.updateSettings);
     const toggleHaptics = useAppStore((state) => state.toggleHaptics);
     const setHapticStrength = useAppStore((state) => state.setHapticStrength);
-    const resetSubtitleSettings = useAppStore((state) => state.resetSubtitleSettings);
     const setCrashReportsEnabled = useAppStore((state) => state.setCrashReportsEnabled);
     const clearAllHistory = useVideoHistoryStore((state) => state.clearAllHistory);
     const [languageModalVisible, setLanguageModalVisible] = React.useState(false);
@@ -335,12 +167,7 @@ export default function SettingsScreen() {
     const [searchFocused, setSearchFocused] = React.useState(false);
     const [shakeTestEnabled, setShakeTestEnabled] = React.useState(false);
 
-    const fontSizeSV = useSharedValue(settings.subtitleFontSize);
-    // Stable, so the memoised slider below skips the screen's re-renders.
-    const setSubtitleFontSize = useCallback((subtitleFontSize: number) => updateSettings({ subtitleFontSize }), [updateSettings]);
-    React.useEffect(() => {
-        fontSizeSV.value = settings.subtitleFontSize;
-    }, [settings.subtitleFontSize, fontSizeSV]);
+    const fontSizeSV = useFontSizeSV(settings.subtitleFontSize);
 
     const filteredLanguages = React.useMemo(() => {
         const query = searchQuery.toLowerCase();
@@ -457,18 +284,6 @@ export default function SettingsScreen() {
             ]
         );
     }
-
-    function selectSubtitleStyle(key: typeof SUBTITLE_STYLES[number]['key']) {
-        if (key === 'box') {
-            updateSettings({ subtitleBackgroundColor: '#000000', subtitleEdgeStyle: 'none' });
-        } else {
-            updateSettings({ subtitleBackgroundColor: 'transparent', subtitleEdgeStyle: key });
-        }
-    }
-
-    const subtitleStyle = settings.subtitleEdgeStyle === 'outline'
-        ? 'outline'
-        : settings.subtitleBackgroundColor !== 'transparent' ? 'box' : 'none';
 
     function closeLanguages() {
         setLanguageModalVisible(false);
@@ -683,101 +498,32 @@ export default function SettingsScreen() {
         </>
     ) },
         ] : []),
-    { key: 'subtitles', title: 'Subtitles', body: (
+    { key: 'subtitles', title: 'Subtitles', body: IS_TV ? (
         <>
             <ListGroup>
                 <SubtitlePreviewSection fontSizeSV={fontSizeSV} settings={settings} />
-                <ChipRow title="Font">
-                    <View style={styles.chips}>
-                        {[
-                            { key: SUBTITLE_FONT_FAMILY, label: 'Atkinson Hyperlegible' },
-                            { key: 'sans-serif', label: 'System' },
-                        ].map((opt) => (
-                            <Chip
-                                style={styles.chipFill}
-                                key={opt.key}
-                                label={opt.label}
-                                selected={settings.subtitleFontFamily === opt.key}
-                                onPress={() => updateSettings({ subtitleFontFamily: opt.key })}
-                            />
-                        ))}
-                    </View>
-                </ChipRow>
-                <FontSizeSliderControl fontSizeSV={fontSizeSV} onFinalChange={setSubtitleFontSize} />
-                <SliderRow
-                    title="Weight"
-                    valueText={String(Math.round(settings.subtitleFontWeight))}
-                    minimumValue={300}
-                    maximumValue={900}
-                    step={100}
-                    value={settings.subtitleFontWeight}
-                    onValueChange={subtitleFontWeight => updateSettings({ subtitleFontWeight })}
-                />
-                <ChipRow title="Colour">
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatchRow}>
-                        {SUBTITLE_COLORS.map(color => {
-                            const selected = settings.subtitleColor === color.value;
-                            return (
-                                <Touchable
-                                    key={color.value}
-                                    onPress={() => updateSettings({ subtitleColor: color.value })}
-                                    scaleTo={0.9}
-                                    // A colour, not a control: it grows, its ring says which is chosen.
-                                    tvFocus="picture"
-                                    accessibilityRole="button"
-                                    accessibilityLabel={color.name}
-                                    accessibilityState={{ selected }}
-                                    style={[styles.swatchRing, selected && { borderColor: colors.primary }]}
-                                >
-                                    <View style={[styles.swatch, { backgroundColor: color.value, borderColor: colors.border }]} />
-                                </Touchable>
-                            );
-                        })}
-                    </ScrollView>
-                </ChipRow>
-                <ChipRow title="Style">
-                    <View style={styles.chips}>
-                        {SUBTITLE_STYLES.map(opt => (
-                            <Chip
-                                style={styles.chipFill}
-                                key={opt.key}
-                                label={opt.label}
-                                selected={subtitleStyle === opt.key}
-                                onPress={() => selectSubtitleStyle(opt.key)}
-                            />
-                        ))}
-                    </View>
-                </ChipRow>
-                {settings.subtitleEdgeStyle === 'outline' && (
-                    <SliderRow
-                        title="Outline width"
-                        valueText={settings.subtitleOutlineWidth.toFixed(1)}
-                        minimumValue={0.5}
-                        maximumValue={6}
-                        tvStep={0.5}
-                        value={settings.subtitleOutlineWidth}
-                        onValueChange={subtitleOutlineWidth => updateSettings({ subtitleOutlineWidth })}
-                    />
-                )}
-                {settings.subtitleBackgroundColor !== 'transparent' && (
-                    <SliderRow
-                        title="Background opacity"
-                        valueText={`${Math.round(settings.subtitleBackgroundOpacity * 100)}%`}
-                        minimumValue={0}
-                        maximumValue={1}
-                        tvStep={0.1}
-                        value={settings.subtitleBackgroundOpacity}
-                        onValueChange={subtitleBackgroundOpacity => updateSettings({ subtitleBackgroundOpacity })}
-                    />
-                )}
-                <ListRow
-                    icon="rotate-ccw"
-                    title={RESET_LABEL}
-                    caption="Subtitle appearance"
-                    onPress={resetSubtitleSettings}
-                />
+                <SubtitleControls fontSizeSV={fontSizeSV} />
             </ListGroup>
         </>
+    ) : (
+        // Phone: one picture card; it and its expand button open the editor.
+        <View>
+            <Touchable
+                accessible={false}
+                scaleTo={1}
+                onPress={() => navigation.navigate('SubtitleEditor')}
+                style={styles.subCard}
+            >
+                <SubtitlePreviewSection fontSizeSV={fontSizeSV} settings={settings} flush />
+            </Touchable>
+            <Touchable
+                onPress={() => navigation.navigate('SubtitleEditor')}
+                accessibilityLabel="Customise subtitles"
+                style={styles.subExpand}
+            >
+                <Feather name="maximize-2" size={18} color="#FFFFFF" />
+            </Touchable>
+        </View>
     ) },
         ...(!IS_TV ? [
     { key: 'music', title: 'Music', body: (
@@ -1184,8 +930,12 @@ const styles = StyleSheet.create({
         borderWidth: StyleSheet.hairlineWidth,
     },
     previewFrame: { borderRadius: metrics.radius.md, overflow: 'hidden', alignItems: 'center' },
-    previewLayer: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
-    previewText: { textAlign: 'center', includeFontPadding: false },
+    // Phone card: the picture with the expand button over its top-right corner.
+    subCard: { borderRadius: metrics.radius.lg, overflow: 'hidden' },
+    subExpand: {
+        position: 'absolute', top: metrics.space.sm, right: metrics.space.sm, width: 36, height: 36,
+        borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    },
     search: {
         flexDirection: 'row',
         alignItems: 'center',
