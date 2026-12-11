@@ -264,13 +264,22 @@ export function TvSelectedTop({ bind }: { bind: (set: (s: TvSelected) => void) =
     useEffect(() => bind(setSel), [bind]);
     // The pictures shown: the last one over the one before, fading in once loaded.
     const [layers, setLayers] = useState<string[]>([]);
+    // The shown picture fades out as soon as the selection moves on, so the top never shows one
+    // title's words over another's picture while the next one waits and loads.
+    const old = useSharedValue(1);
+    const oldStyle = useAnimatedStyle(() => ({ opacity: old.value }));
+    // Back to shown only once the new picture has replaced the old one (it fades in by itself):
+    // set before, the old one flashed back for a frame.
+    useEffect(() => { old.value = 1; }, [layers, old]);
     const uri = sel?.picture;
     const shownOnce = useRef(false);
     useEffect(() => {
         if (!uri) { return; }
         // Downloaded at once (to disk only, no decode): when the rest ends it is there, not fetched then.
         Image.prefetch(uri).catch(() => {});
-        const put = () => setLayers(l => (l[l.length - 1] === uri ? l : [...l.slice(-1), uri]));
+        const put = () => setLayers(l => (l[l.length - 1] === uri ? l : [uri]));
+        // Back on the picture already loaded: it fades back; another: the shown one fades out.
+        old.value = withTiming(layers[layers.length - 1] === uri ? 1 : 0, { duration: 150 });
         // The first one at once: the top shouldn't open empty.
         if (!shownOnce.current) { shownOnce.current = true; put(); return; }
         const t = setTimeout(put, REST_MS);
@@ -278,7 +287,7 @@ export function TvSelectedTop({ bind }: { bind: (set: (s: TvSelected) => void) =
     }, [uri]);
     return (
         <View style={[styles.still, { backgroundColor: colors.background }]} pointerEvents="none">
-            {layers.map(u => <FadeImage key={u} uri={u} />)}
+            <Animated.View style={[StyleSheet.absoluteFill, oldStyle]}>{layers.map(u => <FadeImage key={u} uri={u} />)}</Animated.View>
             <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.82)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0)']} locations={[0, 0.3, 0.62, 0.82]} style={StyleSheet.absoluteFill} />
             <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)', colors.background]} locations={[0.4, 0.7, 1]} style={StyleSheet.absoluteFill} />
             {sel && (
