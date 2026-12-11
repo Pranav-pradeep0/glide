@@ -36,6 +36,13 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
         private const val EARLY_STOP_Z = 13.0
         private const val CLIP_CACHE_FILES = 300
 
+        /** Heard audio: stretches shorter than this are skipped; this much and this many cues are needed at all. */
+        private const val HEARD_MIN_STRETCH_S = 30.0
+        private const val HEARD_MIN_S = 120.0
+        private const val HEARD_MIN_CUES = 20
+        /** Below this span of the film, only ratio 1 is accepted. */
+        private const val HEARD_RATIO_SPAN_S = 600.0
+
         /** YAMNet's Speech score among a sound window's [HapticSounds.KEPT] scores. */
         private val SPEECH = HapticSounds.KEPT.indexOf(HapticSounds.SPEECH)
     }
@@ -78,30 +85,7 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
             if (rate != meterRate) { done = true; return }
             if (actualStartUs == null) actualStartUs = ptsUs + first * 1_000_000L / rate
 
-            val centre = channels == 6 || channels == 8
-            if (isFloat) {
-                val buf = data.asFloatBuffer()
-                for (f in first until last) {
-                    val base = f * channels
-                    val s = if (centre) buf.get(base + 2).toDouble() else {
-                        var sum = 0.0
-                        for (c in 0 until channels) sum += buf.get(base + c)
-                        sum / channels
-                    }
-                    m.add(s.coerceIn(-1.0, 1.0))
-                }
-            } else {
-                val buf = data.asShortBuffer()
-                for (f in first until last) {
-                    val base = f * channels
-                    val s = if (centre) buf.get(base + 2) / 32768.0 else {
-                        var sum = 0.0
-                        for (c in 0 until channels) sum += buf.get(base + c)
-                        sum / channels / 32768.0
-                    }
-                    m.add(s)
-                }
-            }
+            PcmMixdown.feed(m, data, first, last, channels, isFloat)
             if (last < frames || ptsUs + durUs >= endUs) done = true
         }
 
@@ -274,6 +258,51 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
                 })
             } catch (_: NoAudio) {
                 promise.reject("E_NO_AUDIO", "No decodable audio in this video")
+            } catch (t: Throwable) {
+                promise.reject("E_ALIGN", t.message ?: "Alignment error", t)
+            }
+        }
+    }
+
+    /** Listening to the player ([HeardAudio]) on or off; off keeps what was heard. */
+    @ReactMethod
+    fun setHeardArmed(armed: Boolean) {
+        HeardAudio.current?.armed = armed
+    }
+
+    /**
+     * [alignVideo] on the audio the player has already played ([HeardAudio]): nothing is downloaded
+     * again, so it works for any source. Rejects E_NO_AUDIO when nothing was heard (or the audio is
+     * passthrough) and E_TOO_LITTLE when the stretches heard cannot settle it yet.
+     */
+    @ReactMethod
+    fun alignHeard(starts: ReadableArray, ends: ReadableArray, positionS: Double, promise: Promise) {
+        BackgroundWork.submitLong(promise) {
+            try {
+                val s = DoubleArray(starts.size()) { starts.getDouble(it) }
+                val e = DoubleArray(ends.size()) { ends.getDouble(it) }
+                val all = HeardAudio.current?.heard().orEmpty()
+                if (all.isEmpty()) return@submitLong promise.reject("E_NO_AUDIO", "Nothing heard yet")
+                // Overlaps (the viewer went back over the same minutes) would count one dialogue twice.
+                var until = Double.NEGATIVE_INFINITY
+                val clips = all.sortedBy { it.startS }.filter { it.energy.size * SubtitleAligner.FRAME_S >= HEARD_MIN_STRETCH_S }
+                    .filter { c -> (c.startS >= until).also { if (it) until = c.startS + c.energy.size * SubtitleAligner.FRAME_S } }
+                val heardS = clips.sumOf { it.energy.size * SubtitleAligner.FRAME_S }
+                val spanS = clips.lastOrNull()?.let { it.startS + it.energy.size * SubtitleAligner.FRAME_S - clips.first().startS } ?: 0.0
+                val cues = s.indices.count { i -> clips.any { s[i] >= it.startS && s[i] <= it.startS + it.energy.size * SubtitleAligner.FRAME_S } }
+                if (clips.size < 2 || heardS < HEARD_MIN_S || cues < HEARD_MIN_CUES) return@submitLong promise.reject("E_TOO_LITTLE", "Heard too little")
+                // A frame-rate ratio is told apart from a plain delay by how the error grows over the film;
+                // a short stretch cannot show that, so only the plain delay is trusted.
+                val ratios = if (spanS < HEARD_RATIO_SPAN_S) doubleArrayOf(1.0) else SubtitleAligner.RATIOS
+                val result = SubtitleAligner.align(clips, s, e, positionS, ratios)
+                android.util.Log.w(NAME, "auto-sync heard: stretches=${clips.size} heard=${heardS.toInt()}s span=${spanS.toInt()}s cues=$cues/${s.size} $result")
+                if (result == null) return@submitLong promise.resolve(null)
+                promise.resolve(Arguments.createMap().apply {
+                    putDouble("delayMs", result.delayS * 1000)
+                    putDouble("ratio", result.ratio)
+                    putDouble("peakZ", result.peakZ)
+                    putDouble("runnerUp", result.runnerUp)
+                })
             } catch (t: Throwable) {
                 promise.reject("E_ALIGN", t.message ?: "Alignment error", t)
             }

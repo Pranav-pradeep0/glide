@@ -155,6 +155,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     private var levelerEnabled = false
     private var leveler: VolumeLeveler? = null
     private var levelerSink: LevelerAudioSink? = null
+    private var heardAudio: HeardAudio? = null
     private var haptics: HapticPerformer? = null
     private var hapticCues: List<HapticMeaning.Cue> = emptyList()
     private var hapticPreset = HapticDirector.Preset.CINEMATIC
@@ -1176,6 +1177,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         val delayProcessor = AudioDelayProcessor().also { it.delayMs = delayInContentMs() }
         audioDelayProcessor = delayProcessor
         val levelerProcessor = VolumeLeveler().also { it.enabled = levelerEnabled }
+        val heardProcessor = HeardAudio().also { HeardAudio.current = it; heardAudio = it }
         leveler = levelerProcessor
         val renderers = object : DefaultRenderersFactory(context) {
             // Custom processors only run on the 16-bit path: float output would skip both.
@@ -1187,10 +1189,10 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
                 DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                    .setAudioProcessors(arrayOf(levelerProcessor, delayProcessor))
+                    .setAudioProcessors(arrayOf(heardProcessor, levelerProcessor, delayProcessor))
                     .build(),
                 levelerProcessor,
-            ).also { levelerSink = it }
+            ).also { it.heard = heardProcessor; levelerSink = it }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
@@ -1319,6 +1321,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         // Resume is an argument, not a seek: no start-time resolver, no correction pass.
         p.setMediaItem(buildMediaItem(uri), startPositionMs)
         haptics?.open(uri)
+        heardAudio?.clear()
         p.prepare()
 
         // The session describes this player directly -- no adapter mirroring its state.
@@ -1335,6 +1338,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         audioDelayProcessor = null
         leveler = null
         levelerSink = null
+        heardAudio?.let { if (HeardAudio.current === it) HeardAudio.current = null }
+        heardAudio = null
         haptics?.close()
         credits?.cancel()
         credits = null

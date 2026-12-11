@@ -532,6 +532,20 @@ class LevelerAudioSink(private val sink: AudioSink, private val leveler: VolumeL
         sink.reset()
     }
 
+    /** [HeardAudio]'s clock: the content time of each buffer, from the codec's own timestamps. */
+    internal var heard: HeardAudio? = null
+    private var streamOffsetUs = 0L
+
+    override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {
+        streamOffsetUs = outputStreamOffsetUs
+        sink.setOutputStreamOffsetUs(outputStreamOffsetUs)
+    }
+
+    override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+        heard?.stamp(presentationTimeUs - streamOffsetUs)
+        return sink.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+    }
+
     /**
      * Playback thread only. Re-runs the last configure when the leveler's output layout no
      * longer matches its switch. The caller seeks to the current position right after, so the

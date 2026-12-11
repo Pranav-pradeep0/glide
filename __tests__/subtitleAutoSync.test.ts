@@ -3,7 +3,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 // Only the renderer half of SubtitleHtmlParser needs reanimated; cue lookup does not.
 jest.mock('react-native-reanimated', () => ({ __esModule: true, default: { Text: 'Text' } }));
 
-import { chooseClips, CLIP_S, interpret, isSpeechCue } from '../src/services/SubtitleAutoSync';
+import { chooseClips, CLIP_S, interpret, isSpeechCue, streamRunDue } from '../src/services/SubtitleAutoSync';
 import { SubtitleSyncService } from '../src/services/SubtitleSyncService';
 import { SubtitleParser } from '../src/utils/SubtitleParser';
 import { describeAutoSync } from '../src/hooks/video-player/useSubtitleAutoSync';
@@ -134,5 +134,17 @@ describe('cue time and video time with a ratio', () => {
         const offset = SubtitleSyncService.calculateOffset(picked, 3800, ratio);
         expect(picked.startTime * ratio + offset / 1000).toBeCloseTo(3800, 2);
         expect(SubtitleSyncService.calculateOffset(cue(10, 12), 12)).toBe(2000);
+    });
+});
+
+describe('streamRunDue', () => {
+    it('tries at 2 minutes, again at 5 only if unsure, then stops', () => {
+        expect(streamRunDue(119, 0)).toBe(false);
+        expect(streamRunDue(120, 0)).toBe(true);
+        expect(streamRunDue(200, 1, 'unsure')).toBe(false);
+        expect(streamRunDue(300, 1, 'too-little')).toBe(true);
+        expect(streamRunDue(300, 1, 'synced')).toBe(false);
+        expect(streamRunDue(900, 1, 'failed')).toBe(false);
+        expect(streamRunDue(900, 2, 'unsure')).toBe(false);
     });
 });

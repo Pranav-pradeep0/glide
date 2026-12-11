@@ -601,7 +601,8 @@ export default function VideoPlayerScreen({ route }: Props) {
         videoPath,
         cues: tracksHook.subtitleCues,
         isExternal: tracksHook.selectedSubtitleTrackIndex === EXTERNAL_SUBTITLE_INDEX,
-        enabled: !isNetworkStream,
+        isStream: isNetworkStream,
+        playing: player.state.isPlaying && !player.state.paused,
         currentTimeRef: player.currentTimeRef,
         delayMs: settingsHook.settings.subtitleDelay,
         ratio: settingsHook.settings.subtitleRatio,
@@ -1987,7 +1988,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     subtitleCues={tracksHook.subtitleCues}
                     subtitleCuesLoading={tracksHook.subtitleCuesLoading}
                     currentTimeRef={player.currentTimeRef}
-                    onAutoSync={syncPanelType === 'subtitle' && !isNetworkStream ? runAutoSync : undefined}
+                    onAutoSync={syncPanelType === 'subtitle' ? runAutoSync : undefined}
                     autoSyncRunning={autoSyncRunning}
                 />
             )}

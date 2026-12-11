@@ -120,15 +120,17 @@ internal object SubtitleAligner {
 
     /**
      * The subtitle delay and ratio that line [starts]/[ends] (speech cues, subtitle seconds) up
-     * with [clips], for a viewer at [positionS]; null when nothing is sure enough to apply.
+     * with [clips], for a viewer at [positionS], trying only [ratios]; null when nothing is sure enough to apply.
      */
-    fun align(clips: List<Clip>, starts: DoubleArray, ends: DoubleArray, positionS: Double): Result? {
+    fun align(
+        clips: List<Clip>, starts: DoubleArray, ends: DoubleArray, positionS: Double, ratios: DoubleArray = RATIOS,
+    ): Result? {
         // Every clip at every ratio, on all cores: independent, and most of the run's time.
-        val jobs = RATIOS.flatMap { q -> clips.indices.map { q to it } }
+        val jobs = ratios.flatMap { q -> clips.indices.map { q to it } }
         val computed: List<DoubleArray?> = jobs.parallelStream()
             .map { (q, i) -> clipCurve(clips[i], starts, ends, q) }
             .collect(java.util.stream.Collectors.toList())
-        val curves = RATIOS.withIndex().associate { (r, q) -> q to computed.subList(r * clips.size, (r + 1) * clips.size) }
+        val curves = ratios.withIndex().associate { (r, q) -> q to computed.subList(r * clips.size, (r + 1) * clips.size) }
         val all = clips.indices.toList()
         val a = solve(curves, all) ?: return null
         val opposed = all.filter { i -> curves.getValue(a.ratio)[i]?.let { disagrees(it, a.peak) } == true }

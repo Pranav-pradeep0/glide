@@ -25,6 +25,8 @@ export type AutoSyncResult =
     /** A cue at subtitle time c is shown at c * ratio + delayMs / 1000. Ratio is 1 for a plain delay. */
     | { kind: 'synced'; delayMs: number; ratio: number }
     | { kind: 'unsure' }
+    /** Streams only: not enough of the film has been heard yet. */
+    | { kind: 'too-little' }
     | { kind: 'too-few-cues' }
     | { kind: 'no-audio' }
     | { kind: 'failed' };
@@ -90,24 +92,55 @@ export function interpret(alignment: NativeAlignment | null): AutoSyncResult {
     return { kind: 'synced', delayMs: Math.round(alignment.delayMs / 10) * 10, ratio: alignment.ratio || 1 };
 }
 
+/**
+ * A stream is analysed from the audio the player has already played (nothing is downloaded
+ * again), so it needs time to listen: a first try after [STREAM_TRY_AT_S][0] seconds of
+ * playing, one more at [STREAM_TRY_AT_S][1] if that was unsure. Pure, for the hook's timer.
+ */
+export const STREAM_TRY_AT_S = [120, 300];
+
+export function streamRunDue(playedS: number, attempts: number, last?: AutoSyncResult['kind']): boolean {
+    if (attempts >= STREAM_TRY_AT_S.length) {return false;}
+    if (attempts > 0 && last !== 'unsure' && last !== 'too-little') {return false;}
+    return playedS >= STREAM_TRY_AT_S[attempts];
+}
+
 export class SubtitleAutoSync {
+    /** Listen to the playing audio (streams); off stops the metering but keeps what was heard. */
+    static listen(armed: boolean): void {
+        NativeModules.SubtitleSyncModule?.setHeardArmed?.(armed);
+    }
+
     /**
      * Work out the subtitle delay and frame-rate ratio for [cues] against [videoPath]'s audio.
      * Never applies anything itself: the caller decides, so a stale or unsure answer can be
-     * dropped whole.
+     * dropped whole. A stream ([heard]) uses what the player has played; a file is read.
      */
     static async compute(
         videoPath: string,
         cues: SubtitleCue[],
         positionS: number,
         audioFormatId?: string,
+        heard = false,
     ): Promise<AutoSyncResult> {
         const speech = cues.filter(isSpeechCue);
-        const clips = chooseClips(speech);
-        if (clips.length === 0) {return { kind: 'too-few-cues' };}
-
         const starts = speech.map(c => c.startTime);
         const ends = speech.map(c => c.endTime);
+
+        if (heard) {
+            if (speech.length === 0) {return { kind: 'too-few-cues' };}
+            try {
+                return interpret(await NativeModules.SubtitleSyncModule.alignHeard(starts, ends, positionS));
+            } catch (error: any) {
+                // Nothing heard yet reads the same as too little: both mean "listen longer".
+                if (error?.code === 'E_TOO_LITTLE' || error?.code === 'E_NO_AUDIO') {return { kind: 'too-little' };}
+                console.warn('[SubtitleAutoSync] Heard alignment failed:', error);
+                return { kind: 'failed' };
+            }
+        }
+
+        const clips = chooseClips(speech);
+        if (clips.length === 0) {return { kind: 'too-few-cues' };}
 
         if (NativeModules.SubtitleSyncModule?.alignVideo) {
             try {
