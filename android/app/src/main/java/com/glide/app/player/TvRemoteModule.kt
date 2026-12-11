@@ -256,7 +256,12 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             val root = activity.window.decorView as? ViewGroup ?: return false
             // Within the page first: the next row can be below the screen's edge, and from the whole
             // screen the rail's lowest icon (Settings) is nearer than it.
-            val next = pageOf(focused)?.let { FocusFinder.getInstance().findNextFocus(it, focused, direction) }
+            val inPage = pageOf(focused)?.let { FocusFinder.getInstance().findNextFocus(it, focused, direction) }
+            // Down from the page's last row: stay. Passed on, the page's own scroll ran to its end
+            // (the room under the last row), hiding the row under Discover's still top with the
+            // focus still in it, so the next Up went to its hidden See all.
+            if (inPage == null && from != null && direction == View.FOCUS_DOWN) return true
+            val next = inPage
                 ?: FocusFinder.getInstance().findNextFocus(root, focused, direction)
                 ?: return false
             val to = rowOf(next) ?: return false
