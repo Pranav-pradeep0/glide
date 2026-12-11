@@ -896,6 +896,18 @@ choice); still to do with the owner present.
   - Settings' subtitle preview: a true miniature of the player — a Tears of Steel still (CC BY 3.0,
     credited in Open source licences) in a frame with this screen's aspect, every subtitle size ×
     frame width ÷ player width; the player and the preview share `src/utils/subtitleGeometry.ts`.
+  - Later the same night (owner on the phone): two Settings crashes fixed (preview helpers made
+    worklets 4926c64; text size 0 before layout a3e25aa); detail-screen loader is a soft light sweep
+    (a3e25aa); preview still is the Tears of Steel bridge dialogue frame, whole frame shown (7f2cfbf,
+    7ac9c50; a stale-asset build needed `android/app/build/generated/res/react/bench` deleted);
+    even chip spacing (b2598e8); phone Settings: chips at the top, then a left icon column once
+    scrolled (approved board "settings-phone-rail-*", c096ecf).
+  - **Approved, not built: subtitle editor** (board "settings-phone-sub-card", "-sub-editor-size",
+    "-sub-editor-colour"): Settings › Subtitles becomes one picture card (no Font row) with an expand
+    button; expand opens a landscape editor: the still full screen, the subtitle at true size (k = 1)
+    at its real position, controls (Font, Size, Weight, Colour, Style, Outline width / Background
+    opacity, Reset to default) in a dark translucent panel on the right, Close top-left.
+    New word to approve: accessibility label "Customise subtitles".
   - New words for approval: "Lighter animations" (plus §12.9's list).
 
 ### Phase 0 — low-memory TV (before Phase 1)

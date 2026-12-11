@@ -16,7 +16,7 @@ gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".
    the TV (TV was away). Next: check both on the TV, then Home focus moves, Continue watching / See all.
    §12.9 (featured top, dots, wheel, layout choice) and Session 10's Settings part are built
    2026-12-11 night (ux-overhaul §9); phone check pending, TV check + rowtrace of dots and wheel
-   when the TV is here. Next after the owner's check: fixes from it; Settings mockups need approval;
+   when the TV is here. Next: build the approved subtitle editor (ux-overhaul §9 2026-12-11 night); then fixes from the owner's check; Settings mockups need approval;
    Session 10's search part (recent searches,
    typo tolerance, "Nothing found" next step).
 2. Slow source testing: one refusing server keeps Recommended "still testing" 10+ s (2 tests per
