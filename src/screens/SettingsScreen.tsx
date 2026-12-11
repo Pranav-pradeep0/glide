@@ -906,7 +906,7 @@ export default function SettingsScreen() {
                     >
                         <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">Settings</Text>
                         <View
-                            style={[styles.chipBar, { backgroundColor: colors.background }]}
+                            style={[styles.chipBar, { backgroundColor: colors.background, borderBottomColor: colors.border }]}
                             onLayout={e => { barHeight.current = e.nativeEvent.layout.height; }}
                         >
                             <ScrollView ref={chipsRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipBarRow} keyboardShouldPersistTaps="handled">
@@ -917,9 +917,9 @@ export default function SettingsScreen() {
                                 ))}
                             </ScrollView>
                         </View>
-                        {sections.map(s => (
+                        {sections.map((s, i) => (
                             <View key={s.key} onLayout={e => { sectionY.current[s.key] = e.nativeEvent.layout.y; }}>
-                                <SectionLabel title={s.title} />
+                                <SectionLabel title={s.title} style={i === 0 && styles.firstLabel} />
                                 {s.body}
                             </View>
                         ))}
@@ -1088,7 +1088,13 @@ const styles = StyleSheet.create({
     chipFill: { flexGrow: 1 },
     contentPhone: { paddingTop: metrics.space.lg },
     // Sticky under the title: edge to edge (cancels the content's gutter), so chips scroll off the screen edge.
-    chipBar: { marginHorizontal: -metrics.gutter, paddingVertical: metrics.space.sm },
+    // Board settings-phone-top: 12 under the title, 8 round the chips, a hairline under the bar; the
+    // first heading then starts 12 under it, so the chips have 20 above and 20 below.
+    chipBar: {
+        marginHorizontal: -metrics.gutter, marginTop: metrics.space.md, paddingVertical: metrics.space.sm,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    firstLabel: { paddingTop: metrics.space.md },
     chipBarRow: { paddingHorizontal: metrics.gutter, gap: metrics.space.sm },
     tvRow: { flex: 1, flexDirection: 'row', paddingLeft: 48 },
     tvList: { width: 260, gap: metrics.space.xs },
