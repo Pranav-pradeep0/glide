@@ -729,6 +729,10 @@ export default function SettingsScreen() {
                         pointerEvents={railOn ? 'box-none' : 'none'}
                         importantForAccessibility={railOn ? 'auto' : 'no-hide-descendants'}
                     >
+                        {/* Stands in for the "Settings" title once it scrolls away; tap goes back to the top. */}
+                        <Touchable onPress={() => scrollRef.current?.scrollTo({ y: 0, animated: false })} accessibilityLabel="Settings" style={[styles.railBtn, styles.railHead]}>
+                            <Feather name="settings" size={22} color={colors.text} />
+                        </Touchable>
                         {sections.map(s => <RailButton key={s.key} id={s.key} title={s.title} lit={s.key === active} onJump={jumpTo} />)}
                     </Animated.View>
                 </View>
@@ -904,6 +908,7 @@ const styles = StyleSheet.create({
     // Icon column (board settings-phone-rail): 56 wide, 44 round buttons, 6 round them; the list then starts 8 right of it.
     rail: { position: 'absolute', left: 0, bottom: 0, width: RAIL_W, padding: 6, paddingTop: metrics.space.lg, gap: 6, justifyContent: 'flex-start' },
     railBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+    railHead: { marginBottom: metrics.space.md },
     railed: { paddingLeft: RAIL_W + 8 - metrics.gutter },
     firstLabel: { paddingTop: metrics.space.md },
     chipBarRow: { paddingHorizontal: metrics.gutter, gap: metrics.space.sm },
