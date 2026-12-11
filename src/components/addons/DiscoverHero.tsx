@@ -18,6 +18,7 @@ import type { MetaPreview } from '@/services/addons/types';
 import { metrics, type } from '@/theme/theme';
 import { runtimeOf } from '@/components/addons/TvSeries';
 import { Bones } from '@/components/Skeleton';
+import { CountdownDots } from '@/components/addons/CountdownDots';
 
 /**
  * "Discover" and the search circle over the picture. A tap stretches the circle sideways into the
@@ -125,7 +126,7 @@ export function DiscoverHero({ items, offScreen, onSearch, onPlay, onDetails }: 
             <ExpandingSearch top={insets.top + 4} width={width} onSearch={onSearch} />
             {items.length > 1 && (
                 <View style={styles.dots} pointerEvents="none">
-                    {items.map((i, n) => <View key={`${i.type}/${i.id}`} style={[styles.dot, n === page && styles.dotOn]} />)}
+                    <CountdownDots count={n} index={page % n} cycle={page} size="phone" running={active && !offScreen && !held} period={NEXT_MS} />
                 </View>
             )}
         </View>
@@ -184,21 +185,26 @@ export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetail
     const slide = useSharedValue(0);
     const [textPage, setTextPage] = useState(0);
     useAnimatedReaction(() => Math.round(slide.value), (now, before) => { if (now !== before) { runOnJS(setTextPage)(now); } });
+    // The countdown dots restart with every arm (a remote move, or a title change); `index` is the title
+    // the new count is for. Only the dots re-render on a remote move, not the whole top (§12.10).
+    const restartDots = useRef<(index: number) => void>(() => {});
+    const running = !paused && active && items.length > 1;
     useEffect(() => {
-        if (paused || !active || items.length < 2) { return; }
+        if (!running) { return; }
         let t: ReturnType<typeof setTimeout>;
-        const arm = () => {
+        const arm = (index: number) => {
             clearTimeout(t);
+            restartDots.current(index);
             t = setTimeout(() => {
                 const next = Math.round(slide.value) + 1;
                 slide.value = withTiming(next, SLIDE, done => { if (done) { runOnJS(setPage)(next); } });
-                arm();
+                arm(next);
             }, NEXT_MS);
         };
-        arm();
-        const sub = DeviceEventEmitter.addListener('onTvFocus', arm);
+        arm(Math.round(slide.value));
+        const sub = DeviceEventEmitter.addListener('onTvFocus', () => arm(Math.round(slide.value)));
         return () => { clearTimeout(t); sub.remove(); };
-    }, [paused, active, items.length, slide]);
+    }, [running, slide]);
     const fade = useAnimatedStyle(() => ({ opacity: Math.abs(1 - 2 * (slide.value - Math.floor(slide.value))) }));
     const n = items.length;
     // The first row still loading: the top at its size with Search and the chips, so nothing jumps.
@@ -235,7 +241,7 @@ export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetail
                 </View>
                 {n > 1 && (
                     <View style={styles.tvDots} importantForAccessibility="no-hide-descendants">
-                        {items.map((i, k) => <View key={`${i.type}/${i.id}`} style={[styles.tvDot, k === textPage % n && styles.dotOn]} />)}
+                        <TvDots count={n} shown={textPage % n} running={running} bind={restartDots} />
                     </View>
                 )}
             </View>
@@ -250,6 +256,15 @@ const SLIDE = { duration: 900, easing: Easing.bezier(0.65, 0, 0.35, 1) };
  * The featured block while its first row loads: pulsing bones where the title, details, story and
  * buttons will be, as every other loading place shows (owner, 2026-12-10).
  */
+/** TV dots: the restart count lives here, so a remote move re-renders only this. */
+const TvDots = React.memo(function TvDots({ count, shown, running, bind }: {
+    count: number; shown: number; running: boolean; bind: React.MutableRefObject<(index: number) => void>;
+}) {
+    const [dots, setDots] = useState({ cycle: 0, index: shown });
+    bind.current = index => setDots(d => ({ cycle: d.cycle + 1, index }));
+    return <CountdownDots count={count} index={running ? dots.index % count : shown} cycle={dots.cycle} size="tv" running={running} period={NEXT_MS} />;
+});
+
 function HeroBones({ tv }: { tv: boolean }) {
     const { colors } = useTheme();
     const bone = { backgroundColor: colors.fillStrong };
@@ -407,9 +422,7 @@ const styles = StyleSheet.create({
     info: { color: 'rgba(255,255,255,0.78)' },
     buttons: { flexDirection: 'row', gap: 10, alignSelf: 'stretch', marginTop: 6 },
     details: { backgroundColor: 'rgba(255,255,255,0.16)' },
-    dots: { position: 'absolute', bottom: 12, left: 0, right: 0, flexDirection: 'row', justifyContent: 'center', gap: 6 },
-    dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.35)' },
-    dotOn: { width: 18, backgroundColor: '#fff' },
+    dots: { position: 'absolute', bottom: 12, left: 0, right: 0, alignItems: 'center' },
     cards: { gap: 12, paddingHorizontal: metrics.gutter },
     card: { width: 250, gap: 8 },
     cardPicture: { width: 250, height: 141, borderRadius: 16, overflow: 'hidden' },
@@ -437,7 +450,7 @@ const styles = StyleSheet.create({
     tvInfo: { color: 'rgba(255,255,255,0.8)' },
     tvStory: { color: 'rgba(255,255,255,0.78)' },
     tvButtons: { flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 8 },
-    tvDots: { flexDirection: 'row', gap: 6, marginTop: 10 },
+    tvDots: { marginTop: 6, marginLeft: -8 },
     hidden: { opacity: 0 },
     still: { position: 'absolute', top: 0, left: 0, right: 0, height: STILL_TOP, overflow: 'hidden' },
     // Board 3 "keep the top part" (owner, 2026-12-11): the whole-width 16:9 picture from its top
@@ -445,5 +458,4 @@ const styles = StyleSheet.create({
     stillPicture: { position: 'absolute', top: 0, left: 0, right: 0, aspectRatio: 16 / 9 },
     stillText: { position: 'absolute', left: metrics.gutter, top: 56, width: 470, gap: 10 },
     stillName: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.5 },
-    tvDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.4)' },
 });
