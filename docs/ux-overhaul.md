@@ -871,6 +871,32 @@ choice); still to do with the owner present.
   old picture fades out on a move (46a2b2c, owner checked); the still top keeps the top of the
   picture so heads stay in (board 3, approved; not yet seen on the TV); Android 9 WebP launch crash
   fixed at app start (not yet run on the TV). Home not started (docs/tv-low-memory.md §7 part 3).
+- **Session 2026-12-11 (night), §12.9 Discover + Session 10 Settings, all untested on the TV:**
+  - Featured top moves on its own (9480a80): phone stops while touched, swiped away or scrolled off;
+    TV moves on Play/Details/chips, stops in the rows; a remote move (native `onTvFocus`) restarts
+    the count. A key press that moves no focus (D-pad at an edge) does not restart it.
+  - Countdown dots (79e9b00, d785fa0): `CountdownDots.tsx` + `countdownGeometry.ts` (one Svg, UI
+    thread). Owner on the phone: time 8 s → **6 s** (`NEXT_MS`), phone dots = TV dots × 5/6, dots
+    midway between Play/Details and the picture's foot (7338163). A swipe back runs the line left
+    through the dots' middle; dots freeze while a finger is down, hand over when the page settles.
+    TV restart lives in a memoized `TvDots`, so a remote move re-renders only the dots.
+  - Wheel B (9f97669, `TvDiscoverWheel.tsx`, `wheelGeometry.ts`): focus = one card that never moves
+    plus four invisible edge targets that turn the wheel and send focus back (keys reach JS only in
+    the player). Simplified: shadow is a static `boxShadow` (no ready-made image yet: measure it),
+    bottom-left shade is linear, row change has no cross-fade, no wrap at row ends. Check on the TV:
+    held Left/Right, and that Up/Down targets don't lose focus to the side menu.
+  - Layout choice (8bc8cfd): first-time card (focus trapped, Back = Rows) and Settings › Discover ›
+    Layout (`Segmented` pill, not the mockup's exact pill).
+  - Settings (1b50465), mockups added to the board ("Settings" row on page 3, no owner approval yet):
+    phone sticky chips; TV section list left, section right (unchosen list rows unfocusable while in
+    the right pane, so Left returns to the chosen one). New "Lighter animations" switch (Display)
+    feeds `useLessMotion` + `ReducedMotionConfig`; stack animation / image fade not done yet.
+  - Also: detail screen shows a loader until the film lookup ends, then poster, else the frame
+    (5bb4201); deeper shade behind Discover's heading on the phone (46558ea).
+  - Settings' subtitle preview: a true miniature of the player — a Tears of Steel still (CC BY 3.0,
+    credited in Open source licences) in a frame with this screen's aspect, every subtitle size ×
+    frame width ÷ player width; the player and the preview share `src/utils/subtitleGeometry.ts`.
+  - New words for approval: "Lighter animations" (plus §12.9's list).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
@@ -1041,7 +1067,7 @@ memory gets Stremio killed during "Open with". Do these first.
   per show, removed when finished; focus restore to the same poster; 5% safe margins checked;
   next-episode sources fetched during the credits; Random episode button on shows (no repeats
   until all played).
-- [ ] **Session 10 — Settings and search.** Phone: sticky section chips at the top of Settings;
+- [ ] **Session 10 — Settings and search.** (Settings part built 2026-12-11, see §9; search not started.) Phone: sticky section chips at the top of Settings;
   TV: sections as a first-level list (two levels max); Addons near the top ("Lighter animations"
   is built in Session 6b; only place it); never override a user's player/setting choice. Search: recent searches on open,
   typo tolerance, next step on "Nothing found". Onboarding cut to one screen; media permission
