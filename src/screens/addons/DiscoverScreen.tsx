@@ -1,7 +1,7 @@
 // Discover (docs/addons.md S4, S8): rows from the user's addons, type chips, search, See all. On TV
 // the focused poster's details sit above the rows.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -10,7 +10,7 @@ import { Button, Chip, IconButton, PictureRow, Touchable } from '@/components/ui
 import Feather from '@react-native-vector-icons/feather';
 import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
-import { ContinueCards, DiscoverHero, FEATURED, TvDiscoverHero, TvSelectedTop, TV_ROW_TOP, type TvSelected } from '@/components/addons/DiscoverHero';
+import { ContinueCards, DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, TvSelectedTop, TV_ROW_TOP, type TvSelected } from '@/components/addons/DiscoverHero';
 import { runtimeOf } from '@/components/addons/TvSeries';
 import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { minutesLeft } from '@/utils/playbackResume';
@@ -46,9 +46,12 @@ export default function DiscoverScreen() {
     const loadedNow = useRef(loaded);
     loadedNow.current = loaded;
     const [kind, setKind] = useState<string | null>(null);
-    // TV: where the remote is. The featured titles at the top move on only while it is on the
-    // chips; from Continue watching down the still top shows the selected title instead.
+    // TV: where the remote is. The featured titles at the top move on unless it is down in the
+    // rows; from Continue watching down the still top shows the selected title instead.
     const [zone, setZone] = useState<'top' | 'hero' | 'rows'>('top');
+    // Phone: the featured block is scrolled out of view (set only when it crosses its height).
+    const [heroGone, setHeroGone] = useState(false);
+    const heroHeight = Math.round(useWindowDimensions().width * HERO_RATIO);
     // The still top mounts as the remote comes down, after the first focus: it starts from the last one.
     const selected = useRef<TvSelected | null>(null);
     const setTop = useRef<(s: TvSelected) => void>(() => {});
@@ -297,7 +300,7 @@ export default function DiscoverScreen() {
                         ListHeaderComponent={
                             <View style={styles.top}>
                                 {hasTop
-                                    ? <TvDiscoverHero items={featured} chips={chipLine} paused={zone !== 'top'} covered={zone === 'rows'} onPlay={play} onDetails={openTitle} onButtonFocus={() => { setZone('hero'); toTop(); }} />
+                                    ? <TvDiscoverHero items={featured} chips={chipLine} paused={zone === 'rows'} covered={zone === 'rows'} onPlay={play} onDetails={openTitle} onButtonFocus={() => { setZone('hero'); toTop(); }} />
                                     : chipLine}
                                 {resumeRow}
                             </View>
@@ -327,7 +330,7 @@ export default function DiscoverScreen() {
     const header = (
         <View style={styles.top}>
             {hasTop
-                ? <DiscoverHero items={featured} onSearch={() => navigation.navigate('DiscoverSearch')} onPlay={play} onDetails={openTitle} />
+                ? <DiscoverHero items={featured} offScreen={heroGone} onSearch={() => navigation.navigate('DiscoverSearch')} onPlay={play} onDetails={openTitle} />
                 : (
                     <View style={{ paddingTop: insets.top }}>
                         <ListHeader title="Discover">
@@ -360,6 +363,8 @@ export default function DiscoverScreen() {
                     ListEmptyComponent={rows === null ? <SkeletonRows bare /> : noRows ? empty : null}
                     contentContainerStyle={styles.list}
                     showsVerticalScrollIndicator={false}
+                    onScroll={e => setHeroGone(e.nativeEvent.contentOffset.y > heroHeight)}
+                    scrollEventThrottle={100}
                 />
             )}
             {moreSheet}

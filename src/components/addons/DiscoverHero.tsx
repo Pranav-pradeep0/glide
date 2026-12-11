@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import Feather from '@react-native-vector-icons/feather';
 import Animated, { Easing, interpolate, interpolateColor, runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
-import { FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AppState, DeviceEventEmitter, FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Polygon } from 'react-native-svg';
 import { Button, Gradient, IconButton, Touchable } from '@/components/ui';
@@ -60,13 +60,29 @@ function ExpandingSearch({ top, width, onSearch }: { top: number; width: number;
 const GROW = { duration: 280, easing: Easing.bezier(0.2, 0, 0, 1) };
 const SHRINK = { duration: 220, easing: Easing.bezier(0.2, 0, 0, 1) };
 
+/** The next featured title comes every 8 s, phone and TV. */
+const NEXT_MS = 8000;
+
+/** True while this screen is the one shown and the app is in front: the only time the featured top moves. */
+function useActive() {
+    const focused = useIsFocused();
+    const [front, setFront] = useState(AppState.currentState === 'active');
+    useEffect(() => {
+        const sub = AppState.addEventListener('change', st => setFront(st === 'active'));
+        return () => sub.remove();
+    }, []);
+    return focused && front;
+}
+
 /** Board: the featured block is 540 high on a 390 wide phone. */
-const HERO_RATIO = 540 / 390;
+export const HERO_RATIO = 540 / 390;
 /** How many titles the featured block pages through. */
 export const FEATURED = 5;
 
-export function DiscoverHero({ items, onSearch, onPlay, onDetails }: {
+export function DiscoverHero({ items, offScreen, onSearch, onPlay, onDetails }: {
     items: MetaPreview[];
+    /** The hero is scrolled out of view: the next title waits. */
+    offScreen: boolean;
     onSearch: () => void;
     onPlay: (item: MetaPreview) => void;
     onDetails: (item: MetaPreview) => void;
@@ -76,14 +92,32 @@ export function DiscoverHero({ items, onSearch, onPlay, onDetails }: {
     const { width } = useWindowDimensions();
     const height = Math.round(width * HERO_RATIO);
     const [page, setPage] = useState(0);
+    const [held, setHeld] = useState(false);
+    const active = useActive();
+    const listRef = useRef<FlatList<MetaPreview>>(null);
+    const n = items.length;
+    // A timeout keyed on page: a swipe, or a finger lifting, restarts the 8 s count.
+    useEffect(() => {
+        if (!active || offScreen || held || n < 2) { return; }
+        const t = setTimeout(() => {
+            const next = (page + 1) % n;
+            listRef.current?.scrollToIndex({ index: next, animated: true });
+            setPage(next);
+        }, NEXT_MS);
+        return () => clearTimeout(t);
+    }, [active, offScreen, held, n, page]);
     return (
         <View style={{ height, backgroundColor: items.length ? colors.surfaceVariant : colors.background }}>
             <FlatList
+                ref={listRef}
                 horizontal
                 pagingEnabled
                 data={items}
                 keyExtractor={i => `${i.type}/${i.id}`}
                 showsHorizontalScrollIndicator={false}
+                onTouchStart={() => setHeld(true)}
+                onTouchEnd={() => setHeld(false)}
+                onTouchCancel={() => setHeld(false)}
                 onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
                 renderItem={({ item }) => <Featured item={item} width={width} height={height} onPlay={onPlay} onDetails={onDetails} />}
             />
@@ -123,14 +157,12 @@ function Featured({ item, width, height, onPlay, onDetails }: {
 /** Board 960×540: the picture is 430 high; Continue watching's title starts at 418. */
 const TV_TOP = 380;
 const TV_PICTURE = 430;
-/** The next featured title comes every 8 s while the remote is elsewhere. */
-const NEXT_MS = 8000;
 
 /**
  * TV Discover's top (board 3, "TV Discover like the phone", owner 2026-12-10): the first row's
  * titles one at a time over their wide picture (title, details, story, Play and Details, dots), with
- * Search and the type chips above. The next title comes every 8 s unless `paused` (the remote is on
- * Play or Details, or down in the rows).
+ * Search and the type chips above. The next title comes every 8 s unless `paused` (the remote is down in
+ * the rows); any remote move restarts the count, so a title never changes under a press.
  */
 export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetails, onButtonFocus }: {
     items: MetaPreview[];
@@ -144,7 +176,7 @@ export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetail
     onButtonFocus: () => void;
 }) {
     const { colors } = useTheme();
-    const shown = useIsFocused();
+    const active = useActive();
     const [width, setWidth] = useState(0);
     // Pages count up for ever (item = page % length). `slide` runs on the UI thread from page to
     // page + 1: the pictures glide left, and the text fades out and back in as the new one.
@@ -153,13 +185,20 @@ export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetail
     const [textPage, setTextPage] = useState(0);
     useAnimatedReaction(() => Math.round(slide.value), (now, before) => { if (now !== before) { runOnJS(setTextPage)(now); } });
     useEffect(() => {
-        if (paused || !shown || items.length < 2) { return; }
-        const t = setInterval(() => {
-            const next = Math.round(slide.value) + 1;
-            slide.value = withTiming(next, SLIDE, done => { if (done) { runOnJS(setPage)(next); } });
-        }, NEXT_MS);
-        return () => clearInterval(t);
-    }, [paused, shown, items.length, slide]);
+        if (paused || !active || items.length < 2) { return; }
+        let t: ReturnType<typeof setTimeout>;
+        const arm = () => {
+            clearTimeout(t);
+            t = setTimeout(() => {
+                const next = Math.round(slide.value) + 1;
+                slide.value = withTiming(next, SLIDE, done => { if (done) { runOnJS(setPage)(next); } });
+                arm();
+            }, NEXT_MS);
+        };
+        arm();
+        const sub = DeviceEventEmitter.addListener('onTvFocus', arm);
+        return () => { clearTimeout(t); sub.remove(); };
+    }, [paused, active, items.length, slide]);
     const fade = useAnimatedStyle(() => ({ opacity: Math.abs(1 - 2 * (slide.value - Math.floor(slide.value))) }));
     const n = items.length;
     // The first row still loading: the top at its size with Search and the chips, so nothing jumps.
