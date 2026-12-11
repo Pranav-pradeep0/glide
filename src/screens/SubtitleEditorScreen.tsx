@@ -36,7 +36,7 @@ export default function SubtitleEditorScreen() {
     return (
         <View style={styles.root}>
             <SystemBars style="light" hidden />
-            <SubtitleSample fontSizeSV={fontSizeSV} settings={settings} frameW={width} playerW={width} playerH={height} />
+            <SubtitleSample fontSizeSV={fontSizeSV} settings={settings} frameW={width} playerW={width} playerH={height} fill />
             <View style={[styles.panel, { width: panelWidth }]}>
                 <ScrollView
                     contentContainerStyle={{

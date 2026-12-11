@@ -283,6 +283,8 @@ interface IconButtonProps {
     onFocus?: () => void;
     /** TV: where Down goes (a native view tag), when the nearest view is the wrong one. */
     nextFocusDown?: number;
+    /** TV: take the D-pad focus on mount (Touchable's `preferFocus`). */
+    preferFocus?: boolean;
 }
 
 /**
@@ -291,7 +293,7 @@ interface IconButtonProps {
  */
 export function IconButton({
     icon, onPress, accessibilityLabel, variant = 'plain', iconSize = 22, color,
-    fill, size, disabled, active, activeColor, onPlayer, style, onFocus, nextFocusDown,
+    fill, size, disabled, active, activeColor, onPlayer, style, onFocus, nextFocusDown, preferFocus,
 }: IconButtonProps) {
     const { colors } = useUiTheme(onPlayer);
     const on = activeColor ?? colors.primary;
@@ -300,6 +302,7 @@ export function IconButton({
             onPress={onPress}
             onFocus={onFocus}
             nextFocusDown={nextFocusDown}
+            preferFocus={preferFocus}
             disabled={disabled}
             scaleTo={0.9}
             focusRingInside
@@ -792,14 +795,16 @@ interface ListGroupProps {
     onPlayer?: boolean;
     /** Rows drawn on a fill instead of a solid surface (inside a sheet or panel). */
     inset?: boolean;
+    /** Rows draw no background: they sit on the colour of whatever holds the group. */
+    bare?: boolean;
     style?: StyleProp<ViewStyle>;
 }
 
 /** Rows split by 2 dp gaps; 20 dp outer corners, 4 dp inner. Falsy children are skipped. */
-export function ListGroup({ children, onPlayer, inset, style }: ListGroupProps) {
+export function ListGroup({ children, onPlayer, inset, bare, style }: ListGroupProps) {
     const { colors } = useUiTheme(onPlayer);
     const rows = React.Children.toArray(children).filter(Boolean);
-    const bg = inset ? colors.fill : colors.surface;
+    const bg = bare ? 'transparent' : inset ? colors.fill : colors.surface;
     return (
         <View style={[styles.group, style]}>
             {rows.map((row, i) => (

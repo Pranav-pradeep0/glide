@@ -330,7 +330,7 @@ export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, 
                     {!!line && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]} numberOfLines={1}>{line}</Text>}
                 </View>
                 {onClose && (
-                    <IconButton icon="x" iconSize={20} color={colors.textSecondary} onPress={onClose} accessibilityLabel="Close" onPlayer style={styles.closeX} />
+                    <IconButton icon="x" iconSize={20} color={colors.textSecondary} onPress={onClose} accessibilityLabel="Close" onPlayer preferFocus style={styles.closeX} />
                 )}
             </View>
             <View style={styles.actions}>

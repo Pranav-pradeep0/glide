@@ -133,7 +133,9 @@ function toRgba(hex: string, opacity: number) {
  * k = frameW / playerW (1 in the editor, less in the Settings card). Only the slider's shared
  * value moves while dragging.
  */
-export const SubtitleSample = React.memo(({ fontSizeSV, settings, frameW, playerW, playerH }: {
+export const SubtitleSample = React.memo(({ fontSizeSV, settings, frameW, playerW, playerH, fill }: {
+    /** The editor: the still covers (crops) the whole frame instead of fitting inside it. */
+    fill?: boolean;
     fontSizeSV: SharedValue<number>;
     settings: AppSettings;
     frameW: number;
@@ -163,7 +165,7 @@ export const SubtitleSample = React.memo(({ fontSizeSV, settings, frameW, player
                 source={PREVIEW_STILL}
                 // Exact size, no resizeMethod: "resize" cropped this bundled still on Android.
                 style={{ width: frameW, height: g.frameH }}
-                resizeMode="contain"
+                resizeMode={fill ? 'cover' : 'contain'}
             />
             <View style={[styles.previewLayer, { paddingHorizontal: g.sideMargin, transform: [{ translateY: g.offsetY }] }]}>
                 <Animated.View style={[
@@ -230,7 +232,7 @@ export const SubtitleControls = React.memo(({ fontSizeSV, onPlayer }: {
         : settings.subtitleBackgroundColor !== 'transparent' ? 'box' : 'none';
 
     return (
-        <ListGroup onPlayer={onPlayer}>
+        <ListGroup onPlayer={onPlayer} bare={onPlayer}>
             <ChipRow title="Font" onPlayer={onPlayer}>
                 <View style={styles.chips}>
                     {[
