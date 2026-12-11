@@ -51,6 +51,7 @@ class MainApplication : Application(), ReactApplication {
     if (org.acra.ACRA.isACRASenderServiceProcess()) return
     LowMemory.init(this)
     Trace.init(this)
+    warmWebp()
     // Replaces SoLoader.init plus the New Architecture entry point load().
     loadReactNative(this)
     // Subtitle font. An XML family (res/font) so fontWeight and italic pick real faces.
@@ -64,6 +65,23 @@ class MainApplication : Application(), ReactApplication {
     SimpleThumbnailModule.decodeThreads = if (LowMemory.on) 1 else 2
     SimpleThumbnailModule.dataSourceFactory =
       androidx.media3.datasource.DataSource.Factory { SmbDataSource(chunk = 256 shl 10, depth = 4) }
+  }
+
+  /**
+   * Android 9 and older: the system's WebP decoder sets up its parts (decoder, scaler) the first
+   * time it is used, with no lock. Two image threads decoding their first WebPs at once crashed
+   * the app at launch (SIGSEGV in WebPRescalerImport). One tiny scaled decode of each kind, here
+   * before any image thread exists, sets them up once.
+   */
+  private fun warmWebp() {
+    if (android.os.Build.VERSION.SDK_INT > 28) return
+    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = 2 }
+    for (b64 in arrayOf(
+        "UklGRi4AAABXRUJQVlA4ICIAAABwAQCdASoQABAAB0CWJZACdAFAAAD+5s668U3RCY9EwAAA", // lossy 16x16
+        "UklGRiIAAABXRUJQVlA4TBYAAAAvD8ADAAdQqKIUr/8BgCD8nzuI6H9q")) { // lossless 16x16
+      val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+      android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.recycle()
+    }
   }
 
   // Image memory cache: RN clears it only when the last activity closes. Free it when Android asks.
