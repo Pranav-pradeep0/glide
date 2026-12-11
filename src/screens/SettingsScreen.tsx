@@ -979,7 +979,7 @@ export default function SettingsScreen() {
                         ))}
                     </Animated.ScrollView>
                     <Animated.View
-                        style={[styles.rail, { backgroundColor: colors.background, borderRightColor: colors.border, top: insets.top }, railStyle]}
+                        style={[styles.rail, { backgroundColor: colors.background, top: insets.top }, railStyle]}
                         pointerEvents={railOn ? 'box-none' : 'none'}
                         importantForAccessibility={railOn ? 'auto' : 'no-hide-descendants'}
                     >
@@ -1156,7 +1156,7 @@ const styles = StyleSheet.create({
         borderBottomWidth: StyleSheet.hairlineWidth,
     },
     // Icon column (board settings-phone-rail): 56 wide, 44 round buttons, 6 round them; the list then starts 8 right of it.
-    rail: { position: 'absolute', left: 0, bottom: 0, width: RAIL_W, padding: 6, gap: 6, justifyContent: 'center', borderRightWidth: StyleSheet.hairlineWidth },
+    rail: { position: 'absolute', left: 0, bottom: 0, width: RAIL_W, padding: 6, gap: 6, justifyContent: 'center' },
     railBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
     railed: { paddingLeft: RAIL_W + 8 - metrics.gutter },
     firstLabel: { paddingTop: metrics.space.md },
