@@ -699,7 +699,7 @@ export default function SettingsScreen() {
                     >
                         <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">Settings</Text>
                         <View
-                            style={[styles.chipBar, { borderBottomColor: colors.border }]}
+                            style={styles.chipBar}
                             onLayout={e => { barBottom.value = e.nativeEvent.layout.y + e.nativeEvent.layout.height; }}
                         >
                             <ScrollView ref={chipsRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipBarRow} keyboardShouldPersistTaps="handled">
@@ -899,11 +899,10 @@ const styles = StyleSheet.create({
     chipFill: { flexGrow: 1 },
     contentPhone: { paddingTop: metrics.space.lg },
     // Under the title: edge to edge (cancels the content's gutter), so chips scroll off the screen edge.
-    // Board settings-phone-top: 12 under the title, 8 round the chips, a hairline under the bar; the
+    // Board settings-phone-top: 12 under the title, 8 round the chips, no line under them (owner); the
     // first heading then starts 12 under it, so the chips have 20 above and 20 below.
     chipBar: {
         marginHorizontal: -metrics.gutter, marginTop: metrics.space.md, paddingVertical: metrics.space.sm,
-        borderBottomWidth: StyleSheet.hairlineWidth,
     },
     // Icon column (board settings-phone-rail): 56 wide, 44 round buttons, 6 round them; the list then starts 8 right of it.
     rail: { position: 'absolute', left: 0, bottom: 0, width: RAIL_W, padding: 6, paddingTop: metrics.space.lg, gap: 6, justifyContent: 'flex-start' },
