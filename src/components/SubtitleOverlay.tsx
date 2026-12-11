@@ -11,9 +11,18 @@ import type { SubtitleCue } from '@/types';
 import { FormattedSubtitleText } from '@/utils/SubtitleHtmlParser';
 
 
-/** Tracking added to subtitle text, in px. See the comment at its use site. */
-const SUBTITLE_LETTER_SPACING = 0.3;
-const LINE_HEIGHT_RATIO = 1.28;
+import {
+    SUBTITLE_LETTER_SPACING,
+    SUBTITLE_LINE_HEIGHT_RATIO as LINE_HEIGHT_RATIO,
+    SUBTITLE_MAX_OFFSET,
+    SUBTITLE_MAX_WIDTH,
+    SUBTITLE_PAD_X,
+    SUBTITLE_PAD_Y,
+    SUBTITLE_RADIUS,
+    SUBTITLE_SIDE_MARGIN,
+    subtitleMinHeight,
+    subtitleOffsetY,
+} from '@/utils/subtitleGeometry';
 
 export interface SubtitleSettings {
     fontSize: number;
@@ -83,8 +92,7 @@ export const SubtitleOverlay: React.FC<SubtitleOverlayProps> = React.memo(({
     // Calculate initial offset based on settings position
     const getInitialOffset = useCallback(() => {
         if (typeof settings.positionOffsetRatio === 'number') {
-            const clampedRatio = Math.max(-0.45, Math.min(0.45, settings.positionOffsetRatio));
-            return height * clampedRatio;
+            return subtitleOffsetY(height, settings.positionOffsetRatio);
         }
 
         switch (settings.position) {
@@ -134,7 +142,7 @@ export const SubtitleOverlay: React.FC<SubtitleOverlayProps> = React.memo(({
             .onUpdate((event) => {
                 'worklet';
                 // Constraints relative to center
-                const limitY = height * 0.45; // Allow dragging close to edges
+                const limitY = height * SUBTITLE_MAX_OFFSET; // Allow dragging close to edges
                 const minY = -limitY;
                 const maxY = limitY;
 
@@ -262,8 +270,7 @@ export const SubtitleOverlay: React.FC<SubtitleOverlayProps> = React.memo(({
         : {};
 
     const hasSubtitle = currentCue && currentCue.text.trim();
-    const resolvedLineHeight = Math.round(settings.fontSize * LINE_HEIGHT_RATIO);
-    const minSubtitleHeight = Math.round(resolvedLineHeight + 8);
+    const minSubtitleHeight = subtitleMinHeight(settings.fontSize);
     const backgroundColor =
         settings.backgroundColor === 'transparent'
             ? 'transparent'
@@ -337,7 +344,7 @@ const styles = StyleSheet.create({
         bottom: 0,
         alignItems: 'center',
         justifyContent: 'center',
-        paddingHorizontal: 16,
+        paddingHorizontal: SUBTITLE_SIDE_MARGIN,
         zIndex: 6,
     },
     gestureIndicator: {
@@ -346,10 +353,10 @@ const styles = StyleSheet.create({
         alignSelf: 'center',
     },
     textContainer: {
-        paddingHorizontal: 8,
-        paddingVertical: 2, // Minimized vertical padding as requested
-        borderRadius: 4,
-        maxWidth: '90%',
+        paddingHorizontal: SUBTITLE_PAD_X,
+        paddingVertical: SUBTITLE_PAD_Y, // Minimized vertical padding as requested
+        borderRadius: SUBTITLE_RADIUS,
+        maxWidth: `${SUBTITLE_MAX_WIDTH * 100}%`,
         zIndex: 1,
         justifyContent: 'center',
     },

@@ -6,6 +6,7 @@ import {
     ScrollView,
     FlatList,
     TextInput,
+    Image,
     useWindowDimensions,
     Linking,
     DeviceEventEmitter,
@@ -29,7 +30,7 @@ import Animated, { SharedValue, useSharedValue, useAnimatedStyle } from 'react-n
 import { LicencesSheet } from '@/components/LicencesSheet';
 import { TvStepper } from '@/components/ui/TvStepper';
 import { Chip, focusColors, groupItemStyle, IconButton, ListGroup, ListRow, SectionLabel, Segmented, Sheet, showDialog, showSnackbar, Touchable } from '@/components/ui';
-import { metrics, playerTheme, type } from '@/theme/theme';
+import { metrics, type } from '@/theme/theme';
 import { AppSettings, ShakeAction, ThemeMode } from '../types';
 import pkg from '../../package.json';
 import { LOW_MEMORY, NATIVE_API_LEVEL } from '@/native/GlideNative';
@@ -38,6 +39,13 @@ import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navig
 import { TelegramService, useTelegramSaves } from '@/services/TelegramService';
 import { formatFileSize } from '@/utils/formatUtils';
 import { IS_TV } from '@/utils/tv';
+import {
+    SUBTITLE_LINE_HEIGHT_RATIO,
+    SUBTITLE_MAX_WIDTH,
+    SUBTITLE_OUTLINE_OFFSET_Y,
+    subtitleMinHeight,
+    subtitlePreviewGeometry,
+} from '@/utils/subtitleGeometry';
 import { LayoutPreviews } from '@/components/addons/DiscoverLayoutPick';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MainTabParamList, RootStackParamList } from '@/types';
@@ -46,6 +54,7 @@ import { useHiddenFolders } from '@/storage/prefs';
 
 const AnimatedText = Animated.createAnimatedComponent(Text);
 const noop = () => {};
+const PREVIEW_STILL = require('../assets/subtitle-preview.jpg');
 
 const RESET_LABEL = 'Reset to default';
 
@@ -153,14 +162,30 @@ function toRgba(hex: string, opacity: number) {
     return `rgba(${channel(1)}, ${channel(3)}, ${channel(5)}, ${opacity})`;
 }
 
+// The still is 2.4:1 (3840x1600 original, stored 960 wide).
+const PREVIEW_STILL_ASPECT = 960 / 400;
+
+/**
+ * A miniature of the player: the screen as full-screen landscape (long side first), the still
+ * letterboxed in it, the subtitle drawn as SubtitleOverlay does with every dp times
+ * k = frame width / player width. Only the slider's shared value moves while dragging.
+ */
 const SubtitlePreviewSection = React.memo(({ fontSizeSV, settings }: {
     fontSizeSV: SharedValue<number>;
     settings: AppSettings;
 }) => {
-    const animatedStyle = useAnimatedStyle(() => ({ fontSize: fontSizeSV.value }));
+    const { width: winW, height: winH } = useWindowDimensions();
+    const [frameW, setFrameW] = React.useState(0);
+    const playerW = Math.max(winW, winH);
+    const playerH = Math.min(winW, winH);
+    const g = subtitlePreviewGeometry(playerW, playerH, frameW, settings.subtitlePositionLandscape);
 
-    const fontFamily = settings.subtitleFontFamily || 'System';
-    const fontWeight = String(settings.subtitleFontWeight) as any;
+    const textStyle = useAnimatedStyle(() => ({
+        fontSize: fontSizeSV.value * g.k,
+        lineHeight: fontSizeSV.value * SUBTITLE_LINE_HEIGHT_RATIO * g.k,
+    }));
+    const boxStyle = useAnimatedStyle(() => ({ minHeight: subtitleMinHeight(fontSizeSV.value) * g.k }));
+
     const outlined = settings.subtitleEdgeStyle !== 'none';
     const boxColor = settings.subtitleBackgroundColor === 'transparent'
         ? 'transparent'
@@ -169,20 +194,51 @@ const SubtitlePreviewSection = React.memo(({ fontSizeSV, settings }: {
     return (
         <View style={styles.block}>
             <View
-                style={[styles.previewFrame, { backgroundColor: playerTheme.colors.surfaceVariant }]}
+                style={styles.previewFrame}
+                onLayout={e => setFrameW(e.nativeEvent.layout.width)}
                 accessibilityLabel="Subtitle preview"
             >
-                <View style={[styles.previewBox, { backgroundColor: boxColor }]}>
-                    <AnimatedText style={[
-                        styles.previewText,
-                        { color: settings.subtitleColor, fontWeight, fontFamily },
-                        // The player draws the outline in black.
-                        outlined && [styles.previewOutline, { textShadowRadius: settings.subtitleOutlineWidth }],
-                        animatedStyle,
-                    ]}>
-                        This is a subtitle preview
-                    </AnimatedText>
-                </View>
+                {frameW > 0 && (
+                    <View style={{ width: frameW, height: g.frameH, backgroundColor: '#000' }}>
+                        <Image
+                            source={PREVIEW_STILL}
+                            style={StyleSheet.absoluteFill}
+                            resizeMode="contain"
+                            resizeMethod="resize"
+                        />
+                        <View style={[styles.previewLayer, { paddingHorizontal: g.sideMargin, transform: [{ translateY: g.offsetY }] }]}>
+                            <Animated.View style={[
+                                {
+                                    backgroundColor: boxColor,
+                                    paddingHorizontal: g.padX,
+                                    paddingVertical: g.padY,
+                                    borderRadius: g.radius,
+                                    maxWidth: `${SUBTITLE_MAX_WIDTH * 100}%`,
+                                    justifyContent: 'center',
+                                },
+                                boxStyle,
+                            ]}>
+                                <AnimatedText numberOfLines={4} style={[
+                                    styles.previewText,
+                                    {
+                                        color: settings.subtitleColor,
+                                        fontWeight: String(settings.subtitleFontWeight) as any,
+                                        fontFamily: settings.subtitleFontFamily || 'Roboto',
+                                        letterSpacing: g.letterSpacing,
+                                    },
+                                    outlined && settings.subtitleOutlineWidth > 0 && {
+                                        textShadowColor: '#000000',
+                                        textShadowOffset: { width: 0, height: SUBTITLE_OUTLINE_OFFSET_Y * g.k },
+                                        textShadowRadius: settings.subtitleOutlineWidth * g.k,
+                                    },
+                                    textStyle,
+                                ]}>
+                                    This is a subtitle preview
+                                </AnimatedText>
+                            </Animated.View>
+                        </View>
+                    </View>
+                )}
             </View>
         </View>
     );
@@ -1056,17 +1112,9 @@ const styles = StyleSheet.create({
         borderRadius: 16,
         borderWidth: StyleSheet.hairlineWidth,
     },
-    previewFrame: {
-        height: 110,
-        borderRadius: metrics.radius.md,
-        overflow: 'hidden',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: metrics.space.md,
-    },
-    previewBox: { padding: 4, borderRadius: 4 },
-    previewText: { textAlign: 'center' },
-    previewOutline: { textShadowColor: 'black' },
+    previewFrame: { borderRadius: metrics.radius.md, overflow: 'hidden', alignItems: 'center' },
+    previewLayer: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' },
+    previewText: { textAlign: 'center', includeFontPadding: false },
     search: {
         flexDirection: 'row',
         alignItems: 'center',

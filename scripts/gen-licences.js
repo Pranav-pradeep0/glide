@@ -20,6 +20,7 @@ const texts = {
     'LGPL-2.1': read('licences/LGPL-2.1.txt'),
     'BSD-2-Clause-dav1d': read('licences/BSD-2-Clause-dav1d.txt'),
     // Starts with the font's copyright line; the OFL asks for both to ship with the font.
+    'CC-BY-3.0': read('licences/CC-BY-3.0.txt'),
     'OFL-1.1': read('android/app/src/main/res/raw/ofl_atkinson_hyperlegible_next.txt'),
 };
 
@@ -69,6 +70,13 @@ const entries = [
         text: 'OFL-1.1',
         notice: 'Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors.',
         source: 'https://github.com/googlefonts/atkinson-hyperlegible-next',
+    },
+    {
+        name: 'Tears of Steel still',
+        license: 'CC BY 3.0',
+        text: 'CC-BY-3.0',
+        notice: '(CC) Blender Foundation | mango.blender.org. Used in the subtitle preview.',
+        source: 'https://mango.blender.org',
     },
     {
         name: `AndroidX Media3 ${media3}`,
