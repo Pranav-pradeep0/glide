@@ -1766,3 +1766,25 @@ board file `tv-discover-wheel-level.dc.html`.
 - New words (owner said OK to the design; review wording with the rest before 4.0.0): "How
   should Discover look?", "Rows", "Wheel", "You can change this later in Settings.", "Discover",
   "Layout", "Rows of posters, or one row at a time on a wheel".
+
+### 12.10 Smoothness rules for all new UI (from the TV jank work, docs/tv-low-memory.md §7)
+
+The TV (Android 9, 1 GB) is the limit: its render thread needs ~14 ms a frame already. Every new
+screen or animation follows these; measure on the TV when it is available (rowrun.sh / sum.py).
+- Animations run on the UI thread only (Reanimated shared values, opacity/transform); no JS work
+  or React re-render per frame. `ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS` is on (package.json).
+- Focus/dim state that changes on every key press: plain React state in a tiny store
+  (`useSyncExternalStore`), in its own memoized component, so a move re-renders only the two items
+  that change (see the shade in `src/components/ui/index.tsx`). Don't put per-item animated
+  mappers on every touchable; don't read settled animated values back into React.
+- Pictures are the big cost: never load/decode a large picture per key press. Wait for the
+  selection to rest (0.7 s, `REST_MS`) before showing a backdrop; download on focus with
+  `Image.prefetch` (disk only); fade the old one out at once; keep the decoded size small.
+- No live blur, no per-frame shadows: use a ready-made shadow image on TV. Prefer few layers;
+  each full-screen dark layer or ~60 small ones costs ~3 ms a frame.
+- Lists draw ahead only 400 dp (`DRAW_AHEAD`); keep view counts low; memoize rows and cards.
+- Clip pictures with the tile's rounded clip (rounded pictures without the clip drew nothing on
+  the TV). Don't use `debug.hwui.overdraw` on the TV (crashes it).
+- Nothing animates while idle except what must (the dots); stop timers/animations when the screen
+  is hidden, the app is backgrounded, or the item is off screen.
+- Reduce motion / "Lighter animations": skip decorative motion.
