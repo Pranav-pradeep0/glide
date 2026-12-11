@@ -206,9 +206,9 @@ const SubtitlePreviewSection = React.memo(({ fontSizeSV, settings }: {
                     <View style={{ width: frameW, height: g.frameH, backgroundColor: '#000' }}>
                         <Image
                             source={PREVIEW_STILL}
-                            style={StyleSheet.absoluteFill}
+                            // Exact size, no resizeMethod: "resize" cropped this bundled still on Android.
+                            style={{ width: frameW, height: g.frameH }}
                             resizeMode="contain"
-                            resizeMethod="resize"
                         />
                         <View style={[styles.previewLayer, { paddingHorizontal: g.sideMargin, transform: [{ translateY: g.offsetY }] }]}>
                             <Animated.View style={[
