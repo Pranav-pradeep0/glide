@@ -985,6 +985,15 @@ choice); still to do with the owner present.
     nowhere to go; and after picking Wheel on the first-time card, its focus scope handed focus back
     to the rows' Play button, which was gone, so nothing held focus. Now `importantForAccessibility="no"`,
     and the wheel focuses its card whenever its screen is shown. Check on the TV.
+  - d288a89, owner: Auto sync vanished ~30 s on a stream (not downloaded). Log: resumed at 1 h 07,
+    the built-in subtitle's first line arrived 23 s later; the panel hides Auto with no lines. Now a
+    stream with a subtitle on keeps Auto; a press before any line says the approved "too little" line.
+  - 9c1f50f, owner asked (approved word "Paused N%"): Telegram downloads show progress on their own
+    line; Pause/Resume button on the row (left of ⋯) and in the ⋯ menu; paused saves stay queued with
+    their bytes (`Td.saving`). Survive: `TgSaves.revive()` at app start starts TDLib when unpaused
+    saves were left (covers close and force stop at next launch); service START_STICKY (crash/kill;
+    a refused background start is caught); Android 15's 6 h cap pauses instead of dropping; signed
+    out (WaitPhoneNumber) drops the queue. Untested on a device: quick pause/resume, sticky restart.
   - Owner's bug list: not given this session. Quick checks (bright-scene player text, sync card with
     Undo) still waiting for the owner's screenshot call.
 
