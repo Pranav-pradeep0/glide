@@ -2039,8 +2039,8 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            {/* HUD indicators */}
-            {!pipPresentationActive && (
+            {/* HUD indicators: none over the loading screen (it has no controls) */}
+            {!pipPresentationActive && !loading && !askNext && (
                 <VideoHUD
                     showBrightnessHUD={hud.state.brightness.show}
                     brightnessHUD={gestures.sharedValues.currentBrightness}
