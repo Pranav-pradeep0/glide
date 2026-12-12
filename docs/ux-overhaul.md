@@ -975,6 +975,19 @@ choice); still to do with the owner present.
   - Owner reports: the wheel-style Home top (§12.9, 2026-12-11 night) does nothing when buttons are
     pressed, plus other minor and major bugs: next session.
 
+- **Session 2026-12-12 (later), Telegram files + wheel fix (bench APK on the phone, not tested yet):**
+  - f9b33d2: a downloaded Telegram film (Download, `TgSaves.file`) reads like a local film: auto
+    sync and built-in subtitles use the saved file (`EmbeddedSubtitles.local`, inside `toUri`, the
+    one place paths become Uris; sync cache keys use it too). JS: `isStream` false when the save's
+    state is 'saved' (it can switch mid-play when a download finishes). Not downloaded = listening.
+  - 9778507, wheel did nothing (found in code, TV not here): the four turn targets had
+    `accessible={false}`, which on Android makes a view unfocusable, so Left/Right/Up/Down had
+    nowhere to go; and after picking Wheel on the first-time card, its focus scope handed focus back
+    to the rows' Play button, which was gone, so nothing held focus. Now `importantForAccessibility="no"`,
+    and the wheel focuses its card whenever its screen is shown. Check on the TV.
+  - Owner's bug list: not given this session. Quick checks (bright-scene player text, sync card with
+    Undo) still waiting for the owner's screenshot call.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
