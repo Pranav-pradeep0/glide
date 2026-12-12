@@ -994,6 +994,13 @@ choice); still to do with the owner present.
     saves were left (covers close and force stop at next launch); service START_STICKY (crash/kill;
     a refused background start is caught); Android 15's 6 h cap pauses instead of dropping; signed
     out (WaitPhoneNumber) drops the queue. Untested on a device: quick pause/resume, sticky restart.
+  - Owner: paused + closed + Resume restarted from 0. 8634a32: start-up `OptimizeStorage` now
+    excludes queued saves' chats (it deletes any film file not downloading). f3200a6, whole-path
+    review: restore fills fileId/total/done (was 0% until Resume); pause leaves a streaming file's
+    download to the player; player's to-the-end asks only for unpaused saves (`TgSaves.downloading`);
+    cancel of a paused save leaves `Td.saving`; low-memory idle close ignores paused saves;
+    `Td.onDisk` in restore/run (partial lost from cacheDir = start over). 4bcad2d: Pause/Resume is a
+    32 dp dark circle on the thumbnail's corner (owner chose), the length badge gives way.
   - Owner's bug list: not given this session. Quick checks (bright-scene player text, sync card with
     Undo) still waiting for the owner's screenshot call.
 
