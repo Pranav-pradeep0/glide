@@ -36,8 +36,16 @@ const TV_EDGE_Y = 16;
 
 const { colors } = playerTheme;
 
-const TOP_SCRIM = ['rgba(0,0,0,0.62)', 'rgba(0,0,0,0)'];
-const BOTTOM_SCRIM = ['rgba(0,0,0,0)', 'rgba(0,0,0,0.72)'];
+// Board "Player text on bright video", option B: taller, eased (smoothstep) fades so the small text
+// stays readable on bright scenes without a visible band; dark scenes look as before.
+const TOP_SCRIM = ['rgba(0,0,0,0.70)', 'rgba(0,0,0,0.627)', 'rgba(0,0,0,0.454)', 'rgba(0,0,0,0.246)', 'rgba(0,0,0,0.073)', 'rgba(0,0,0,0)'];
+const BOTTOM_SCRIM = ['rgba(0,0,0,0)', 'rgba(0,0,0,0.083)', 'rgba(0,0,0,0.282)', 'rgba(0,0,0,0.518)', 'rgba(0,0,0,0.717)', 'rgba(0,0,0,0.80)'];
+const TOP_SCRIM_DP = 150;
+const BOTTOM_SCRIM_DP = 200;
+/** Secondary player text: white at 75% (grey vanished on bright pictures). */
+const TEXT_MUTED = 'rgba(255,255,255,0.75)';
+/** Small grey text sits where the scrims fade out: a soft shadow keeps it readable on bright pictures. */
+const TEXT_SHADOW = { textShadowColor: 'rgba(0,0,0,0.75)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 };
 const BUBBLE_WIDTH = 96;
 /** Room for a chapter name under the time. */
 const CHAPTER_BUBBLE_WIDTH = 168;
@@ -671,9 +679,9 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
             pointerEvents={showControls ? 'box-none' : 'none'}
         >
             <Animated.View style={[styles.topScrim, othersStyle]} pointerEvents="none">
-                <Gradient colors={TOP_SCRIM} style={{ height: 96 + insets.top }} />
+                <Gradient colors={TOP_SCRIM} style={{ height: TOP_SCRIM_DP + insets.top }} />
             </Animated.View>
-            <Gradient colors={BOTTOM_SCRIM} style={[styles.bottomScrim, { height: 130 + bottomPad }]} pointerEvents="none" />
+            <Gradient colors={BOTTOM_SCRIM} style={[styles.bottomScrim, { height: BOTTOM_SCRIM_DP + bottomPad }]} pointerEvents="none" />
 
             {/* Top bar */}
             <Animated.View
@@ -930,7 +938,7 @@ const styles = StyleSheet.create({
     },
     titleBlock: { flex: 1, marginHorizontal: metrics.space.xs },
     title: { ...type.row, color: colors.text },
-    subtitle: { ...type.caption, color: colors.textSecondary },
+    subtitle: { ...type.caption, color: TEXT_MUTED, ...TEXT_SHADOW },
     speedChip: {
         height: 28,
         minWidth: 40,
@@ -987,8 +995,8 @@ const styles = StyleSheet.create({
     glyphLayer: { position: 'absolute' },
     bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 },
     timeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    time: { ...type.caption, color: colors.text, fontVariant: ['tabular-nums'], includeFontPadding: false },
-    timeMuted: { color: colors.textSecondary },
+    time: { ...type.caption, color: colors.text, fontVariant: ['tabular-nums'], includeFontPadding: false, ...TEXT_SHADOW },
+    timeMuted: { color: TEXT_MUTED, ...TEXT_SHADOW },
     endGroup: { flexDirection: 'row', alignItems: 'center' },
     liveBadge: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.xs, minHeight: 28 },
     liveDot: { width: 8, height: 8, borderRadius: 4 },
