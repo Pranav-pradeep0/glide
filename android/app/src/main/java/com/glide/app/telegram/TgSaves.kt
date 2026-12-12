@@ -46,6 +46,9 @@ object TgSaves {
     /** The saves that are going: not paused. The first is the one downloading. */
     fun active() = queue.filter { !it.paused }
 
+    /** File [fileId] is being saved now (queued and not paused). */
+    fun downloading(fileId: Int) = queue.any { it.fileId == fileId && !it.paused }
+
     /** Waiting and downloading, in order; the first is the one downloading. */
     val queue = CopyOnWriteArrayList<Item>()
     private val worker = Executors.newSingleThreadExecutor()
@@ -107,14 +110,22 @@ object TgSaves {
             val messageId = o.getLong("messageId")
             if (file(chatId, messageId) != null || queue.any { it.uri == "tg://$chatId/$messageId" }) continue
             val paused = o.optBoolean("paused")
-            try {
-                val f = Td.file(chatId, messageId)
-                Td.saving += f.id
-                if (!paused) Td.post(TdApi.DownloadFile(f.id, 1, 0, 0, false))
+            val f = try {
+                Td.onDisk(chatId, messageId).also {
+                    Td.saving += it.id
+                    if (!paused) Td.post(TdApi.DownloadFile(it.id, 1, 0, 0, false))
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "restore tg://$chatId/$messageId", e)
+                null
             }
             save(chatId, messageId, o.getString("name"), paused)
+            // A paused save shows what it has at once, not 0 until Resume.
+            if (f != null) queue.firstOrNull { it.chatId == chatId && it.messageId == messageId }?.let {
+                it.fileId = f.id
+                it.total = f.total
+                it.done = f.local.downloadedSize
+            }
         }
     }
 
@@ -147,8 +158,9 @@ object TgSaves {
         item.paused = true
         item.pauses++
         persist()
-        // Wakes the synchronous downloadFile in [run]; TDLib keeps the bytes.
-        if (item.fileId != 0) Td.post(TdApi.CancelDownloadFile(item.fileId, false))
+        // Wakes the synchronous downloadFile in [run]; TDLib keeps the bytes. While the player
+        // streams it, the download is the player's: left alone, it stops at the player's window.
+        if (item.fileId != 0 && !Td.streaming(item.fileId)) Td.post(TdApi.CancelDownloadFile(item.fileId, false))
         changed()
     }
 
@@ -176,6 +188,8 @@ object TgSaves {
     private fun cancel(item: Item) {
         queue.remove(item)
         persist()
+        // A paused save has no [run] to let go of it.
+        if (item.paused) Td.saving -= item.fileId
         // Wakes the synchronous downloadFile in [run].
         if (item.fileId != 0) Td.post(TdApi.CancelDownloadFile(item.fileId, false))
     }
@@ -193,7 +207,7 @@ object TgSaves {
         // Paused since this run began (even if resumed already): the cancel woke it, not the user.
         fun stopped() = item.paused || item.pauses != mine
         try {
-            val f = Td.file(item.chatId, item.messageId)
+            val f = Td.onDisk(item.chatId, item.messageId)
             item.fileId = f.id
             item.total = f.total
             // Not deleted when another film is opened.

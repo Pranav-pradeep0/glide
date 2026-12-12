@@ -83,7 +83,7 @@ object Td {
     private val handler = Handler(Looper.getMainLooper())
     private val closeIfIdle = Runnable {
         synchronized(this) {
-            if (client == null || windows.isNotEmpty() || saving.isNotEmpty()) return@Runnable
+            if (client == null || windows.isNotEmpty() || TgSaves.active().isNotEmpty()) return@Runnable
             Log.i(TAG, "idle: closing TDLib")
             client!!.send(TdApi.Close()) {}
         }
@@ -223,7 +223,7 @@ object Td {
      * [file], made to forget a partial file that's gone from disk (Android clears cacheDir; the
      * app died mid-delete), so its download starts over.
      */
-    private fun onDisk(chatId: Long, messageId: Long): TdApi.File {
+    fun onDisk(chatId: Long, messageId: Long): TdApi.File {
         val f = file(chatId, messageId)
         if (f.local.path.isEmpty() || java.io.File(f.local.path).exists()) return f
         delete(f.id)
@@ -342,7 +342,7 @@ object Td {
         override fun download(offset: Long, limit: Long) {
             // Being saved: on to the end, so the save goes on while it plays (TDLib keeps one
             // download per file); the save fills in the rest once the player closes.
-            val l = if (fileId in saving) 0 else limit
+            val l = if (TgSaves.downloading(fileId)) 0 else limit
             Log.d(TAG, "downloadFile $fileId @ $offset +$l")
             val at = System.nanoTime()
             send(TdApi.DownloadFile(fileId, 32, offset, l, false)) {
