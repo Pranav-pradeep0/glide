@@ -1001,7 +1001,14 @@ choice); still to do with the owner present.
     cancel of a paused save leaves `Td.saving`; low-memory idle close ignores paused saves;
     `Td.onDisk` in restore/run (partial lost from cacheDir = start over). 4bcad2d: Pause/Resume is a
     32 dp dark circle on the thumbnail's corner (owner chose), the length badge gives way.
-  - Owner's bug list: not given this session. Quick checks (bright-scene player text, sync card with
+  - Recents (45639a0, d30143e): the blurred backdrop's gradient drew nothing under a parent with an
+    animated opacity (Android), leaving a bright block with a hard edge at 460 dp; now only the picture
+    fades towards Music (`AmbientBackdrop pictureStyle`), gradient 0.6 → 0.85 → black (owner: stronger).
+    Continue watching card: tap anywhere = Resume. Owner: "perfect".
+  - **Next (owner, major):** (1) opening a film: sound plays but the loading screen stays 1–2 s
+    before the picture; (2) the volume slider (and maybe other bits) shows over the loading screen when
+    volume changes by hardware keys / TV remote; (3) Android 9 TV shows both the system volume panel
+    and Glide's, out of sync: hide Glide's volume overlay on TV if the system one always shows. Quick checks (bright-scene player text, sync card with
     Undo) still waiting for the owner's screenshot call.
 
 ### Phase 0 — low-memory TV (before Phase 1)
