@@ -239,7 +239,23 @@ function VideoRowBase<T>({ item, path, name, meta, meta2, download, onDownloadTo
         >
             {tvFocused => (
                 <>
-                    <Thumbnail path={path} timeMs={thumbnailTime} progress={progress} duration={duration} style={styles.rowThumb} />
+                    {download && onDownloadToggle ? (
+                        // On the picture's corner (owner 2026-12-12), so the title and progress keep the width.
+                        // The length badge gives way to it. TV: Pause/Resume is also in the ⋯ menu.
+                        <View>
+                            <Thumbnail path={path} timeMs={thumbnailTime} progress={progress} style={styles.rowThumb} />
+                            <IconButton
+                                icon={download === 'paused' ? 'play' : 'pause'}
+                                iconSize={16}
+                                size={32}
+                                fill="rgba(0, 0, 0, 0.72)"
+                                color="#fff"
+                                onPress={() => onDownloadToggle(item, download === 'paused')}
+                                accessibilityLabel={download === 'paused' ? 'Resume' : 'Pause'}
+                                style={styles.thumbAction}
+                            />
+                        </View>
+                    ) : <Thumbnail path={path} timeMs={thumbnailTime} progress={progress} duration={duration} style={styles.rowThumb} />}
                     <View style={styles.info}>
                         <HighlightedTitle title={text.title} highlight={highlight} lines={2} focus={tvFocused ? 'row' : undefined} />
                         {!!text.meta && (
@@ -249,14 +265,6 @@ function VideoRowBase<T>({ item, path, name, meta, meta2, download, onDownloadTo
                             <Text style={[type.caption, { color: focusColors(colors, tvFocused).textSecondary }]} numberOfLines={1}>{meta2}</Text>
                         )}
                     </View>
-                    {!!download && !!onDownloadToggle && (
-                        <IconButton
-                            icon={download === 'paused' ? 'play' : 'pause'}
-                            color={tvFocused ? colors.onPrimaryMuted : colors.textTertiary}
-                            onPress={() => onDownloadToggle(item, download === 'paused')}
-                            accessibilityLabel={download === 'paused' ? 'Resume' : 'Pause'}
-                        />
-                    )}
                     <IconButton
                         icon="more-vertical"
                         color={tvFocused ? colors.onPrimaryMuted : colors.textTertiary}
@@ -496,6 +504,8 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     rowThumb: { width: 128, height: 72 },
+    // The 48 dp box overhangs so the 32 dp circle sits 4 dp in from the corner.
+    thumbAction: { position: 'absolute', right: -4, bottom: -4 },
     // The radius only shapes the focus ring and tint; the card has no fill of its own.
     gridCard: { flex: 1, borderRadius: metrics.radius.sm },
     gridThumb: { width: '100%', aspectRatio: 16 / 9 },
