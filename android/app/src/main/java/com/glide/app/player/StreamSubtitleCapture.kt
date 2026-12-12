@@ -54,6 +54,10 @@ class StreamSubtitleCapture(
             pending.also { pending = ArrayList() }
         }
         lastFlushAt = android.os.SystemClock.uptimeMillis()
+        // One line per track per batch (at most one batch a second).
+        batch.groupBy { it.formatId }.forEach { (id, items) ->
+            android.util.Log.w("GlideSubtitleCues", "auto-sync cues: track=$id n=${items.size} first=${items.minOf { it.startUs } / 1_000_000}s last=${items.maxOf { it.startUs } / 1_000_000}s")
+        }
         onBatch(batch)
     }
 

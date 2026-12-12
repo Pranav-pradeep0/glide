@@ -37,6 +37,10 @@ import kotlin.math.sqrt
 internal object SubtitleAligner {
 
     const val FRAME_S = 0.01
+    const val REF_GAP_S = 300.0
+    const val REF_CLIP_S = 60.0
+    const val REF_MIN_CLIP_S = 30.0
+    const val REF_MAX_CLIPS = 24
     /** On 12 real films, +/-150 s found 130 s errors with no more refusals or false matches than +/-60. */
     const val MAX_SHIFT_S = 150.0
 
@@ -80,6 +84,38 @@ internal object SubtitleAligner {
         val peakZ: Double,
         val runnerUp: Double,
     )
+
+    /**
+     * Another subtitle's cues as [Clip]s, for syncing to a subtitle that is already right (a stream's
+     * built-in one): loudness 0 inside a cue, -40 outside, which [align] reads like speech levels.
+     * Split where the cues stop for over [REF_GAP_S] (the part not loaded yet), cut to [REF_CLIP_S]
+     * like heard audio, pieces under [REF_MIN_CLIP_S] dropped, at most [REF_MAX_CLIPS] spread over the film.
+     */
+    fun referenceClips(starts: DoubleArray, ends: DoubleArray): List<Clip> {
+        val order = starts.indices.sortedBy { starts[it] }
+        val clips = mutableListOf<Clip>()
+        var i = 0
+        while (i < order.size) {
+            var j = i
+            var segEnd = ends[order[i]]
+            while (j + 1 < order.size && starts[order[j + 1]] - segEnd <= REF_GAP_S) { j++; segEnd = max(segEnd, ends[order[j]]) }
+            var t = starts[order[i]]
+            while (t + REF_MIN_CLIP_S <= segEnd) {
+                val len = min(REF_CLIP_S, segEnd - t)
+                val n = (len / FRAME_S).toInt()
+                val energy = FloatArray(n) { -40f }
+                for (k in i..j) {
+                    val lo = ((starts[order[k]] - t) / FRAME_S).roundToInt().coerceIn(0, n)
+                    val hi = ((ends[order[k]] - t) / FRAME_S).roundToInt().coerceIn(0, n)
+                    for (f in lo until hi) energy[f] = 0f
+                }
+                clips += Clip(t, energy)
+                t += len
+            }
+            i = j + 1
+        }
+        return if (clips.size <= REF_MAX_CLIPS) clips else List(REF_MAX_CLIPS) { clips[it * clips.size / REF_MAX_CLIPS] }
+    }
 
     /** 16-bit mono PCM to speech-band loudness in dB, one value per [FRAME_S]. */
     fun speechLevels(pcm: ShortArray, sampleRate: Int): FloatArray {

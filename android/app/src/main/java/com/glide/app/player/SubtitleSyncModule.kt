@@ -264,9 +264,16 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
         }
     }
 
+    /** A decision made on the JS side (which method, played seconds, result, applied or not), one greppable line. */
+    @ReactMethod
+    fun log(message: String) {
+        android.util.Log.w(NAME, "auto-sync $message")
+    }
+
     /** Listening to the player ([HeardAudio]) on or off; off keeps what was heard. */
     @ReactMethod
     fun setHeardArmed(armed: Boolean) {
+        android.util.Log.w(NAME, "auto-sync listen: ${if (armed) "armed" else "disarmed"}")
         HeardAudio.current?.armed = armed
     }
 
@@ -287,22 +294,55 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
                 var until = Double.NEGATIVE_INFINITY
                 val clips = all.sortedBy { it.startS }.filter { it.energy.size * SubtitleAligner.FRAME_S >= HEARD_MIN_STRETCH_S }
                     .filter { c -> (c.startS >= until).also { if (it) until = c.startS + c.energy.size * SubtitleAligner.FRAME_S } }
-                val heardS = clips.sumOf { it.energy.size * SubtitleAligner.FRAME_S }
-                val spanS = clips.lastOrNull()?.let { it.startS + it.energy.size * SubtitleAligner.FRAME_S - clips.first().startS } ?: 0.0
-                val cues = s.indices.count { i -> clips.any { s[i] >= it.startS && s[i] <= it.startS + it.energy.size * SubtitleAligner.FRAME_S } }
-                if (clips.size < 2 || heardS < HEARD_MIN_S || cues < HEARD_MIN_CUES) return@submitLong promise.reject("E_TOO_LITTLE", "Heard too little")
-                // A frame-rate ratio is told apart from a plain delay by how the error grows over the film;
-                // a short stretch cannot show that, so only the plain delay is trusted.
-                val ratios = if (spanS < HEARD_RATIO_SPAN_S) doubleArrayOf(1.0) else SubtitleAligner.RATIOS
-                val result = SubtitleAligner.align(clips, s, e, positionS, ratios)
-                android.util.Log.w(NAME, "auto-sync heard: stretches=${clips.size} heard=${heardS.toInt()}s span=${spanS.toInt()}s cues=$cues/${s.size} $result")
-                if (result == null) return@submitLong promise.resolve(null)
-                promise.resolve(Arguments.createMap().apply {
-                    putDouble("delayMs", result.delayS * 1000)
-                    putDouble("ratio", result.ratio)
-                    putDouble("peakZ", result.peakZ)
-                    putDouble("runnerUp", result.runnerUp)
-                })
+                alignClips(clips, s, e, positionS, "heard", promise)
+            } catch (t: Throwable) {
+                promise.reject("E_ALIGN", t.message ?: "Alignment error", t)
+            }
+        }
+    }
+
+    /**
+     * [clips] (heard audio or a reference subtitle) against the cues [s]/[e]: rejects E_TOO_LITTLE
+     * when they cannot settle it, else resolves the answer (null when unsure).
+     */
+    private fun alignClips(
+        clips: List<SubtitleAligner.Clip>, s: DoubleArray, e: DoubleArray, positionS: Double, label: String, promise: Promise,
+    ) {
+        val heardS = clips.sumOf { it.energy.size * SubtitleAligner.FRAME_S }
+        val spanS = clips.lastOrNull()?.let { it.startS + it.energy.size * SubtitleAligner.FRAME_S - clips.first().startS } ?: 0.0
+        val cues = s.indices.count { i -> clips.any { s[i] >= it.startS && s[i] <= it.startS + it.energy.size * SubtitleAligner.FRAME_S } }
+        if (clips.size < 2 || heardS < HEARD_MIN_S || cues < HEARD_MIN_CUES) {
+            android.util.Log.w(NAME, "auto-sync $label: too little stretches=${clips.size} heard=${heardS.toInt()}s cues=$cues/${s.size}")
+            return promise.reject("E_TOO_LITTLE", "Heard too little")
+        }
+        // A frame-rate ratio is told apart from a plain delay by how the error grows over the film;
+        // a short stretch cannot show that, so only the plain delay is trusted.
+        val ratios = if (spanS < HEARD_RATIO_SPAN_S) doubleArrayOf(1.0) else SubtitleAligner.RATIOS
+        val result = SubtitleAligner.align(clips, s, e, positionS, ratios)
+        android.util.Log.w(NAME, "auto-sync $label: stretches=${clips.size} heard=${heardS.toInt()}s span=${spanS.toInt()}s cues=$cues/${s.size} $result")
+        if (result == null) return promise.resolve(null)
+        promise.resolve(Arguments.createMap().apply {
+            putDouble("delayMs", result.delayS * 1000)
+            putDouble("ratio", result.ratio)
+            putDouble("peakZ", result.peakZ)
+            putDouble("runnerUp", result.runnerUp)
+            putDouble("spanS", spanS)
+        })
+    }
+
+    /**
+     * Syncs cues [starts]/[ends] to a reference subtitle that is right for this video (a stream's
+     * built-in track) with the same aligner as [alignHeard]. E_TOO_LITTLE until enough of it is loaded.
+     */
+    @ReactMethod
+    fun alignToCues(refStarts: ReadableArray, refEnds: ReadableArray, starts: ReadableArray, ends: ReadableArray, positionS: Double, promise: Promise) {
+        BackgroundWork.submitLong(promise) {
+            try {
+                val rs = DoubleArray(refStarts.size()) { refStarts.getDouble(it) }
+                val re = DoubleArray(refEnds.size()) { refEnds.getDouble(it) }
+                val s = DoubleArray(starts.size()) { starts.getDouble(it) }
+                val e = DoubleArray(ends.size()) { ends.getDouble(it) }
+                alignClips(SubtitleAligner.referenceClips(rs, re), s, e, positionS, "reference", promise)
             } catch (t: Throwable) {
                 promise.reject("E_ALIGN", t.message ?: "Alignment error", t)
             }

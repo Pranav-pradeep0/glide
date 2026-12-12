@@ -612,6 +612,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         showToast: bookmarksHook.showToastWithMessage,
         selectedAudioFormatId: tracksHook.audioTracks.find(t => t.id === tracksHook.selectedAudioTrackId)?.formatId,
         audioTracksLoaded: tracksHook.audioTracks.length > 0 || player.state.duration > 0,
+        getReferenceCues: tracksHook.getReferenceCues,
     });
 
     // AI Recap & Resume Setup

@@ -24,6 +24,7 @@ import { SubtitlePickerService } from '@/services/SubtitlePickerService';
 import { searchSDHSubtitles, downloadSubtitle } from '@/utils/subdlApi';
 import { isAbortError } from '@/utils/network';
 import { FilenameParser } from '@/utils/FilenameParser';
+import { pickReference, SubtitleAutoSync } from '@/services/SubtitleAutoSync';
 import { mergeStreamCues, StreamCue } from '@/utils/mergeStreamCues';
 import { useSubtitleCueStore } from '@/store/subtitleCueStore';
 
@@ -343,6 +344,19 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
     const streamOrdinalRef = useRef(-1);
     useEffect(() => { streamCuesRef.current.clear(); }, [videoPath]);
 
+    // The built-in text track auto sync can use as a timing reference (read on demand, no re-render).
+    const subtitleTracksRef = useRef(subtitleTracks);
+    subtitleTracksRef.current = subtitleTracks;
+    const referenceLogged = useRef(-1);
+    const getReferenceCues = useCallback((): SubtitleCue[] | null => {
+        const pick = pickReference(subtitleTracksRef.current, streamCuesRef.current);
+        if ((pick?.ordinal ?? -1) !== referenceLogged.current) {
+            referenceLogged.current = pick?.ordinal ?? -1;
+            SubtitleAutoSync.log(pick ? `reference pick: track=${pick.ordinal} cues=${pick.cues.length}` : 'reference pick: none');
+        }
+        return pick?.cues ?? null;
+    }, []);
+
     const addStreamCues = useCallback((batch: Array<StreamCue & { track: number }>) => {
         const byTrack = new Map<number, StreamCue[]>();
         for (const c of batch) {
@@ -572,6 +586,7 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
         externalSubtitles,
         currentExternalName,
         loadExternalCues,
+        getReferenceCues,
 
         // Haptic
         hapticCues,
@@ -587,7 +602,7 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
     }), [
         audioTracks, selectedAudioTrackId, selectAudioTrack,
         subtitleTracks, subtitleTracksReady, subtitleCuesLoading, selectedSubtitleTrackIndex, subtitleCues, selectSubtitleTrack,
-        externalSubtitles, currentExternalName, loadExternalCues,
+        externalSubtitles, currentExternalName, loadExternalCues, getReferenceCues,
         hapticCues,
         audioTracksForSelector, subtitleTracksForSelector,
         setAudioTracksFromNative,

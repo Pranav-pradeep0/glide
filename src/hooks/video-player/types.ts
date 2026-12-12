@@ -490,6 +490,8 @@ export interface UsePlayerTracksReturn {
     externalSubtitles: ExternalSubtitle[];
     currentExternalName: string | null;
     loadExternalCues: (cues: SubtitleCue[], name: string, isSDH: boolean, source?: ExternalSubtitle['source']) => void;
+    /** A stream's built-in dialogue subtitle to sync others against (auto sync); null when none is loaded enough. */
+    getReferenceCues: () => SubtitleCue[] | null;
 
     // Haptic cues
     hapticCues: SubtitleCue[];

@@ -3,7 +3,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 // Only the renderer half of SubtitleHtmlParser needs reanimated; cue lookup does not.
 jest.mock('react-native-reanimated', () => ({ __esModule: true, default: { Text: 'Text' } }));
 
-import { chooseClips, CLIP_S, interpret, isSpeechCue, streamRunDue } from '../src/services/SubtitleAutoSync';
+import { chooseClips, CLIP_S, interpret, isSpeechCue, pickReference, referenceRunDue, streamRunDue } from '../src/services/SubtitleAutoSync';
 import { SubtitleSyncService } from '../src/services/SubtitleSyncService';
 import { SubtitleParser } from '../src/utils/SubtitleParser';
 import { describeAutoSync } from '../src/hooks/video-player/useSubtitleAutoSync';
@@ -138,13 +138,47 @@ describe('cue time and video time with a ratio', () => {
 });
 
 describe('streamRunDue', () => {
-    it('tries at 2 minutes, again at 5 only if unsure, then stops', () => {
-        expect(streamRunDue(119, 0)).toBe(false);
-        expect(streamRunDue(120, 0)).toBe(true);
-        expect(streamRunDue(200, 1, 'unsure')).toBe(false);
-        expect(streamRunDue(300, 1, 'too-little')).toBe(true);
-        expect(streamRunDue(300, 1, 'synced')).toBe(false);
-        expect(streamRunDue(900, 1, 'failed')).toBe(false);
-        expect(streamRunDue(900, 2, 'unsure')).toBe(false);
+    it('tries at 90 s, then every 60 s while unsure, stops on success or after 20 minutes', () => {
+        expect(streamRunDue(89, 0)).toBe(false);
+        expect(streamRunDue(90, 0)).toBe(true);
+        expect(streamRunDue(120, 1, 'unsure', 90)).toBe(false);
+        expect(streamRunDue(150, 1, 'unsure', 90)).toBe(true);
+        expect(streamRunDue(300, 4, 'too-little', 240)).toBe(true);
+        expect(streamRunDue(900, 1, 'synced', 90)).toBe(false);
+        expect(streamRunDue(900, 1, 'failed', 90)).toBe(false);
+        expect(streamRunDue(1260, 5, 'unsure', 1200)).toBe(false);
+    });
+});
+
+describe('referenceRunDue', () => {
+    it('checks every 30 s of playing for the first 3 minutes', () => {
+        expect(referenceRunDue(15, 0)).toBe(false);
+        expect(referenceRunDue(30, 0)).toBe(true);
+        expect(referenceRunDue(45, 30)).toBe(false);
+        expect(referenceRunDue(180, 150)).toBe(true);
+        expect(referenceRunDue(195, 180)).toBe(false);
+    });
+});
+
+describe('pickReference', () => {
+    const tracks = [
+        { index: 0, codec: 'srt', language: 'eng', isForced: true },
+        { index: 1, codec: 'srt', language: 'eng' },
+        { index: 2, codec: 'srt', language: 'fra' },
+        { index: 3, codec: 'srt', language: 'spa', title: 'Signs & Songs' },
+        { index: 4, codec: 'pgs', isBitmap: true },
+    ];
+    it('takes the track with the most dialogue, not forced, signs-only or sparse ones', () => {
+        const byTrack = new Map<number, SubtitleCue[]>([
+            [0, dialogue(0, 4000, 4)],
+            [1, dialogue(0, 2000, 4)],
+            [2, dialogue(0, 1000, 4)],
+            [3, dialogue(0, 4000, 4)],
+            [4, dialogue(0, 4000, 4)],
+        ]);
+        expect(pickReference(tracks, byTrack)?.ordinal).toBe(1);
+        byTrack.delete(1);
+        expect(pickReference(tracks, byTrack)?.ordinal).toBe(2);
+        expect(pickReference(tracks, new Map([[2, dialogue(0, 6000, 60)]]))).toBeNull();
     });
 });
