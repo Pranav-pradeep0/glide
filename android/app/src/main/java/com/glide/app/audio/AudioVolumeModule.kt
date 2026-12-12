@@ -592,8 +592,9 @@ class AudioVolumeModule(private val reactContext: ReactApplicationContext) :
         }
         val am = audioManager
         // Fixed-volume devices (TV boxes, HDMI-CEC) ignore setStreamVolume, and consuming
-        // the key stops the system forwarding it to the TV: leave it to the system.
-        if (!isListening || am == null || am.isVolumeFixed || !reactContext.hasActiveReactInstance()) {
+        // the key stops the system forwarding it to the TV: leave it to the system. On a TV
+        // the system shows its own panel anyway, so the TV's volume stays the one source.
+        if (isTv || !isListening || am == null || am.isVolumeFixed || !reactContext.hasActiveReactInstance()) {
             return false
         }
         val maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)

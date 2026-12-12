@@ -152,6 +152,9 @@ export function usePlayerGestures(options: UsePlayerGesturesOptions): UsePlayerG
 
     // Callback for hardware volume button presses - show volume HUD
     const handleHardwareVolumeChange = useCallback((volume: number) => {
+        // TV: the remote's volume belongs to the TV, which shows its own panel (Android 9 TVs
+        // handle the key before the app); a second slider would only disagree with it.
+        if (IS_TV) { return; }
         // Show HUD with isGestureActive=false so it auto-hides
         hud.showVolumeHUD(volume / 100, false);
     }, [hud]);
