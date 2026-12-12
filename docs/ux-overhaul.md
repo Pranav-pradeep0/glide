@@ -966,8 +966,14 @@ choice); still to do with the owner present.
     subtitle's cue list is empty, so the TV's read is failing or empty. Suspects: the 22 Nov MKV
     skipping reader (019e9c0; has a whole-file fallback), bitmap subtitles, no subtitle on. Check with
     the TV's log line `extract-subtitle: track= chars= took=`.
-  - Open owner question: downloaded Telegram films still sync by listening (tg:// is a stream);
-    proposed: once downloaded, use the file (instant). Download for addon films: later, bigger.
+  - Owner approved (next session): downloaded Telegram films sync from the file (tg:// is treated
+    as a stream today, so it only listens). Download for addon films: later, bigger.
+  - Also this session: 1c61612 sync card keeps its size when Undo shows (Undo keeps its 40 dp
+    button, marginVertical -(40-16)/2); player text on bright scenes, board page 4 row "Player text
+    on bright video", owner chose B and it is built (taller eased fades 150/200 dp, secondary text
+    white 75% + soft shadow). Neither seen on screen yet.
+  - Owner reports: the wheel-style Home top (§12.9, 2026-12-11 night) does nothing when buttons are
+    pressed, plus other minor and major bugs: next session.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
