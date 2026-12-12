@@ -58,6 +58,8 @@ class MainApplication : Application(), ReactApplication {
     com.facebook.react.common.assets.ReactFontManager.getInstance()
         .addCustomFont(this, "AtkinsonHyperlegibleNext", R.font.atkinson_hyperlegible_next)
     com.glide.app.telegram.Td.init(this)
+    // Saves the last run left going continue now, whichever screen opens.
+    com.glide.app.telegram.TgSaves.revive()
     // Thumbnails of smb:// films: the library can't see app classes, so it is handed the reader.
     // A small read-ahead: a thumbnail opens and seeks a few times and reads little after each,
     // and playback's 8 MB per open took an MKV stop frame past its 20 s timeout at ~3 MB/s.

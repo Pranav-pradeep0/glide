@@ -509,6 +509,8 @@ interface PlayerControlsProps {
     onAddBookmark?: () => void;
     /** Telegram films: saved for offline, on its way (percent), or not (null). Absent elsewhere. */
     download?: 'saved' | number | null;
+    /** The download is paused: the label says so. */
+    downloadPaused?: boolean;
     onDownload?: () => void;
     /** Speed chip and ⋮ both open the Playback panel. */
     onOpenPlayback: () => void;
@@ -604,7 +606,7 @@ export const PlayerControls: FC<PlayerControlsProps> = (props) => {
 };
 
 const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
-    showControls, title, subtitle, onBack, onOpenSubtitles, onOpenAudio, onAddBookmark, download, onDownload, onOpenPlayback, playbackRate,
+    showControls, title, subtitle, onBack, onOpenSubtitles, onOpenAudio, onAddBookmark, download, downloadPaused, onDownload, onOpenPlayback, playbackRate,
     paused, onTogglePlayPause, currentTime, duration, currentTimeSeconds = 0, durationSeconds = 0,
     seekPreviewTime, isScrubbingShared, seekable, onSeekRefused, swipeSeeking, swipeSeekStart, screenReaderEnabled = false,
     onSeekStart, onSeek, onSeekComplete, bookmarks = NO_BOOKMARKS, chapters = NO_CHAPTERS, buffering = false, isLandscape, insets, cutouts,
@@ -701,7 +703,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                 {onDownload && download !== undefined && (
                     <GlyphButton
                         onPress={onDownload}
-                        label={download === 'saved' ? 'Downloaded' : download === null ? 'Download' : `Downloading ${download}%`}
+                        label={download === 'saved' ? 'Downloaded' : download === null ? 'Download' : `${downloadPaused ? 'Paused' : 'Downloading'} ${download}%`}
                     >
                         {c => <DownloadIcon size={22} color={c} progress={typeof download === 'number' ? download : undefined} done={download === 'saved'} />}
                     </GlyphButton>

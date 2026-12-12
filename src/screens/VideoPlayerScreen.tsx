@@ -2075,6 +2075,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     onOpenAudio={handleToggleAudio}
                     onAddBookmark={isNetworkStream ? undefined : handleAddBookmark}
                     download={download}
+                    downloadPaused={tgSave?.state === 'paused'}
                     onDownload={handleDownload}
                     onOpenPlayback={handleToggleQuickSettings}
                     playbackRate={basePlaybackRate}

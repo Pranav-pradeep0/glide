@@ -52,7 +52,7 @@ export interface TgVideo {
 /** A film saved for offline, or on its way (TgSaves.kt). */
 export interface TgSave {
     uri: string;
-    state: 'downloading' | 'waiting' | 'saved';
+    state: 'downloading' | 'waiting' | 'paused' | 'saved';
     /** Bytes so far and in all. */
     done: number;
     total: number;
@@ -85,6 +85,8 @@ const native = NativeModules.GlideTelegram as
           saves(): Promise<Omit<TgSave, 'name' | 'duration'>[]>;
           save(uri: string, name: string): Promise<null>;
           unsave(uri: string): Promise<null>;
+          pauseSave(uri: string): Promise<null>;
+          resumeSave(uri: string): Promise<null>;
           deleteSaves(): Promise<null>;
       }
     | undefined;
@@ -175,6 +177,8 @@ export const TelegramService = {
     },
     /** Cancels a save, or deletes a saved film. */
     unsave: (uri: string) => native!.unsave(uri).then(() => mmkv.remove(`save:${uri}`)),
+    pauseSave: (uri: string) => native!.pauseSave(uri),
+    resumeSave: (uri: string) => native!.resumeSave(uri),
     deleteSaves: () => native!.deleteSaves().then(forgetSaves),
 };
 
@@ -213,10 +217,11 @@ export function useTelegramSaves(): TgSave[] {
     return saves;
 }
 
-/** How a save reads on its film's row: "Downloaded", "Downloading 34%", "Waiting to download". */
+/** How a save reads on its film's row: "Downloaded", "Downloading 34%", "Paused 34%", "Waiting to download". */
 export function saveLabel(s: TgSave | undefined): string | undefined {
     if (!s) { return undefined; }
     if (s.state === 'saved') { return 'Downloaded'; }
     if (s.state === 'waiting') { return 'Waiting to download'; }
-    return `Downloading ${s.total ? Math.floor((s.done * 100) / s.total) : 0}%`;
+    const pct = s.total ? Math.floor((s.done * 100) / s.total) : 0;
+    return `${s.state === 'paused' ? 'Paused' : 'Downloading'} ${pct}%`;
 }

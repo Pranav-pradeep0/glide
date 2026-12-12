@@ -214,6 +214,13 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
                         ? <ListRow icon="eye-off" title="Mark as unwatched" onPress={() => handleAction(() => setPosition(0))} />
                         : <ListRow icon="check-circle" title="Mark as watched" onPress={() => handleAction(() => setPosition(watchedDuration))} />
                     )}
+                    {tg && saved && saved.state !== 'saved' && (
+                        <ListRow
+                            icon={saved.state === 'paused' ? 'play' : 'pause'}
+                            title={saved.state === 'paused' ? 'Resume' : 'Pause'}
+                            onPress={() => handleAction(() => { (saved.state === 'paused' ? TelegramService.resumeSave(path) : TelegramService.pauseSave(path)).catch(() => {}); })}
+                        />
+                    )}
                     {tg && (saved
                         ? <ListRow
                             icon={saved.state === 'saved' ? 'trash-2' : 'x-circle'}

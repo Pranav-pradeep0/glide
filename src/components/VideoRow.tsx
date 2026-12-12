@@ -190,6 +190,11 @@ interface VideoItemProps<T> {
     name: string;
     /** One line, e.g. "12:34 left · 1.2 GB". The parsed episode or year is put in front. */
     meta: string;
+    /** A second line under [meta], e.g. a download's progress, so it is never cut off. */
+    meta2?: string;
+    /** A save on its way (Telegram): its Pause or Resume button sits left of the ⋯ button (rows only). */
+    download?: 'active' | 'paused';
+    onDownloadToggle?: (item: T, paused: boolean) => void;
     /** Seconds; shown as the thumbnail badge. */
     duration?: number;
     /** 0..1 watched. */
@@ -216,7 +221,7 @@ function useItemText(name: string, meta: string, prefix?: string) {
     }, [name, meta, prefix]);
 }
 
-function VideoRowBase<T>({ item, path, name, meta, duration, progress = 0, thumbnailTime, highlight, source, onPress, onMore, preferFocus }: VideoItemProps<T>) {
+function VideoRowBase<T>({ item, path, name, meta, meta2, download, onDownloadToggle, duration, progress = 0, thumbnailTime, highlight, source, onPress, onMore, preferFocus }: VideoItemProps<T>) {
     const { colors } = useTheme();
     // Rows say it in the meta line; their thumbnail is too small for a pill beside the length.
     const text = useItemText(name, meta, source ? sourceOf(path).label : undefined);
@@ -240,7 +245,18 @@ function VideoRowBase<T>({ item, path, name, meta, duration, progress = 0, thumb
                         {!!text.meta && (
                             <Text style={[type.caption, { color: focusColors(colors, tvFocused).textSecondary }]} numberOfLines={1}>{text.meta}</Text>
                         )}
+                        {!!meta2 && (
+                            <Text style={[type.caption, { color: focusColors(colors, tvFocused).textSecondary }]} numberOfLines={1}>{meta2}</Text>
+                        )}
                     </View>
+                    {!!download && !!onDownloadToggle && (
+                        <IconButton
+                            icon={download === 'paused' ? 'play' : 'pause'}
+                            color={tvFocused ? colors.onPrimaryMuted : colors.textTertiary}
+                            onPress={() => onDownloadToggle(item, download === 'paused')}
+                            accessibilityLabel={download === 'paused' ? 'Resume' : 'Pause'}
+                        />
+                    )}
                     <IconButton
                         icon="more-vertical"
                         color={tvFocused ? colors.onPrimaryMuted : colors.textTertiary}
@@ -255,7 +271,7 @@ function VideoRowBase<T>({ item, path, name, meta, duration, progress = 0, thumb
 }
 export const VideoRow = React.memo(VideoRowBase) as VideoItemComponent;
 
-function VideoCardBase<T>({ item, path, name, meta, duration, progress = 0, thumbnailTime, highlight, source, onPress, onMore, preferFocus }: VideoItemProps<T>) {
+function VideoCardBase<T>({ item, path, name, meta, meta2, duration, progress = 0, thumbnailTime, highlight, source, onPress, onMore, preferFocus }: VideoItemProps<T>) {
     const { colors } = useTheme();
     const text = useItemText(name, meta);
     return (
@@ -277,6 +293,9 @@ function VideoCardBase<T>({ item, path, name, meta, duration, progress = 0, thum
                     <HighlightedTitle title={text.title} highlight={highlight} lines={1} focus={tvFocused ? 'card' : undefined} />
                     {!!text.meta && (
                         <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{text.meta}</Text>
+                    )}
+                    {!!meta2 && (
+                        <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{meta2}</Text>
                     )}
                 </View>
                 {/* Not on a TV: inside the card it would be a second D-pad stop between every two

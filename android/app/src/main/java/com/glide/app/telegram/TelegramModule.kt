@@ -438,15 +438,20 @@ class TelegramModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
     /**
      * Offline saves: `[{ uri, state, done, total }]`, `state` `downloading` (the first),
-     * `waiting` or `saved` (`done` = `total` = the file's size). Changes follow as [SAVES] events.
+     * `waiting`, `paused` or `saved` (`done` = `total` = the file's size). Changes follow as [SAVES] events.
      */
     @ReactMethod
     fun saves(promise: Promise) = td(promise) { promise.resolve(savesList()) }
 
     private fun savesList() = Arguments.createArray().apply {
         val queue = TgSaves.queue.toList()
-        queue.forEachIndexed { i, it ->
-            pushMap(if (it.complete) save(it.uri, "saved", it.total, it.total) else save(it.uri, if (i == 0) "downloading" else "waiting", it.done, it.total))
+        val first = queue.firstOrNull { !it.paused }
+        queue.forEach {
+            pushMap(if (it.complete) save(it.uri, "saved", it.total, it.total) else save(it.uri, when {
+                it.paused -> "paused"
+                it === first -> "downloading"
+                else -> "waiting"
+            }, it.done, it.total))
         }
         // A film being moved is in both for a moment: once.
         TgSaves.saved().forEach { (uri, f) -> if (queue.none { it.uri == uri }) pushMap(save(uri, "saved", f.length(), f.length())) }
@@ -496,6 +501,18 @@ class TelegramModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
     fun unsave(uri: String, promise: Promise) = td(promise) {
         val (chatId, messageId) = tgIds(uri) ?: return@td promise.resolve(null)
         TgSaves.remove(chatId, messageId)
+        promise.resolve(null)
+    }
+
+    @ReactMethod
+    fun pauseSave(uri: String, promise: Promise) = td(promise) {
+        tgIds(uri)?.let { (c, m) -> TgSaves.pause(c, m) }
+        promise.resolve(null)
+    }
+
+    @ReactMethod
+    fun resumeSave(uri: String, promise: Promise) = td(promise) {
+        tgIds(uri)?.let { (c, m) -> TgSaves.resume(c, m) }
         promise.resolve(null)
     }
 

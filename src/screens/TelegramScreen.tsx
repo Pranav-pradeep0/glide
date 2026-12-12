@@ -424,18 +424,25 @@ function DownloadsPage({ focusFirst }: { focusFirst: boolean }) {
     const [selected, setSelected] = useState<VideoFile | null>(null);
     const play = useCallback((f: VideoFile) => NavigationService.handleVideoNavigation(navigation, f.path, { videoName: f.name }), [navigation]);
 
+    const toggle = useCallback((f: VideoFile, paused: boolean) => {
+        (paused ? TelegramService.resumeSave(f.path) : TelegramService.pauseSave(f.path)).catch(() => {});
+    }, []);
+
     const renderItem = useCallback(({ item, index }: { item: TgSave; index: number }) => (
         <VideoRow
             item={saveFile(item)}
             path={item.uri}
             name={item.name}
             duration={item.duration}
-            meta={[formatFileSize(item.total), item.state === 'saved' ? undefined : saveLabel(item)].filter(Boolean).join(' · ')}
+            meta={formatFileSize(item.total)}
+            meta2={item.state === 'saved' ? undefined : saveLabel(item)}
+            download={item.state === 'saved' ? undefined : item.state === 'paused' ? 'paused' : 'active'}
+            onDownloadToggle={toggle}
             onPress={play}
             onMore={setSelected}
             preferFocus={focusFirst && index === 0}
         />
-    ), [play, focusFirst]);
+    ), [play, focusFirst, toggle]);
 
     if (!saves.length) { return <EmptyState icon="download" text="Films you download show here and play without a connection. Tap ⋯ on a film, then Download." />; }
     return (
@@ -689,9 +696,13 @@ export function TelegramChatScreen({ route, navigation }: NativeStackScreenProps
     const play = useCallback((film: VideoFile) => {
         NavigationService.handleVideoNavigation(navigation, film.path, { videoName: film.name });
     }, [navigation]);
+    const toggle = useCallback((f: VideoFile, paused: boolean) => {
+        (paused ? TelegramService.resumeSave(f.path) : TelegramService.pauseSave(f.path)).catch(() => {});
+    }, []);
 
     const renderItem = useCallback(({ item, index }: { item: VideoFile; index: number }) => {
         const Item: VideoItemComponent = grid ? VideoCard : VideoRow;
+        const save = saves.find(x => x.uri === item.path);
         return (
             <VideoItemCell grid={grid}>
                 <Item
@@ -699,14 +710,17 @@ export function TelegramChatScreen({ route, navigation }: NativeStackScreenProps
                     path={item.path}
                     name={item.name}
                     duration={item.duration}
-                    meta={[formatFileSize(item.size), saveLabel(saves.find(x => x.uri === item.path))].filter(Boolean).join(' · ')}
+                    meta={formatFileSize(item.size)}
+                    meta2={saveLabel(save)}
+                    download={!save || save.state === 'saved' ? undefined : save.state === 'paused' ? 'paused' : 'active'}
+                    onDownloadToggle={toggle}
                     onPress={play}
                     onMore={setSelected}
                     preferFocus={index === 0}
                 />
             </VideoItemCell>
         );
-    }, [grid, play, saves]);
+    }, [grid, play, saves, toggle]);
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>

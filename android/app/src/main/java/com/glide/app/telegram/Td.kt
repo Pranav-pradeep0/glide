@@ -157,6 +157,8 @@ object Td {
                         if (!cleaned) post(optimize(0, FILMS))
                         cleaned = true
                     }
+                    // Signed out elsewhere: the saves can't go on.
+                    is TdApi.AuthorizationStateWaitPhoneNumber -> TgSaves.dropQueue()
                     // This client is finished; the next call starts a new one.
                     is TdApi.AuthorizationStateClosed -> synchronized(this) { client = null }
                     else -> {}
