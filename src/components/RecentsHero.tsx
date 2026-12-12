@@ -45,7 +45,8 @@ export function RecentsHero({ entry, onResume, onStartOver, onMore }: HeroProps)
     const picture = usePicture(entry);
     const from = whereFrom(entry.videoPath);
     return (
-        <View style={styles.card}>
+        // The whole card plays from where you stopped, as Resume does (owner 2026-12-12).
+        <Touchable onPress={onResume} scaleTo={0.985} accessibilityLabel={`Resume ${nameOf(entry)}`} style={styles.card}>
             {!!picture && <Image source={entry.addon ? imageSource(picture) : { uri: picture }} resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
             <Gradient colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', 'rgba(0,0,0,0.92)']} locations={[0, 0.3, 0.6, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
             <View style={styles.from}>
@@ -63,7 +64,7 @@ export function RecentsHero({ entry, onResume, onStartOver, onMore }: HeroProps)
                     <IconButton icon="rotate-ccw" onPress={onStartOver} accessibilityLabel="Start over" color="#fff" fill="rgba(255,255,255,0.16)" size={50} iconSize={20} />
                 </View>
             </View>
-        </View>
+        </Touchable>
     );
 }
 

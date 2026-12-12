@@ -389,7 +389,8 @@ export function AmbientBackdrop({ path, thumbnailTime, pictureStyle }: { path?: 
         <View style={styles.ambient} pointerEvents="none">
             <Animated.Image source={{ uri: thumbnail }} style={[StyleSheet.absoluteFill, pictureStyle]} blurRadius={40} resizeMode="cover" />
             <Gradient
-                colors={[`${colors.background}CC`, `${colors.background}F2`, colors.background]}
+                // More of the picture's colour shows (owner 2026-12-12: stronger, fancier).
+                colors={[`${colors.background}99`, `${colors.background}D9`, colors.background]}
                 locations={[0, 0.6, 1]}
                 style={StyleSheet.absoluteFill}
             />
