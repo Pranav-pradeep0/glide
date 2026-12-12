@@ -20,6 +20,7 @@ import { rowId } from '@/services/addons/discover';
 import type { MetaPreview, Row } from '@/services/addons/types';
 import { CARD, CENTRE, wheelCard } from '@/components/addons/wheelGeometry';
 import { tvFocus } from '@/hooks/video-player/useTvRemote';
+import { useIsFocused } from '@react-navigation/native';
 
 /** Cards drawn each side of the selected one. */
 const REACH = 4;
@@ -90,6 +91,11 @@ export function TvDiscoverWheel({ rows, itemsOf, nameOf, onOpen, onEnd }: {
     const here = useRef<React.ComponentRef<typeof View>>(null);
     // A target took focus: turn, and give focus back to the card.
     const push = (dRow: number, dCol: number) => () => { turn(dRow, dCol); tvFocus(here); };
+    // Focus the card when the wheel appears on the visible screen. Picking Wheel on the first-time
+    // card unmounts the rows, so the card's scope hands focus back to a button that is gone and
+    // nothing would hold focus; `preferFocus` alone fired while that card still trapped focus.
+    const shown = useIsFocused();
+    useEffect(() => { if (shown) { tvFocus(here); } }, [shown]);
 
     // The still-top rules (700 ms rest, prefetch, fade out the old one) live in TvSelectedTop.
     const setTop = useRef<(s: TvSelected) => void>(() => {});
@@ -119,12 +125,13 @@ export function TvDiscoverWheel({ rows, itemsOf, nameOf, onOpen, onEnd }: {
                     <Text key={r ? rowId(r) : `none${k}`} numberOfLines={1} style={k === 1 ? styles.nameNow : styles.nameNear}>{r ? nameOf(r) : ' '}</Text>
                 ))}
             </View>
-            {/* Focus: the card (OK opens it), and a target on each side that turns the wheel. */}
+            {/* Focus: the card (OK opens it), and a target on each side that turns the wheel. Not
+                accessible={false}: on Android that makes a view unfocusable, so the targets never took focus. */}
             <Touchable ref={here} preferFocus tvFocus="none" scaleTo={1} onPress={() => item && onOpen(item)} accessibilityLabel={item?.name} style={[styles.focus, { left: at.x, top: at.y }]} />
-            <Touchable tvFocus="none" scaleTo={1} onFocus={push(0, -1)} accessible={false} style={[styles.target, { left: at.x - 24, top: at.y, width: 24, height: CARD.h }]} />
-            <Touchable tvFocus="none" scaleTo={1} onFocus={push(0, 1)} accessible={false} style={[styles.target, { left: at.x + CARD.w, top: at.y, width: 24, height: CARD.h }]} />
-            <Touchable tvFocus="none" scaleTo={1} onFocus={push(-1, 0)} accessible={false} style={[styles.target, { left: at.x, top: at.y - 24, width: CARD.w, height: 24 }]} />
-            <Touchable tvFocus="none" scaleTo={1} onFocus={push(1, 0)} accessible={false} style={[styles.target, { left: at.x, top: at.y + CARD.h, width: CARD.w, height: 24 }]} />
+            <Touchable tvFocus="none" scaleTo={1} onFocus={push(0, -1)} importantForAccessibility="no" style={[styles.target, { left: at.x - 24, top: at.y, width: 24, height: CARD.h }]} />
+            <Touchable tvFocus="none" scaleTo={1} onFocus={push(0, 1)} importantForAccessibility="no" style={[styles.target, { left: at.x + CARD.w, top: at.y, width: 24, height: CARD.h }]} />
+            <Touchable tvFocus="none" scaleTo={1} onFocus={push(-1, 0)} importantForAccessibility="no" style={[styles.target, { left: at.x, top: at.y - 24, width: CARD.w, height: 24 }]} />
+            <Touchable tvFocus="none" scaleTo={1} onFocus={push(1, 0)} importantForAccessibility="no" style={[styles.target, { left: at.x, top: at.y + CARD.h, width: CARD.w, height: 24 }]} />
         </View>
     );
 }
