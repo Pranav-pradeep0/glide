@@ -8,6 +8,7 @@
 import React, { useMemo } from 'react';
 import { LOW_MEMORY } from '@/native/GlideNative';
 import { Image, Platform, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import Feather from '@react-native-vector-icons/feather';
 import { useTheme } from '@/hooks/useTheme';
 import { useThumbnail } from '@/hooks/useThumbnails';
@@ -374,14 +375,19 @@ export function ContinueCard<T>({ item, path, name, meta, progress = 0, thumbnai
 }
 
 /** A soft wash of the hero's picture behind the top of the screen. */
-export function AmbientBackdrop({ path, thumbnailTime }: { path?: string; thumbnailTime?: number }) {
+/**
+ * [pictureStyle]: an animated opacity for the picture alone (Recents fades it out towards Music).
+ * Not on a parent: under a parent fading on Android the gradient drew nothing, leaving the bright
+ * blur with a hard edge at its foot (owner, 2026-12-12). Over the black page it needs no fade.
+ */
+export function AmbientBackdrop({ path, thumbnailTime, pictureStyle }: { path?: string; thumbnailTime?: number; pictureStyle?: React.ComponentProps<typeof Animated.Image>['style'] }) {
     const { colors } = useTheme();
     // Low memory: a 40 px blur is done on the CPU; don't even fetch the picture.
     const { thumbnail } = useThumbnail(LOW_MEMORY ? undefined : path, thumbnailTime);
     if (!thumbnail) {return null;}
     return (
         <View style={styles.ambient} pointerEvents="none">
-            <Image source={{ uri: thumbnail }} style={StyleSheet.absoluteFill} blurRadius={40} resizeMode="cover" />
+            <Animated.Image source={{ uri: thumbnail }} style={[StyleSheet.absoluteFill, pictureStyle]} blurRadius={40} resizeMode="cover" />
             <Gradient
                 colors={[`${colors.background}CC`, `${colors.background}F2`, colors.background]}
                 locations={[0, 0.6, 1]}

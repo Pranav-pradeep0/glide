@@ -5,7 +5,7 @@ import { FlashList } from '@shopify/flash-list';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { RootStackParamList, VideoHistoryEntry } from '@/types';
 import { replayParams, useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { useTheme } from '@/hooks/useTheme';
@@ -278,9 +278,7 @@ export default function RecentsScreen() {
 
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
-            <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]} pointerEvents="none">
-                <AmbientBackdrop path={hero?.videoPath} thumbnailTime={hero?.stopFrameMs} />
-            </Animated.View>
+            <AmbientBackdrop path={hero?.videoPath} thumbnailTime={hero?.stopFrameMs} pictureStyle={backdropStyle} />
             <View style={{ paddingTop: insets.top }}>
                 <ListHeader title="Recents">
                     {kind === 'videos' && (
