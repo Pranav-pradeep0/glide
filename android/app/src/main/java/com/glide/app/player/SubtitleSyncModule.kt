@@ -176,7 +176,7 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
      * loudness meter or YAMNet scoring changes.
      */
     private fun clipCacheFile(videoPath: String, trackIndex: Int, startS: Double, clipS: Double): File {
-        val fp = HapticPerformer.fingerprint(reactApplicationContext, videoPath)
+        val fp = HapticPerformer.fingerprint(reactApplicationContext, EmbeddedSubtitles.local(videoPath))
         val key = java.security.MessageDigest.getInstance("SHA-1")
             .digest("$CLIP_CACHE_VERSION|${fp.path}|${fp.size}|${fp.mtimeMs}|$trackIndex|$startS|$clipS".toByteArray())
             .joinToString("") { "%02x".format(it) }
@@ -212,7 +212,7 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
         if (trackIndex > 0) return null
         val context = reactApplicationContext
         return runCatching {
-            val file = HapticPerformer.cacheFile(context, HapticPerformer.fingerprint(context, videoPath))
+            val file = HapticPerformer.cacheFile(context, HapticPerformer.fingerprint(context, EmbeddedSubtitles.local(videoPath)))
             DataInputStream(file.inputStream().buffered()).use { HapticTrack.read(it) }
         }.getOrNull()?.takeIf { it.analyzerVersion == HapticListener.VERSION }
     }

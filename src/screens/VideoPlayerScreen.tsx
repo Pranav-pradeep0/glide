@@ -328,6 +328,8 @@ export default function VideoPlayerScreen({ route }: Props) {
     const tgSave = isTelegram(videoPath) ? telegramSaves.find(s => s.uri === videoPath) : undefined;
     const download = !isTelegram(videoPath) ? undefined : !tgSave ? null
         : tgSave.state === 'saved' ? 'saved' as const : tgSave.total ? Math.floor((tgSave.done * 100) / tgSave.total) : 0;
+    // A fully downloaded Telegram film reads like a local file (auto sync, built-in subtitles).
+    const readsFile = tgSave?.state === 'saved';
     // Shares and app links have history too; rtsp and the sending app's own local server don't.
     const keepsHistory = !isNetworkStream || isReplayable(historyPath);
     // No resume prompt: nothing saved, another app's stream, which sends its own start, or a live
@@ -575,7 +577,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         subtitleDelay: settingsHook.settings.subtitleDelay,
         defaultAudioLanguage: defaultAudioLanguage,
         openerSubtitles: external?.subtitles,
-        isStream: isNetworkStream,
+        isStream: isNetworkStream && !readsFile,
     });
     const addonSubtitles = useAddonSubtitles(videoPath, videoName, imdbId, addon);
 
@@ -602,7 +604,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         videoPath,
         cues: tracksHook.subtitleCues,
         isExternal: tracksHook.selectedSubtitleTrackIndex === EXTERNAL_SUBTITLE_INDEX,
-        isStream: isNetworkStream,
+        isStream: isNetworkStream && !readsFile,
         playing: player.state.isPlaying && !player.state.paused,
         currentTimeRef: player.currentTimeRef,
         delayMs: settingsHook.settings.subtitleDelay,

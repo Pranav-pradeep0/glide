@@ -1,5 +1,7 @@
 package com.glide.app.player
 
+import com.glide.app.telegram.TgSaves
+import com.glide.app.telegram.tgIds
 import android.content.Context
 import android.graphics.Typeface
 import android.net.Uri
@@ -128,7 +130,12 @@ object EmbeddedSubtitles {
 
     fun isNetwork(uri: Uri) = uri.scheme in setOf("http", "https", "smb", "tg")
 
-    fun toUri(path: String): Uri = if (path.startsWith("/")) Uri.fromFile(File(path)) else Uri.parse(path)
+    /** A fully downloaded Telegram film (`tg://`) is read from its saved file, like a local one. */
+    fun local(path: String): String =
+        if (!path.startsWith("tg://")) path
+        else tgIds(path)?.let { (c, m) -> runCatching { TgSaves.file(c, m) }.getOrNull() }?.absolutePath ?: path
+
+    fun toUri(path: String): Uri = local(path).let { if (it.startsWith("/")) Uri.fromFile(File(it)) else Uri.parse(it) }
 
     // ---------------------------------------------------------------------------------------
 
