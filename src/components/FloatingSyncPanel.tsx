@@ -28,6 +28,8 @@ interface FloatingSyncPanelProps {
     subtitleCues?: SubtitleCue[];
     /** The selected embedded subtitle is still being read; show the actions, disabled. */
     subtitleCuesLoading?: boolean;
+    /** A stream's built-in subtitle whose lines arrive as the video plays: Auto shows before the first one. */
+    waitsForLines?: boolean;
     /** Read at the moment of an action; the player screen does not re-render on progress. */
     currentTimeRef: React.MutableRefObject<number>;
     /** Automatic sync from the audio (subtitles only). Applies its own result and reports it. */
@@ -53,6 +55,7 @@ export const FloatingSyncPanel: React.FC<FloatingSyncPanelProps> = memo(({
     onClose,
     subtitleCues = [],
     subtitleCuesLoading = false,
+    waitsForLines = false,
     currentTimeRef,
     onAutoSync,
     autoSyncRunning = false,
@@ -134,7 +137,7 @@ export const FloatingSyncPanel: React.FC<FloatingSyncPanelProps> = memo(({
     }, [setValue, ratio]);
 
     const cuesReady = subtitleCues.length > 0;
-    const isSubtitle = syncType === 'subtitle' && (cuesReady || subtitleCuesLoading);
+    const isSubtitle = syncType === 'subtitle' && (cuesReady || subtitleCuesLoading || waitsForLines);
     const direction = value === 0 ? 'in sync' : `seconds ${value > 0 ? 'later' : 'earlier'}`;
     // Which way to go, in terms of what the viewer actually sees and hears.
     const hint = syncType === 'audio'
@@ -227,8 +230,8 @@ export const FloatingSyncPanel: React.FC<FloatingSyncPanelProps> = memo(({
                                         label={autoSyncRunning ? 'Syncing…' : 'Auto sync'}
                                         variant="primary"
                                         icon="zap"
-                                        loading={autoSyncRunning || !cuesReady}
-                                        disabled={!cuesReady}
+                                        loading={autoSyncRunning || (!cuesReady && !waitsForLines)}
+                                        disabled={!cuesReady && !waitsForLines}
                                         onPress={handleAuto}
                                         accessibilityLabel="Sync subtitles automatically from the audio"
                                         onPlayer

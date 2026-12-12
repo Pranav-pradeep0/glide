@@ -1998,6 +1998,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     onClose={handleSyncPanelClose}
                     subtitleCues={tracksHook.subtitleCues}
                     subtitleCuesLoading={tracksHook.subtitleCuesLoading}
+                    waitsForLines={isNetworkStream && !readsFile && tracksHook.selectedSubtitleTrackIndex !== null}
                     currentTimeRef={player.currentTimeRef}
                     onAutoSync={syncPanelType === 'subtitle' ? runAutoSync : undefined}
                     autoSyncRunning={autoSyncRunning}

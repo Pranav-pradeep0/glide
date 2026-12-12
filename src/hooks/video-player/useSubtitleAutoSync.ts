@@ -105,7 +105,10 @@ export function useSubtitleAutoSync({
     const refineRef = useRef<{ delayMs: number; source: Source; atS: number; spanS: number; tries: number } | null>(null);
 
     const run = useCallback(async (mode: Mode, source?: Source, tryNo = 0): Promise<AutoSyncResult | null> => {
-        if (runningRef.current || cues.length === 0) {return null;}
+        if (runningRef.current) {return null;}
+        // A stream's built-in subtitle has no lines until the video reaches them; a press then
+        // gets the same answer as too little heard, not silence.
+        if (cues.length === 0) {return isStream && mode === 'manual' ? { kind: 'too-little' } : null;}
         runningRef.current = true;
         setRunning(true);
         const analysed = cues;
