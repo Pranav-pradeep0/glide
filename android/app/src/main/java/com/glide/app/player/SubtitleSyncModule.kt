@@ -324,7 +324,7 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
         // a short stretch cannot show that, so only the plain delay is trusted.
         val ratios = if (spanS < HEARD_RATIO_SPAN_S) doubleArrayOf(1.0) else SubtitleAligner.RATIOS
         val result = SubtitleAligner.align(clips, s, e, positionS, ratios)
-        android.util.Log.w(NAME, "auto-sync $label: stretches=${clips.size} heard=${heardS.toInt()}s span=${spanS.toInt()}s cues=$cues/${s.size} $result")
+        android.util.Log.w(NAME, "auto-sync $label: stretches=${clips.size} heard=${heardS.toInt()}s span=${spanS.toInt()}s cues=$cues/${s.size} ${result ?: "null (" + SubtitleAligner.lastNote + ")"}")
         if (result == null) return promise.resolve(null)
         promise.resolve(Arguments.createMap().apply {
             putDouble("delayMs", result.delayS * 1000)

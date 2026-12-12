@@ -168,21 +168,27 @@ internal object SubtitleAligner {
             .collect(java.util.stream.Collectors.toList())
         val curves = ratios.withIndex().associate { (r, q) -> q to computed.subList(r * clips.size, (r + 1) * clips.size) }
         val all = clips.indices.toList()
-        val a = solve(curves, all) ?: return null
+        lastNote = ""
+        val a = solve(curves, all) ?: return note("no peak")
+        lastNote = "best delay=${"%.2f".format(a.delayS)}s ratio=${a.ratio} z=${"%.1f".format(a.z)} runnerUp=${"%.2f".format(a.runnerUp)}"
         val opposed = all.filter { i -> curves.getValue(a.ratio)[i]?.let { disagrees(it, a.peak) } == true }
         val (answer, kept) = if (opposed.isEmpty()) a to all
-        else viewerSide(curves, clips, positionS, a, opposed) ?: return null
-        if (!answer.fits || (answer.ratio != 1.0 && answer.z < MIN_PEAK_Z + RATIO_EXTRA_Z)) return null
+        else viewerSide(curves, clips, positionS, a, opposed) ?: return note("clips disagree (${opposed.size} of ${clips.size})")
+        if (!answer.fits || (answer.ratio != 1.0 && answer.z < MIN_PEAK_Z + RATIO_EXTRA_Z)) return note("not sure enough")
         // One of the two clips nearest the viewer must back it: an edit on a side with no clear
         // dialogue opposes nothing, and would otherwise hand the viewer the other side's delay.
         val chosen = curves.getValue(answer.ratio)
         val near = kept.filter { chosen[it] != null }.sortedBy { abs(centre(clips[it]) - positionS) }.take(2)
-        if (near.none { at(chosen[it]!!, answer.peak) >= SUPPORT_Z }) return null
+        if (near.none { at(chosen[it]!!, answer.peak) >= SUPPORT_Z }) return note("clips near the viewer don't back it")
         // A frame-rate answer must sit on every clip's own sharp peak: a 24/23.976 retime (0.1%)
         // can pass for a mid-film step of a second or two, and then misses the clips at the ends.
-        if (answer.ratio != 1.0 && kept.any { chosen[it]?.let { c -> !tight(c, answer.peak) } == true }) return null
+        if (answer.ratio != 1.0 && kept.any { chosen[it]?.let { c -> !tight(c, answer.peak) } == true }) return note("ratio not tight")
         return Result(answer.delayS, answer.ratio, answer.z, answer.runnerUp)
     }
+
+    /** Why the last [align] gave no answer, and its best guess; for the device log only. */
+    @Volatile var lastNote = ""
+    private fun note(why: String): Result? { lastNote = "$why; $lastNote"; return null }
 
     /** The clip's sharpest peak within 1.5 s of [peak], if it stands [TIGHT_Z] tall, is within [TIGHT_S] of it. */
     private fun tight(c: DoubleArray, peak: Int): Boolean {
