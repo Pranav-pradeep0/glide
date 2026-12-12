@@ -3,12 +3,13 @@
 // resumed card. The error card is PlayerErrorCard.
 import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Image, StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native';
-import Animated, { Easing, FadeIn, FadeOut, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, Gradient, IconButton } from '@/components/ui';
 import { useTvFocusScope } from '@/hooks/video-player/useTvRemote';
 import { metrics, motion, playerTheme, type } from '@/theme/theme';
+import { trace } from '@/utils/trace';
 import { IS_TV } from '@/utils/tv';
 
 const { colors } = playerTheme;
@@ -128,7 +129,7 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
     useEffect(() => { lifted.value = withTiming(!IS_TV && slow && onAllSources && !ask ? -SLOW_LIFT : 0, { duration: 280, easing: Easing.out(Easing.cubic) }); }, [slow, onAllSources, ask, lifted]);
     const lift = useAnimatedStyle(() => ({ transform: [{ translateY: lifted.value }] }));
     return (
-        <Animated.View ref={ref} collapsable={false} entering={instant ? undefined : FadeIn.duration(motion.fadeIn)} exiting={FadeOut.duration(motion.fadeOut)} style={styles.under} pointerEvents="box-none">
+        <Animated.View ref={ref} collapsable={false} entering={instant ? undefined : FadeIn.duration(motion.fadeIn)} exiting={coverOut} style={styles.under} pointerEvents="box-none">
             <Backdrop uri={picture} kind={IS_TV ? 'side' : 'dim'} />
             <Animated.View style={[styles.waitBlock, lift]} pointerEvents="box-none">
                 {IS_TV ? <>{top}{titleText}{rest}</> : (
@@ -143,6 +144,10 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
         </Animated.View>
     );
 }
+
+// Logs when the loading screen has really left (UI-thread clock): the picture must show with the sound.
+const coverGone = (at: number) => trace('play', `loading screen gone (UI ${Math.round(Date.now() - at)}ms ago)`);
+const coverOut = FadeOut.duration(motion.fadeOut).withCallback(() => { 'worklet'; runOnJS(coverGone)(Date.now()); });
 
 /** The slow row's height plus its gap (a 40 dp button row and 8 dp). */
 const SLOW_LIFT = 48;
