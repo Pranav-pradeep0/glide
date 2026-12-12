@@ -154,7 +154,8 @@ object Td {
                     // saves restart first, so their bytes are kept.
                     is TdApi.AuthorizationStateReady -> kotlin.concurrent.thread {
                         runCatching { TgSaves.restore() }.onFailure { Log.w(TAG, "restore saves", it) }
-                        if (!cleaned) post(optimize(0, FILMS))
+                        // Its chats are left out: a paused save isn't downloading, and TDLib would delete its bytes.
+                        if (!cleaned) post(optimize(0, FILMS, TgSaves.queue.map { it.chatId }.distinct().toLongArray()))
                         cleaned = true
                     }
                     // Signed out elsewhere: the saves can't go on.
@@ -310,7 +311,8 @@ object Td {
     /** Streamed films: videos, and videos sent as files. Offline saves will live outside TDLib's cache. */
     private val FILMS = arrayOf<TdApi.FileType>(TdApi.FileTypeVideo(), TdApi.FileTypeDocument())
 
-    private fun optimize(size: Long, types: Array<TdApi.FileType>? = null) = TdApi.OptimizeStorage(size, -1, -1, 0, types, null, null, false, 0)
+    private fun optimize(size: Long, types: Array<TdApi.FileType>? = null, keepChats: LongArray? = null) =
+        TdApi.OptimizeStorage(size, -1, -1, 0, types, null, keepChats?.takeIf { it.isNotEmpty() }, false, 0)
 
     /**
      * Signs out and wipes the session and cache, then starts a fresh client (waiting for a phone
