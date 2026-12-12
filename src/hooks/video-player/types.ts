@@ -8,6 +8,7 @@ import { SharedValue } from 'react-native-reanimated';
 import { SubtitleCue, VideoBookmark } from '@/types';
 import { IS_TV } from '@/utils/tv';
 import type { SubtitleTrack } from '@/utils/SubtitleExtractor';
+import type { StreamCue } from '@/utils/mergeStreamCues';
 
 // ============================================================================
 // CONSTANTS
@@ -503,6 +504,8 @@ export interface UsePlayerTracksReturn {
     /** Tracks the native player found at load, handed back by the screen. */
     setAudioTracksFromNative: (tracks: NativeAudioTrack[]) => void;
     setSubtitleTracksFromPlayer: (tracks: SubtitleTrack[]) => void;
+    /** A batch of a stream's built-in text subtitle cues from the player (one event a second at most). */
+    addStreamCues: (cues: Array<StreamCue & { track: number }>) => void;
 }
 
 export interface UsePlayerBookmarksReturn {

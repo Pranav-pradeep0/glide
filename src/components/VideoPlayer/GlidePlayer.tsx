@@ -103,6 +103,8 @@ interface GlidePlayerProps extends ViewProps {
     onSeek?: (event: any) => void;
     onLoadStart?: (event: any) => void;
     onCues?: (event: any) => void;
+    /** A stream's built-in text subtitles with their real times, in batches: { cues: [{ track, start, end, text }] } (seconds). */
+    onSubtitleCues?: (event: { cues: Array<{ track: number; start: number; end: number; text: string }> }) => void;
     /** Where the end credits start, { start } in ms: from a chapter or the frames. */
     onCredits?: (event: { start: number }) => void;
     /** The PiP window's previous/next buttons. */
@@ -144,7 +146,7 @@ const GlidePlayer = forwardRef<GlidePlayerRef, GlidePlayerProps>((props, ref) =>
 
     const {
         onLoad, onProgress, onEnd, onError, onBuffering, onPlaying, onPaused, onStopped,
-        onSeek, onLoadStart, onCues, onCredits, onPipPrevious, onPipNext, source: _source, ...forwarded
+        onSeek, onLoadStart, onCues, onSubtitleCues, onCredits, onPipPrevious, onPipNext, source: _source, ...forwarded
     } = props;
 
     return (
@@ -165,6 +167,7 @@ const GlidePlayer = forwardRef<GlidePlayerRef, GlidePlayerProps>((props, ref) =>
             onVideoStopped={unwrap(onStopped)}
             onVideoSeek={unwrap(onSeek)}
             onCues={unwrap(onCues)}
+            onSubtitleCues={unwrap(onSubtitleCues)}
             onCredits={unwrap(onCredits)}
             onPipPrevious={unwrap(onPipPrevious)}
             onPipNext={unwrap(onPipNext)}

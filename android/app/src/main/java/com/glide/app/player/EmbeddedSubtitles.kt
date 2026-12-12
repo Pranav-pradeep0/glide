@@ -312,7 +312,7 @@ object EmbeddedSubtitles {
     }
 
     /** Italic, bold and underline survive as SRT tags, the way ffmpeg's SRT output kept them. */
-    private fun toSrtText(text: CharSequence): String {
+    internal fun toSrtText(text: CharSequence): String {
         if (text !is Spanned) return text.toString().trim()
         val out = StringBuilder()
         val opens = HashMap<Int, MutableList<String>>()

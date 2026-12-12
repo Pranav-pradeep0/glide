@@ -575,6 +575,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         subtitleDelay: settingsHook.settings.subtitleDelay,
         defaultAudioLanguage: defaultAudioLanguage,
         openerSubtitles: external?.subtitles,
+        isStream: isNetworkStream,
     });
     const addonSubtitles = useAddonSubtitles(videoPath, videoName, imdbId, addon);
 
@@ -1887,6 +1888,8 @@ export default function VideoPlayerScreen({ route }: Props) {
     const bookmarkTimes = useMemo(() => bookmarksHook.bookmarks.map(b => b.timestamp), [bookmarksHook.bookmarks]);
 
     const handleCues = useCallback((event: any) => {
+        // A cue list is drawn instead (a file's, an external one, or a stream's own): native's single line is not.
+        if (tracksRef.current?.subtitleCues.length) {return;}
         const rawCues = event?.cues;
         if (Array.isArray(rawCues) && rawCues.length > 0) {
             const text = rawCues.map((c: any) => c.text).filter(Boolean).join('\n');
@@ -1903,6 +1906,10 @@ export default function VideoPlayerScreen({ route }: Props) {
         }
         useSubtitleCueStore.getState().clearCue();
     }, [player.currentTimeRef]);
+
+    const handleSubtitleCues = useCallback((event: { cues: Array<{ track: number; start: number; end: number; text: string }> }) => {
+        tracksRef.current?.addStreamCues(event.cues);
+    }, []);
 
     // ========================================================================
     // RENDER
@@ -1958,6 +1965,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                         onSeek={player.handleSeek}
                         onLoadStart={onReopen}
                         onCues={handleCues}
+                        onSubtitleCues={handleSubtitleCues}
                         onCredits={handleCredits}
                     />
                 </View>

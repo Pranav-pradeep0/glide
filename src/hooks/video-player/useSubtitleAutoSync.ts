@@ -35,6 +35,13 @@ interface Options {
     audioTracksLoaded?: boolean;
 }
 
+/** `next` holds every cue of `prev` (same objects) and maybe more. */
+const isGrowthOf = (prev: SubtitleCue[], next: SubtitleCue[]) => {
+    if (next.length < prev.length) {return false;}
+    const all = new Set(next);
+    return prev.every(c => all.has(c));
+};
+
 /** One line for a result, shared by the toast and the sync panel. */
 export function describeAutoSync(result: AutoSyncResult): string {
     switch (result.kind) {
@@ -112,7 +119,8 @@ export function useSubtitleAutoSync({
     const shownCues = useRef<SubtitleCue[] | null>(null);
     useEffect(() => {
         if (cues.length === 0) {return;}
-        if (shownCues.current && shownCues.current !== cues && ratioRef.current !== 1) {setRatio(1);}
+        // A stream's built-in subtitle grows as it loads (same cues, more of them): still the same subtitle.
+        if (shownCues.current && shownCues.current !== cues && ratioRef.current !== 1 && !isGrowthOf(shownCues.current, cues)) {setRatio(1);}
         shownCues.current = cues;
     }, [cues, setRatio]);
 

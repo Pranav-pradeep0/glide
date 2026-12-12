@@ -49,6 +49,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -336,6 +337,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
      */
     private val textTracks = mutableListOf<Pair<TrackGroup, Int>>()
     private var pendingTextTrack: Int? = null
+    /** Streams only: built-in text subtitles with their real times, sent to JS in batches. */
+    private var subtitleCapture: StreamSubtitleCapture? = null
 
     private var videoWidth = 0
     private var videoHeight = 0
@@ -1221,9 +1224,16 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             guarded
         }
 
+        // A stream's built-in text subtitles are read as the file loads, with their real times
+        // (StreamSubtitleCapture). A local file keeps the plain factory: JS extracts those itself.
+        subtitleCapture?.close()
+        val capture = if (isLocalUri(uri)) null else StreamSubtitleCapture(::sendSubtitleCues)
+        subtitleCapture = capture
+        val extractors = DefaultExtractorsFactory().let { capture?.wrap(it) ?: it }
+
         val p = ExoPlayer.Builder(context, renderers)
             // smb:// to the network-share reader, tg:// to Telegram, everything else as before.
-            .setMediaSourceFactory(DefaultMediaSourceFactory(SmbAwareDataSource.Factory(DefaultDataSource.Factory(context, httpSource)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(SmbAwareDataSource.Factory(DefaultDataSource.Factory(context, httpSource)), extractors)
                 .setLoadErrorHandlingPolicy(PlayerErrorPolicy.loadPolicy))
             // The entire audio-focus subsystem of the VLC view is this one argument. With
             // handleAudioFocus = true the app must not request or respond to focus itself;
@@ -1328,7 +1338,27 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         GlidePlayerHolder.start(context, p, getHostActivity()?.javaClass)
     }
 
+    /** One batch of a stream's text-subtitle cues, each placed on its track's ordinal (the JS track index). */
+    private fun sendSubtitleCues(batch: List<StreamSubtitleCapture.Item>) {
+        val ordinals = HashMap<String, Int>()
+        textTracks.forEachIndexed { ordinal, (group, index) -> group.getFormat(index).id?.let { ordinals[it] = ordinal } }
+        val cues = Arguments.createArray()
+        for (item in batch) {
+            val track = ordinals[item.formatId] ?: continue
+            cues.pushMap(Arguments.createMap().apply {
+                putInt("track", track)
+                putDouble("start", item.startUs / 1e6)
+                putDouble("end", item.endUs / 1e6)
+                putString("text", item.text)
+            })
+        }
+        if (cues.size() == 0) return
+        emit(EVENT_SUBTITLE_CUES, Arguments.createMap().apply { putArray("cues", cues) })
+    }
+
     private fun releasePlayer() {
+        subtitleCapture?.close()
+        subtitleCapture = null
         progressHandler.removeCallbacksAndMessages(null)
         subtitleView.setCues(emptyList())
         equalizer?.release()
@@ -1537,6 +1567,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             }.map { (it.title?.value ?: "") to it.startTimeMs }.distinct()
 
             tracksKnown = true
+            subtitleCapture?.ready()
             pendingAudioTrack?.let { setAudioTrack(it) }
             pendingTextTrack?.let { setTextTrack(it) }
             maybeEmitLoad()
@@ -2120,6 +2151,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         const val EVENT_BUFFERING = "onVideoBuffering"
         const val EVENT_ERROR = "onVideoError"
         const val EVENT_CUES = "onCues"
+        const val EVENT_SUBTITLE_CUES = "onSubtitleCues"
         const val EVENT_CREDITS = "onCredits"
         const val EVENT_PIP_PREVIOUS = "onPipPrevious"
         const val EVENT_PIP_NEXT = "onPipNext"
@@ -2127,7 +2159,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         val EVENTS = arrayOf(
             EVENT_LOAD_START, EVENT_LOAD, EVENT_PROGRESS, EVENT_SEEK, EVENT_END,
             EVENT_PLAYING, EVENT_PAUSED, EVENT_STOPPED, EVENT_BUFFERING, EVENT_ERROR,
-            EVENT_CUES, EVENT_CREDITS, EVENT_PIP_PREVIOUS, EVENT_PIP_NEXT
+            EVENT_CUES, EVENT_SUBTITLE_CUES, EVENT_CREDITS, EVENT_PIP_PREVIOUS, EVENT_PIP_NEXT
         )
     }
 }

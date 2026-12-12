@@ -24,6 +24,8 @@ import { SubtitlePickerService } from '@/services/SubtitlePickerService';
 import { searchSDHSubtitles, downloadSubtitle } from '@/utils/subdlApi';
 import { isAbortError } from '@/utils/network';
 import { FilenameParser } from '@/utils/FilenameParser';
+import { mergeStreamCues, StreamCue } from '@/utils/mergeStreamCues';
+import { useSubtitleCueStore } from '@/store/subtitleCueStore';
 
 /** A cue that can carry a sound tag ([explosion], (footsteps), ♪); native reads the tags (HapticMeaning). */
 const hasSoundTag = (text: string) => /[[(♪♫]/.test(text);
@@ -32,6 +34,10 @@ const tagCount = (cues: SubtitleCue[]) => cues.reduce((n, c) => n + (hasSoundTag
 // The SDH subtitle found for each video (null: none), so playing it again has the tags at once.
 // ponytail: in memory, last 10 videos; persist it if a cold start should skip the search too.
 const sdhFound = new Map<string, SubtitleCue[] | null>();
+
+const NO_CUES: SubtitleCue[] = [];
+/** A stream's subtitle track that has sent no cue this long is shown as nothing to wait for. */
+const STREAM_CUES_WAIT_MS = 6000;
 
 /** Embedded tracks, then subtitle files beside the video, then online. Null when none is SDH. */
 async function findSDHCues(videoPath: string, videoName: string, imdbId: string | undefined, signal: AbortSignal) {
@@ -87,6 +93,8 @@ interface UsePlayerTracksOptions {
     carriedSubtitleTrack?: CarriedTrack | null;
     /** Subtitle files the app that opened the video sent with it (Stremio's addons). */
     openerSubtitles?: ExternalOpen['subtitles'];
+    /** A network stream: its built-in text subtitles come from the player as it loads the file (addStreamCues). */
+    isStream?: boolean;
 }
 
 // ============================================================================
@@ -105,7 +113,7 @@ interface UsePlayerTracksOptions {
  * - SDH cues for haptic feedback
  */
 export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTracksReturn {
-    const { videoPath, currentTimeRef, findHapticCues, videoName, imdbId, initialAudioTrackId, initialAudioFormatId, initialAudioLanguage, initialSubtitleTrackIndex, subtitleDelay = 0, defaultAudioLanguage, carriedAudioTrack, carriedSubtitleTrack, openerSubtitles } = options;
+    const { videoPath, currentTimeRef, findHapticCues, videoName, imdbId, initialAudioTrackId, initialAudioFormatId, initialAudioLanguage, initialSubtitleTrackIndex, subtitleDelay = 0, defaultAudioLanguage, carriedAudioTrack, carriedSubtitleTrack, openerSubtitles, isStream } = options;
 
     // ========================================================================
     // STATE
@@ -329,9 +337,36 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
         }
     }, []);
 
+    // A stream's built-in text subtitles: native reads every text track as the file loads and sends
+    // the cues in batches. Kept per track (the player's ordinal), so switching track is instant.
+    const streamCuesRef = useRef(new Map<number, SubtitleCue[]>());
+    const streamOrdinalRef = useRef(-1);
+    useEffect(() => { streamCuesRef.current.clear(); }, [videoPath]);
+
+    const addStreamCues = useCallback((batch: Array<StreamCue & { track: number }>) => {
+        const byTrack = new Map<number, StreamCue[]>();
+        for (const c of batch) {
+            const list = byTrack.get(c.track);
+            if (list) { list.push(c); } else { byTrack.set(c.track, [c]); }
+        }
+        byTrack.forEach((cues, track) => {
+            const prev = streamCuesRef.current.get(track) ?? NO_CUES;
+            const next = mergeStreamCues(prev, cues);
+            if (next.length === prev.length) {return;} // only repeats after a seek
+            streamCuesRef.current.set(track, next);
+            if (track !== streamOrdinalRef.current) {return;}
+            setSubtitleCues(next);
+            setSubtitleCuesLoading(false);
+            // The line native drew while there was no list would otherwise stay until the next cue.
+            if (prev.length === 0) { useSubtitleCueStore.getState().clearCue(); }
+        });
+    }, []);
+
     // Extract and parse selected subtitle track
     useEffect(() => {
         let mounted = true;
+        let waiting: ReturnType<typeof setTimeout> | undefined;
+        streamOrdinalRef.current = -1;
 
         const extractSubtitle = async () => {
             // No subtitle selected
@@ -353,6 +388,21 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
             if (selectedTrack && selectedTrack.isBitmap) {
                 if (__DEV__) {console.log(`[usePlayerTracks] Bitmap subtitle (${selectedTrack.codec}) — rendering natively`);}
                 setSubtitleCues([]);
+                return;
+            }
+
+            if (isStream) {
+                // Waits for the track list; this runs again when it arrives.
+                const ordinal = selectedTrack ? subtitleTracks.indexOf(selectedTrack) : -1;
+                if (ordinal < 0) {return;}
+                streamOrdinalRef.current = ordinal;
+                const have = streamCuesRef.current.get(ordinal) ?? NO_CUES;
+                setSubtitleCues(have);
+                if (have.length === 0) {
+                    // Loading while the first cues are on their way; a track with no early dialogue stops waiting.
+                    setSubtitleCuesLoading(true);
+                    waiting = setTimeout(() => setSubtitleCuesLoading(false), STREAM_CUES_WAIT_MS);
+                }
                 return;
             }
 
@@ -386,9 +436,10 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
 
         return () => {
             mounted = false;
+            clearTimeout(waiting);
             setSubtitleCuesLoading(false);
         };
-    }, [selectedSubtitleTrackIndex, videoPath, subtitleTracks, offerHapticCues]);
+    }, [selectedSubtitleTrackIndex, videoPath, subtitleTracks, offerHapticCues, isStream]);
 
     // Nothing is evicted on unmount. SubtitleCueStore is an LRU of five videos, and that
     // is the memory bound; evicting here threw away the very entry it exists to keep, so
@@ -532,6 +583,7 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
         // For parent to set audio tracks from native player
         setAudioTracksFromNative,
         setSubtitleTracksFromPlayer,
+        addStreamCues,
     }), [
         audioTracks, selectedAudioTrackId, selectAudioTrack,
         subtitleTracks, subtitleTracksReady, subtitleCuesLoading, selectedSubtitleTrackIndex, subtitleCues, selectSubtitleTrack,
@@ -540,5 +592,6 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
         audioTracksForSelector, subtitleTracksForSelector,
         setAudioTracksFromNative,
         setSubtitleTracksFromPlayer,
+        addStreamCues,
     ]);
 }

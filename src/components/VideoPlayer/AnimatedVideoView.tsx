@@ -92,6 +92,7 @@ interface AnimatedVideoViewProps {
     /** The player (re)opens the video: at the start, and again on a colour switch that must re-open. */
     onLoadStart?: () => void;
     onCues?: (event: any) => void;
+    onSubtitleCues?: (event: { cues: Array<{ track: number; start: number; end: number; text: string }> }) => void;
     onCredits?: (event: { start: number }) => void;
 }
 
@@ -140,6 +141,7 @@ const AnimatedVideoView = forwardRef<GlidePlayerRef, AnimatedVideoViewProps>(
             onSeek,
             onLoadStart,
             onCues,
+            onSubtitleCues,
             onCredits,
         } = props;
 
@@ -207,6 +209,7 @@ const AnimatedVideoView = forwardRef<GlidePlayerRef, AnimatedVideoViewProps>(
                     onSeek={onSeek}
                     onLoadStart={onLoadStart}
                     onCues={onCues}
+                    onSubtitleCues={onSubtitleCues}
                     onCredits={onCredits}
                     playInBackground={playInBackground}
                     pipEnabled={pipEnabled}
