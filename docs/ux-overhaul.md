@@ -939,6 +939,36 @@ choice); still to do with the owner present.
     to JS as a growing cue list, draw them like external cues (delay works up to the buffer ahead),
     then Pick a line / Auto sync work. Automatic sync never runs on built-in subtitles.
 
+- **Session 2026-12-12, stream subtitles + stream auto sync fixed (owner tested on the phone):**
+  - Owner chose: build the built-in stream subtitle fix; listening only (no file download), made as
+    good as possible, plus syncing to the stream's own built-in subtitle (idea from subtitlesync.stream,
+    a server-side Stremio addon that times subtitles against reference files; its repo is docs only).
+  - 7362d7a: `StreamSubtitleCapture.kt` wraps the ExtractorsFactory (not the SubtitleParser: a
+    parser never sees the sample time) and taps every TEXT track behind media3's transcoder; cues
+    with absolute times go to JS once a second (`onSubtitleCues`), kept per track in
+    `usePlayerTracks` (`mergeStreamCues`). Earlier/Later, Pick a line, Auto sync work on built-in
+    stream subtitles. HLS/DASH not covered (old one-line path). Local files unchanged.
+  - 7e1772a: reference sync (`pickReference`, native `alignToCues`, `SubtitleAligner.referenceClips`),
+    tried first on streams with an external subtitle; listening now armed whenever a stream plays;
+    tries at 90 s then every 60 s to 20 min; one frame-rate refine after 10 min; every step logs one
+    `auto-sync` line (Log.w, kept in release; tags SubtitleSyncModule, GlideSubtitleCues).
+  - Found with the logs: listening heard nothing. 8b0bda3: arming survives player rebuilds
+    (`HeardAudio.wantArmed`). ba8a055 root cause: the audio pipeline hands empty buffers while
+    draining; they used up the sink's time stamp, so no stretch ever started. 4f0cce3 logs the
+    aligner's best guess and why it held back.
+  - Owner's phone test: built-in subtitle synced by listening at 4 min 45 s, answer 0.03 s (right:
+    built-in is in sync). At 3 min the best guess was already right (-0.1 s) but z 5.6 < 6,
+    runner-up 0.70 > 0.6: thresholds kept. Owner OK'd "Couldn’t auto sync yet: keep watching a
+    minute or two and try again." (too-little; "please" left out per neutral wording).
+  - Untested: reference sync with a real out-of-sync external subtitle (owner had none; test with
+    Later 5 s + Auto), frame-rate refine, subtitle turned on mid-film, local film unchanged.
+  - TV: Auto sync missing even on local films. Same panel on phone and TV; it hides Auto when the
+    subtitle's cue list is empty, so the TV's read is failing or empty. Suspects: the 22 Nov MKV
+    skipping reader (019e9c0; has a whole-file fallback), bitmap subtitles, no subtitle on. Check with
+    the TV's log line `extract-subtitle: track= chars= took=`.
+  - Open owner question: downloaded Telegram films still sync by listening (tg:// is a stream);
+    proposed: once downloaded, use the file (instant). Download for addon films: later, bigger.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
