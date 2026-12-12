@@ -1817,6 +1817,10 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         override fun onDroppedVideoFrames(eventTime: AnalyticsListener.EventTime, droppedFrames: Int, elapsedMs: Long) =
             t("dropped $droppedFrames frames in ${elapsedMs}ms (device too slow for this video?)")
 
+        // Sound can start before the picture: this says when the picture really showed.
+        override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) =
+            t("picture drawn after ${android.os.SystemClock.elapsedRealtime() - openedAt}ms (${output.javaClass.simpleName}, effects=$effectsArmed) ${where()}")
+
         override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) =
             t("video decoder $decoderName (${initializationDurationMs}ms)")
 
