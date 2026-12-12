@@ -216,7 +216,7 @@ export const FloatingSyncPanel: React.FC<FloatingSyncPanelProps> = memo(({
                         <View style={styles.captionRow}>
                             <Text style={[type.caption, styles.caption]} numberOfLines={2}>{caption}</Text>
                             {undoTo !== null && (
-                                <Button label="Undo" variant="ghost" onPress={() => restore(undoTo.value, undoTo.ratio)} accessibilityLabel="Undo auto sync" onPlayer />
+                                <Button label="Undo" variant="ghost" onPress={() => restore(undoTo.value, undoTo.ratio)} accessibilityLabel="Undo auto sync" onPlayer style={styles.undo} />
                             )}
                         </View>
 
@@ -307,6 +307,9 @@ export const FloatingSyncPanel: React.FC<FloatingSyncPanelProps> = memo(({
 
 FloatingSyncPanel.displayName = 'FloatingSyncPanel';
 
+/** The ghost Button's height (size md). */
+const UNDO_HEIGHT = 40;
+
 const styles = StyleSheet.create({
     flex: { flex: 1 },
     container: {
@@ -355,6 +358,9 @@ const styles = StyleSheet.create({
 
     captionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: metrics.space.sm },
     caption: { color: colors.textSecondary, textAlign: 'center', flexShrink: 1 },
+    // Undo keeps its 40 dp button (touch target, TV focus) but takes one caption line of the
+    // layout, so the card does not grow when it appears: (40 - 16) / 2 borrowed above and below.
+    undo: { marginVertical: -(UNDO_HEIGHT - type.caption.lineHeight) / 2 },
 
     actionRow: { flexDirection: 'row', gap: metrics.space.sm },
 
