@@ -63,8 +63,7 @@ export function describeAutoSync(result: AutoSyncResult): string {
             if (Math.abs(result.delayMs) < 100) {return 'Subtitles already in sync';}
             return `Subtitles moved ${moved}`;
         }
-        // ponytail: placeholder wording until the owner picks; same as 'unsure'.
-        case 'too-little':
+        case 'too-little': return 'Couldn’t auto sync yet: keep watching a minute or two and try again.';
         case 'unsure': return 'Couldn’t auto sync: the dialogue isn’t clear enough here. Try Pick a line.';
         case 'too-few-cues': return 'Couldn’t auto sync: this subtitle has too little dialogue.';
         case 'no-audio': return 'Couldn’t auto sync: this video’s audio can’t be read.';

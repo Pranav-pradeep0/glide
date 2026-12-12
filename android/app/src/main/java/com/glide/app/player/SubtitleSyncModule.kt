@@ -273,8 +273,10 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
     /** Listening to the player ([HeardAudio]) on or off; off keeps what was heard. */
     @ReactMethod
     fun setHeardArmed(armed: Boolean) {
-        android.util.Log.w(NAME, "auto-sync listen: ${if (armed) "armed" else "disarmed"}")
-        HeardAudio.current?.armed = armed
+        HeardAudio.wantArmed = armed
+        val heard = HeardAudio.current
+        heard?.armed = armed
+        android.util.Log.w(NAME, "auto-sync listen: ${if (armed) "armed" else "disarmed"}${if (heard == null) " (no player yet)" else ""}")
     }
 
     /**
@@ -289,7 +291,10 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
                 val s = DoubleArray(starts.size()) { starts.getDouble(it) }
                 val e = DoubleArray(ends.size()) { ends.getDouble(it) }
                 val all = HeardAudio.current?.heard().orEmpty()
-                if (all.isEmpty()) return@submitLong promise.reject("E_NO_AUDIO", "Nothing heard yet")
+                if (all.isEmpty()) {
+                    android.util.Log.w(NAME, "auto-sync heard: nothing ${HeardAudio.current?.describe() ?: "no player"}")
+                    return@submitLong promise.reject("E_NO_AUDIO", "Nothing heard yet")
+                }
                 // Overlaps (the viewer went back over the same minutes) would count one dialogue twice.
                 var until = Double.NEGATIVE_INFINITY
                 val clips = all.sortedBy { it.startS }.filter { it.energy.size * SubtitleAligner.FRAME_S >= HEARD_MIN_STRETCH_S }

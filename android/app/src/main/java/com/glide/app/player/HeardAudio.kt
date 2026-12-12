@@ -57,6 +57,8 @@ internal class HeardAudio : AudioProcessor {
     companion object {
         /** The tap of the player on screen; the bridge's way in. Only one player plays at a time. */
         @Volatile var current: HeardAudio? = null
+        /** What JS last asked for; a player built later (a reopen or rebuild) starts with it. */
+        @Volatile var wantArmed = false
         private const val TAG = "HeardAudio"
         private const val NO_STAMP = Long.MIN_VALUE
         /** A buffer starting this far from where the last one ended is a seek or a hole, not a continuation. */
@@ -67,7 +69,7 @@ internal class HeardAudio : AudioProcessor {
     }
 
     /** Metering on or off, from JS. Off costs one flag read per buffer. */
-    @Volatile var armed = false
+    @Volatile var armed = wantArmed
         set(value) {
             field = value
             if (!value) synchronized(lock) { endStretch() }
@@ -88,6 +90,13 @@ internal class HeardAudio : AudioProcessor {
     private var meter: SubtitleAligner.SpeechMeter? = null
     private var stretchStartUs = 0L
     private var stretchFrames = 0L
+
+    // Counters for the "nothing heard" log line; audio thread writes, plain longs, no allocation.
+    @Volatile var buffersSeen = 0L
+    @Volatile var buffersUnstamped = 0L
+
+    /** One line on why nothing may have been heard. */
+    fun describe() = "armed=$armed active=${isActive()} rate=${format.sampleRate} ch=${format.channelCount} enc=${format.encoding} buffers=$buffersSeen unstamped=$buffersUnstamped kept=${kept.size}"
 
     /** From the audio sink, on the playback thread: content time of the next buffer's first frame. */
     fun stamp(contentUs: Long) { if (armed) stampUs = contentUs }
@@ -118,7 +127,7 @@ internal class HeardAudio : AudioProcessor {
         output = inputBuffer
         val stamp = stampUs
         stampUs = NO_STAMP
-        if (armed && inputBuffer.hasRemaining()) collect(inputBuffer, stamp)
+        if (armed && inputBuffer.hasRemaining()) { buffersSeen++; collect(inputBuffer, stamp) }
     }
 
     private fun collect(buf: ByteBuffer, stamp: Long) {
@@ -141,7 +150,7 @@ internal class HeardAudio : AudioProcessor {
             }
             if (m == null) {
                 // The first buffer of a stretch needs its own time; without one there is nothing to anchor to.
-                if (startUs == NO_STAMP) return
+                if (startUs == NO_STAMP) { buffersUnstamped++; return }
                 stretchStartUs = startUs
                 stretchFrames = 0
                 m = SubtitleAligner.SpeechMeter(rate)
