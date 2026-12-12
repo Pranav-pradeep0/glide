@@ -5,6 +5,7 @@ import Feather from '@react-native-vector-icons/feather';
 import { Button, IconButton, Touchable } from '@/components/ui';
 import { haptic } from '@/native/HapticModule';
 import { metrics, motion, playerTheme, type } from '@/theme/theme';
+import { FormattedSubtitleText } from '@/utils/SubtitleHtmlParser';
 import { SubtitleCue } from '../types';
 import { SubtitleSyncService, MatchResult } from '../services/SubtitleSyncService';
 import type { AutoSyncResult } from '../services/SubtitleAutoSync';
@@ -286,9 +287,7 @@ export const FloatingSyncPanel: React.FC<FloatingSyncPanelProps> = memo(({
                                             onPress={() => applySync(item)}
                                         >
                                             <View style={styles.resultBody}>
-                                                <Text style={[type.row, styles.resultText]} numberOfLines={2}>
-                                                    {item.cue.text.replace(/\n/g, ' ')}
-                                                </Text>
+                                                <FormattedSubtitleText text={item.cue.text.replace(/\n/g, ' ')} baseStyle={[type.row, styles.resultText]} />
                                                 <Text style={[type.caption, styles.resultTime]}>{formatMatchTime(item.cue.startTime)}</Text>
                                             </View>
                                             <Text style={[type.label, styles.resultShift]}>{formatSeconds(shift)} s {shift > 0 ? 'later' : shift < 0 ? 'earlier' : ''}</Text>
