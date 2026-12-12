@@ -125,9 +125,12 @@ internal class HeardAudio : AudioProcessor {
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         output = inputBuffer
+        // The pipeline also hands over empty buffers (while draining); they must not use up the stamp
+        // meant for the sink's next real buffer, or no stretch ever gets a start time.
+        if (!inputBuffer.hasRemaining()) return
         val stamp = stampUs
         stampUs = NO_STAMP
-        if (armed && inputBuffer.hasRemaining()) { buffersSeen++; collect(inputBuffer, stamp) }
+        if (armed) { buffersSeen++; collect(inputBuffer, stamp) }
     }
 
     private fun collect(buf: ByteBuffer, stamp: Long) {
