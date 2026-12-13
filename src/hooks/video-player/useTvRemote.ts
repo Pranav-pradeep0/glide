@@ -134,10 +134,10 @@ export function useTvFocusGroup(
 }
 
 /** TV: a rail tab was chosen; focus goes into the page once it has drawn. */
-export function tvEnterPage(ref: RefObject<unknown>) {
+export function tvEnterPage(ref: RefObject<unknown>, sameTab: boolean) {
     if (!IS_TV) { return; }
     const tag = tagOf(ref);
-    if (tag !== -1) { TvRemoteModule?.enterPage(tag); }
+    if (tag !== -1) { TvRemoteModule?.enterPage(tag, sameTab); }
 }
 
 /** The screen that set the mode last owns it: a player replacing another mounts before the old one unmounts. */

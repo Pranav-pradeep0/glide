@@ -119,7 +119,7 @@ function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
         const onPress = () => {
             const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
             if (!current && !event.defaultPrevented) { navigation.navigate(route.name, route.params); }
-            tvEnterPage(railRef);
+            tvEnterPage(railRef, current);
         };
         return (
             <View key={route.key} ref={current ? activeRef : undefined} collapsable={false}>

@@ -2,6 +2,7 @@ package com.glide.app.player
 
 import android.app.Activity
 import android.graphics.Rect
+import android.util.Log
 import android.view.FocusFinder
 import android.view.KeyEvent
 import android.view.View
@@ -71,6 +72,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
         private const val FOCUS_TRIES = 10
         private const val FOCUS_RETRY_MS = 40L
+        /** A new page can take a while to draw on a 1 GB TV: 2 s. */
+        private const val PAGE_TRIES = 50
 
         private val KEYS = mapOf(
             KeyEvent.KEYCODE_DPAD_UP to "up",
@@ -158,6 +161,27 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         /** Focus groups ([addGroup]): view tag to rules. */
         private val groups = HashMap<Int, Group>()
         private var swallowBackUp = false
+        /** True while this module itself moves focus into the rail; any other entry is Android's own pick. */
+        private var ownEntry = false
+        /** Page views focused lately, newest last: where a page is re-entered (the folder left, not the top). */
+        private val pageFocus = ArrayList<WeakReference<View>>()
+
+        private fun own(view: View?, direction: Int = View.FOCUS_DOWN): Boolean {
+            ownEntry = true
+            try { return view?.requestFocus(direction) == true } finally { ownEntry = false }
+        }
+
+        private fun remember(view: View) {
+            pageFocus.removeAll { it.get().let { v -> v == null || v === view } }
+            pageFocus.add(WeakReference(view))
+            if (pageFocus.size > 8) pageFocus.removeAt(0)
+        }
+
+        /** The page view focused last that is still on screen, else null. */
+        private fun rememberedPage(rail: View, exclude: Collection<View> = emptyList()): View? =
+            pageFocus.asReversed().firstNotNullOfOrNull { ref ->
+                ref.get()?.takeIf { it.isAttachedToWindow && it.isShown && it.isFocusable && !isInside(rail, it) && it !in exclude }
+            }
 
         private fun bitOf(direction: Int) = when (direction) {
             View.FOCUS_UP -> 1
@@ -225,20 +249,26 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     return true
                 }
                 val back = g.cameFrom?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
-                if (back != null && g.cameDir == opposite(direction)) { back.requestFocus(); return true }
+                if (back != null && g.cameDir == opposite(direction)) { own(back, direction); return true }
                 if (g.rail && direction == View.FOCUS_RIGHT) {
-                    pageTarget(root, gv)?.requestFocus()
+                    (rememberedPage(gv) ?: pageTarget(root, gv))?.requestFocus()
                     return true
                 }
             }
             next ?: return false
-            val hv = groupOf(next)?.takeIf { it !== gv } ?: return false
+            if (groupOf(next) === gv) return false
+            return groupEnter(root, focused, next, direction)
+        }
+
+        /** [next] lies in a group [focused] is outside: in by its entry, or not at all. False: no group. */
+        private fun groupEnter(root: View, focused: View, next: View, direction: Int): Boolean {
+            val hv = groupOf(next) ?: return false
             val h = groups.getValue(hv.id)
-            if (h.enterFrom and bit == 0) return true
+            if (h.enterFrom and bitOf(direction) == 0) return true
             val target = entryOf(root, h.entry) ?: next
             h.cameFrom = WeakReference(focused)
             h.cameDir = direction
-            target.requestFocus(direction)
+            own(target, direction)
             return true
         }
 
@@ -250,7 +280,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             if (focused != null && isInside(rail, focused)) return false
             val g = groups.getValue(rail.id)
             val entry = entryOf(root, g.entry) ?: return false
-            if (!entry.requestFocus()) return false
+            if (!own(entry)) return false
             g.cameFrom = focused?.let { WeakReference(it) }
             g.cameDir = View.FOCUS_LEFT
             swallowBackUp = true
@@ -449,7 +479,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             root.offsetDescendantRectToMyCoords(focused, rect)
             val left = IntArray(2).also { row.getLocationInWindow(it) }[0]
             rect.set(left, rect.top, left + 1, rect.bottom)
-            FocusFinder.getInstance().findNextFocusFromRect(root, rect, View.FOCUS_LEFT)?.requestFocus(View.FOCUS_LEFT)
+            val target = FocusFinder.getInstance().findNextFocusFromRect(root, rect, View.FOCUS_LEFT) ?: return true
+            // Into the rail by its own rule (the current tab), like any other Left.
+            if (!groupEnter(root, focused, target, View.FOCUS_LEFT)) target.requestFocus(View.FOCUS_LEFT)
             return true
         }
 
@@ -552,6 +584,18 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
                 // Posters only: See all is reached by Up, never the place a row is entered at.
                 now?.let { v -> rowOf(v)?.let { if (scrollerOf(v, it) != null) lastInRow[it.id] = WeakReference(v) } }
+                val rail = railView(decor)
+                if (rail != null && now != null) {
+                    if (!isInside(rail, now)) remember(now)
+                    else if ((old == null || !isInside(rail, old)) && !ownEntry && overlays.isEmpty()) {
+                        // Android's own pick, not the viewer's: a focused page view went away (Recents'
+                        // list re-drawing) and Android P+ gives focus to the window's first view, the
+                        // rail's Search. Back into the page.
+                        Log.w(NAME, "tv-focus: Android moved focus into the rail (from ${old?.javaClass?.simpleName}); back to the page")
+                        val id = rail.id
+                        decor.post { module?.get()?.enterPageTry(id, PAGE_TRIES, emptyList()) }
+                    }
+                }
                 val top = overlays.lastOrNull()
                 val scope = top?.let { decor.findViewById<View>(it) }
                 if (top != null && scope != null) {
@@ -562,8 +606,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     // Any screen: the focused view went away (a list re-rendered, a screen
                     // left), leaving nothing focused, so the remote did nothing. Back to default;
                     // on a page that is its top, not the rail's first item (Search).
-                    val rail = railView(decor)
-                    val page = if (rail != null && !isInside(rail, old)) pageTarget(decor, rail) else null
+                    val page = if (rail != null && !isInside(rail, old)) rememberedPage(rail) ?: pageTarget(decor, rail) else null
                     if (page == null || !page.requestFocus()) decor.restoreDefaultFocus()
                 }
                 if (!syncPosted) {
@@ -730,20 +773,25 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
     /** A rail tab was chosen: once the page has drawn, focus goes into it (the rail closes). */
     @ReactMethod
-    fun enterPage(railTag: Int) {
-        UiThreadUtil.runOnUiThread { enterPageTry(railTag, 25) }
+    fun enterPage(railTag: Int, sameTab: Boolean) {
+        UiThreadUtil.runOnUiThread {
+            // Another tab: the old page's views are still up until it goes; never land on them.
+            val rail = reactApplicationContext.currentActivity?.findViewById<View>(railTag)
+            val stale = if (sameTab || rail == null) emptyList()
+                else pageFocus.mapNotNull { it.get()?.takeIf { v -> v.isShown && !isInside(rail, v) } }
+            enterPageTry(railTag, PAGE_TRIES, stale)
+        }
     }
 
-    private fun enterPageTry(railTag: Int, tries: Int) {
+    /** Into the page: where the viewer was in it last, else its top; waits while the old page is up. */
+    private fun enterPageTry(railTag: Int, tries: Int, stale: List<View>) {
         val root = reactApplicationContext.currentActivity?.window?.decorView as? ViewGroup ?: return
         val rail = root.findViewById<View>(railTag) ?: return
         val focus = root.findFocus()
         if (focus != null && !isInside(rail, focus)) return
-        // The tab already shown: back to where the viewer left it; another tab: the top of its page.
-        val back = groups[railTag]?.cameFrom?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
-        if (back?.requestFocus() == true) return
-        if (pageTarget(root, rail)?.requestFocus() == true) return
-        if (tries > 0) UiThreadUtil.runOnUiThread({ enterPageTry(railTag, tries - 1) }, FOCUS_RETRY_MS)
+        if (stale.none { it.isShown } &&
+            (rememberedPage(rail, stale) ?: pageTarget(root, rail))?.requestFocus() == true) return
+        if (tries > 0) UiThreadUtil.runOnUiThread({ enterPageTry(railTag, tries - 1, stale) }, FOCUS_RETRY_MS)
     }
 
     /** Focus this view, or the first focusable view inside it. */
@@ -774,6 +822,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             lastInRow.clear()
             groups.clear()
             swallowBackUp = false
+            pageFocus.clear()
             holdFired = false
             opener = null
             defaultView = null
