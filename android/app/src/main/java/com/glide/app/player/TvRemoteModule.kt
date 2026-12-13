@@ -217,7 +217,13 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             val bit = bitOf(direction)
             if (gv != null) {
                 val g = groups.getValue(gv.id)
-                if (g.trap and bit != 0) return true
+                // Inside the group first: from the rail's Settings item (alone at the bottom) a page
+                // row is nearer than the tab above it, so the whole-screen search left the group.
+                if (g.trap and bit != 0) {
+                    (gv as? ViewGroup)?.let { FocusFinder.getInstance().findNextFocus(it, focused, direction) }
+                        ?.requestFocus(direction)
+                    return true
+                }
                 val back = g.cameFrom?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
                 if (back != null && g.cameDir == opposite(direction)) { back.requestFocus(); return true }
                 if (g.rail && direction == View.FOCUS_RIGHT) {
