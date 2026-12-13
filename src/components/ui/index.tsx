@@ -1172,7 +1172,7 @@ export function SortButton<K extends string>({ options, value, onChange, title =
                 scaleTo={0.94}
                 accessibilityRole="button"
                 accessibilityLabel={`${title}: ${current}`}
-                style={[styles.sortButton, style]}
+                style={[styles.sortButton, IS_TV && styles.sortButtonTv, style]}
             >
                 {tvFocused => (
                     <>
@@ -1575,6 +1575,9 @@ const styles = StyleSheet.create({
     sheetBody: { marginTop: metrics.space.xs },
 
     sortButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
+    // TV: focus fills it white, so it takes a chip's shape (34 dp pill, 14 dp sides); the negative
+    // margin keeps the label where it was at rest. The background keeps Fabric's rounded corners.
+    sortButtonTv: { minHeight: 34, paddingHorizontal: 14, marginRight: -14, borderRadius: metrics.radius.pill, backgroundColor: 'transparent' },
 
     snackWrap: { position: 'absolute', left: metrics.gutter, right: metrics.gutter, alignItems: 'center', zIndex: 1000 },
     snack: {

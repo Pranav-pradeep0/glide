@@ -273,7 +273,9 @@ export default function FoldersScreen() {
     const header = (
         // Phone: 16 of the first title's 24 dp sit under the search box instead, so the list scrolls
         // out of sight a little below it rather than right at its edge (owner, 2026-12-09).
-        <View style={{ marginHorizontal: -pad, marginTop: IS_TV ? 0 : -metrics.space.lg }}>
+        // TV: the list's top padding (room for a first row's focus grow) isn't needed above a title,
+        // so the gap under the search box is the title's own 24 dp, as between every section.
+        <View style={{ marginHorizontal: -pad, marginTop: IS_TV ? -paddingTop : -metrics.space.lg }}>
             {sources}
             {/* y is from the header's top, which sits the list's top padding down. */}
             <View onLayout={e => { foldersY.current = e.nativeEvent.layout.y + paddingTop; }}>
