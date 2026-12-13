@@ -14,7 +14,7 @@ import Feather from '@react-native-vector-icons/feather';
 import { FlashList } from '@shopify/flash-list';
 import { RootStackParamList, VideoFile, VideoHistoryEntry } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
-import { Button, Chip, CHOOSE_WAIT_MS, focusColors, IconButton, showDialog, Touchable } from '@/components/ui';
+import { Button, Chip, focusColors, IconButton, showDialog, Touchable } from '@/components/ui';
 import {
     EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
     joinMeta, listContentStyle, prettyTitle, progressOf, timeLabel,
@@ -359,7 +359,7 @@ function Home({ name, onLogOut }: { name: string; onLogOut: () => void }) {
                 >
                     {tabs.map((t, i) => (
                         <View key={t.key} onLayout={e => { chips.current[i] = e.nativeEvent.layout; }}>
-                            <Chip label={t.label} selected={i === index} onPress={() => setIndex(i)} chooseOnFocus={CHOOSE_WAIT_MS} />
+                            <Chip label={t.label} selected={i === index} onPress={() => setIndex(i)} />
                         </View>
                     ))}
                 </ScrollView>
@@ -537,7 +537,7 @@ function ChatsPage({ tab, recent, version, onScreen, focusFirst }: {
 
     const header = resuming && (
         <View>
-            <ContinueRow items={cards} onOpen={openResume} onMore={moreResume} top={-1} preferFocus={focusFirst} />
+            <ContinueRow items={cards} onOpen={openResume} onMore={moreResume} top={-1} flush preferFocus={focusFirst} />
             <SectionTitle title="Chats" />
         </View>
     );
