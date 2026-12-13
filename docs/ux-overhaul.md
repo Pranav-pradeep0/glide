@@ -1011,6 +1011,33 @@ choice); still to do with the owner present.
     and Glide's, out of sync: hide Glide's volume overlay on TV if the system one always shows. Quick checks (bright-scene player text, sync card with
     Undo) still waiting for the owner's screenshot call.
 
+- **Session 2026-12-13, TV remote navigation (owner's 12-item list; built from code, TV not here):**
+  - Common cause of items 1–5 and 8: nothing owned focus between the rail and the page. Android
+    moved to the nearest view, then JS corrected it after (SideRail's `tvFocus(activeRef)` on a
+    wrong rail item = the Discover flash; Settings flipped `focusable` from a lagging `onTvFocus`
+    state). b9e659e: native focus groups in `TvRemoteModule` (`addGroup`, JS `useTvFocusGroup`),
+    the Views version of Compose's `focusGroup` + `onEnter` + `focusRestorer`: decided on the key,
+    before focus moves. Rail: enter only by Left, lands on the current tab; Up/Down/Left trapped;
+    Right returns to where you came from (else the page's top). Tab chosen: `tvEnterPage` moves
+    into the page (same tab: back to the last spot). Back on a page (no overlay, rail shown) opens
+    the rail; Back on the rail as before (Home, then exit). Overlays outside the player are now
+    held on the key (`contain`) too. Focus lost on a page goes to the page's top, not the rail's
+    Search. Settings: section list is a group (Left lands on the chosen section, Up/Down stay),
+    row 0's preferFocus only on first mount, the right pane no longer remounts per section.
+    Down at a page's end stays (no wrap: TV convention; owner may ask for wrap).
+  - Lighter animations (item 7): screen changes (tab fade, stack slide) read `LOW_MEMORY`, not the
+    switch; Reanimated's `ReducedMotionConfig` only covers its own. Now `useLessMotion()`.
+  - 210fc4c (item 6): the two Discover layout previews scale together to fit the Settings pane.
+  - 21a4176: (9) Back within 2 s of the controls hiding does nothing (`controlsHiddenAtRef`);
+    (10) Start over/Recap `nextFocusUp` = the card's X; (12) the audio panel's inline
+    `onSelectTrack` broke `React.memo` (redrew on every player update), content now built on first
+    open, tabs choose after 250 ms rest.
+  - (11) Player overlay padding: not changed. Edge gaps today are top 20 / bottom 24 / sides 32–48 dp
+    on a 960×540 TV, already under Android TV's 5% safe area (27 / 48). The large look must come
+    from inside the bars: need a TV screenshot to see which gap.
+  - Untested on a device (TV away). Phone: unchanged except the Lighter animations switch now also
+    stops screen-change animations.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
