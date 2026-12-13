@@ -283,6 +283,9 @@ interface IconButtonProps {
     onFocus?: () => void;
     /** TV: where Down goes (a native view tag), when the nearest view is the wrong one. */
     nextFocusDown?: number;
+    /** TV: where Up goes (a native view tag). */
+    nextFocusUp?: number;
+    ref?: React.Ref<React.ComponentRef<typeof View>>;
     /** TV: take the D-pad focus on mount (Touchable's `preferFocus`). */
     preferFocus?: boolean;
 }
@@ -293,7 +296,7 @@ interface IconButtonProps {
  */
 export function IconButton({
     icon, onPress, accessibilityLabel, variant = 'plain', iconSize = 22, color,
-    fill, size, disabled, active, activeColor, onPlayer, style, onFocus, nextFocusDown, preferFocus,
+    fill, size, disabled, active, activeColor, onPlayer, style, onFocus, nextFocusDown, nextFocusUp, ref, preferFocus,
 }: IconButtonProps) {
     const { colors } = useUiTheme(onPlayer);
     const on = activeColor ?? colors.primary;
@@ -302,6 +305,8 @@ export function IconButton({
             onPress={onPress}
             onFocus={onFocus}
             nextFocusDown={nextFocusDown}
+            nextFocusUp={nextFocusUp}
+            ref={ref}
             preferFocus={preferFocus}
             disabled={disabled}
             scaleTo={0.9}
@@ -352,6 +357,8 @@ interface ButtonProps {
     preferFocus?: boolean;
     /** TV: the remote reached it. */
     onFocus?: () => void;
+    /** TV: where Up goes (a native view tag). */
+    nextFocusUp?: number;
     onPlayer?: boolean;
     accessibilityLabel?: string;
     style?: StyleProp<ViewStyle>;
@@ -359,7 +366,7 @@ interface ButtonProps {
 
 export function Button({
     label, onPress, variant = 'secondary', icon, loading, disabled, size = 'md', block, badge,
-    preferFocus, onFocus, onPlayer, accessibilityLabel, style,
+    preferFocus, onFocus, nextFocusUp, onPlayer, accessibilityLabel, style,
 }: ButtonProps) {
     const { colors } = useUiTheme(onPlayer);
     // TV: only the focused control is white, so the main action is grey until focused (§12.8).
@@ -379,6 +386,7 @@ export function Button({
             disabled={off && !IS_TV}
             preferFocus={preferFocus}
             onFocus={onFocus}
+            nextFocusUp={nextFocusUp}
             onPlayer={onPlayer}
             hitSlop={size === 'md' ? 4 : 0}
             accessibilityRole="button"

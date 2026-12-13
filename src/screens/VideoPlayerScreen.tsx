@@ -1221,6 +1221,12 @@ export default function VideoPlayerScreen({ route }: Props) {
         closeAllPanels();
     }, [closeAllPanels]);
     const { setEqualizerPreset, setCustomEqualizerBands } = settingsHook;
+    const { selectAudioTrack } = tracksHook;
+    // Stable, so the audio TrackSelector's memo holds across player state changes.
+    const handleSelectAudioTrack = useCallback((id: number | null) => {
+        player.lastSeekAtRef.current = Date.now();
+        selectAudioTrack(id);
+    }, [player.lastSeekAtRef, selectAudioTrack]);
     const handleResetEqualizer = useCallback(() => {
         setEqualizerPreset('flat');
         setCustomEqualizerBands([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
@@ -1771,13 +1777,15 @@ export default function VideoPlayerScreen({ route }: Props) {
             if (IS_TV && ui.state.controlsVisible && !ui.state.locked) { hideControls(); return true; }
             // Locked: Back (and the edge swipe) must not leave the video; show how to unlock.
             if (ui.state.locked) { ui.showLockIconTemporarily(); return true; }
+            // TV: a Back right after the controls hid (Back or timer) is the same press; it must not exit.
+            if (IS_TV && Date.now() - ui.controlsHiddenAtRef.current < 2000) { return true; }
             handleGoBack();
             return true;
         });
         return () => backHandler.remove();
     }, [
         handleGoBack, isInPipMode, isExternalOpen, syncPanelType, closeAllPanels, ui.state, recapVisible,
-        closeRecap, upNextShown, hideControls, ui.showLockIconTemporarily, bufferAsk,
+        closeRecap, upNextShown, hideControls, ui.showLockIconTemporarily, ui.controlsHiddenAtRef, bufferAsk,
     ]);
 
     // Navigation beforeRemove
@@ -2238,7 +2246,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                         onBack={openedFromPlayback ? handleBackToPlayback : undefined}
                         tracks={tracksHook.audioTracksForSelector}
                         selectedTrackIndex={tracksHook.selectedAudioTrackId}
-                        onSelectTrack={(id: number | null) => { player.lastSeekAtRef.current = Date.now(); tracksHook.selectAudioTrack(id); }}
+                        onSelectTrack={handleSelectAudioTrack}
                         type="audio"
                         equalizerEnabled={settingsHook.settings.equalizerEnabled}
                         equalizerPreset={settingsHook.settings.equalizerPreset}

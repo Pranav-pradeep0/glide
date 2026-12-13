@@ -217,6 +217,11 @@ export function usePlayerUI(orientationLocked: boolean, startLocked = false): Us
     // Read through a ref, so the close handlers the panels get stay the same across renders.
     const controlsVisibleRef = useRef(state.controlsVisible);
     controlsVisibleRef.current = state.controlsVisible;
+    // When the controls last went away (timer, Back or tap); the TV Back handler ignores a Back just after.
+    const controlsHiddenAtRef = useRef(0);
+    useEffect(() => {
+        if (!state.controlsVisible) {controlsHiddenAtRef.current = Date.now();}
+    }, [state.controlsVisible]);
 
     const closePanel = useCallback((panel: PanelType) => {
         lastInteractionTimeRef.current = Date.now();
@@ -244,6 +249,7 @@ export function usePlayerUI(orientationLocked: boolean, startLocked = false): Us
         openPanel,
         closePanel,
         closeAllPanels,
+        controlsHiddenAtRef,
     }), [
         state, isLockedShared,
         toggleControls, showControls, hideControls, scheduleAutoHide, setAutoHideBlocked, screenReaderEnabled,

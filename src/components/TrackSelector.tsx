@@ -718,7 +718,8 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
             value={currentTab}
             onChange={(key) => (type === 'audio' ? setAudioTab(key as AudioTab) : setActiveTab(key as SubtitleTab))}
             onPlayer
-            chooseOnFocus
+            // Audio: its Sound tab is heavy, so wait for the remote to rest on a tab (ms).
+            chooseOnFocus={type === 'audio' ? 250 : true}
             style={styles.tabBar}
         />
     );
@@ -977,6 +978,11 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
 
     const inOptions = type === 'subtitle' && activeTab === 'online' && optionsOpen;
 
+    // Build the content from the first open on, and keep it so reopening is instant and the close
+    // animation still has its content.
+    const [opened, setOpened] = useState(visible);
+    if (visible && !opened) { setOpened(true); }
+
     // ---- Render ----
     return (
         <SidePanel
@@ -985,9 +991,9 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
             onClose={onClose}
             onBack={inOptions ? () => setOptionsOpen(false) : onBack}
         >
-            {!inOptions && tabBar}
+            {opened && !inOptions && tabBar}
 
-            <View style={styles.content}>{renderContent()}</View>
+            <View style={styles.content}>{opened ? renderContent() : null}</View>
         </SidePanel>
     );
 });

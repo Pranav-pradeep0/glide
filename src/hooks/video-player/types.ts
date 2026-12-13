@@ -443,6 +443,8 @@ export interface UsePlayerUIReturn {
     openPanel: (panel: PanelType) => void;
     closePanel: (panel: PanelType) => void;
     closeAllPanels: () => void;
+    /** When the controls last went away; TV Back ignores a press just after. */
+    controlsHiddenAtRef: React.MutableRefObject<number>;
 }
 
 export interface UsePlayerHUDReturn {

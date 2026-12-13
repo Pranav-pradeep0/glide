@@ -2,7 +2,7 @@
 // loading and resuming screen, the failed-start countdown, the frequent-buffering card and the
 // resumed card. The error card is PlayerErrorCard.
 import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Image, StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Image, StyleSheet, Text, View, findNodeHandle, useWindowDimensions, type HostInstance } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
@@ -323,6 +323,10 @@ export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, 
     const lift = useSharedValue(rest);
     useEffect(() => { lift.value = withTiming(rest, { duration: motion.fadeIn }); }, [rest, lift]);
     const liftStyle = useAnimatedStyle(() => ({ bottom: lift.value + metrics.space.lg }));
+    // The X sits above-right of the buttons with no overlap, so Android's Up search would pick the controls behind.
+    const closeRef = useRef<HostInstance>(null);
+    const [closeTag, setCloseTag] = useState<number>();
+    useEffect(() => { setCloseTag(findNodeHandle(closeRef.current) ?? undefined); }, [onClose]);
     return (
         <Animated.View
             entering={FadeIn.duration(motion.fadeIn)}
@@ -335,12 +339,12 @@ export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, 
                     {!!line && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]} numberOfLines={1}>{line}</Text>}
                 </View>
                 {onClose && (
-                    <IconButton icon="x" iconSize={20} color={colors.textSecondary} onPress={onClose} accessibilityLabel="Close" onPlayer preferFocus style={styles.closeX} />
+                    <IconButton icon="x" iconSize={20} color={colors.textSecondary} onPress={onClose} accessibilityLabel="Close" onPlayer preferFocus ref={closeRef} style={styles.closeX} />
                 )}
             </View>
             <View style={styles.actions}>
-                <Button label="Start over" icon="rotate-ccw" onPress={onStartOver} onPlayer style={styles.flex} />
-                {onRecap && <Button label="Recap" icon="file-text" onPress={onRecap} onPlayer style={styles.flex} />}
+                <Button label="Start over" icon="rotate-ccw" onPress={onStartOver} nextFocusUp={closeTag} onPlayer style={styles.flex} />
+                {onRecap && <Button label="Recap" icon="file-text" onPress={onRecap} nextFocusUp={closeTag} onPlayer style={styles.flex} />}
             </View>
             <DrainLine ms={ms} held={held} edge="bottom" />
         </Animated.View>
