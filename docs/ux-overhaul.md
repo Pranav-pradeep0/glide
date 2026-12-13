@@ -1053,6 +1053,39 @@ choice); still to do with the owner present.
     kept). Kept on purpose: the 2 s Back grace also follows the auto-hide (owner's ask).
   - Untested on a device (TV away). Phone: unchanged except the Lighter animations switch now also
     stops screen-change animations.
+- **Session 2026-12-13 evening, TV round 3 (owner's 8-item list; logs from the TV):**
+  - Temporary diagnostics in `TvRemoteModule` (uncommitted, in the installed build only): `traceKey`
+    (every D-pad key: focused view, shared next, group/row) and `tv-focus:` lines. Commits strip them
+    (`python reports/trace/strip-tv-logs.py <file>` writes `<file>.clean`; stage that blob with `git hash-object -w --path` + `git update-index --cacheinfo`). Remove them for good
+    once the TV checks pass. Full log: `reports/trace/tv-2026-12-13-session.log` (not committed).
+  - (1) Discover chips Down did nothing / rail Down jumped into Discover. Proven: each rule ran its own
+    whole-screen FocusFinder search. Under the chips a tall picture makes the rail's Home icon "nearest";
+    the rail refuses Down, so `groupEnter` swallowed the key. `rowKey` ran before `groupKey` and took a
+    rail Down into a Discover poster. b3c2d9e: one `nextFocus` per key shared by every rule: a trapping
+    group searches inside; groups that refuse the direction are blocked from the search
+    (`FOCUS_BLOCK_DESCENDANTS` for one search); `steered` moves focus ourselves when Android's own pick
+    lies in a refused group. Owner: OK on the TV.
+  - (4) Page first focus, one rule (33cf7e6, 5ddb628): Touchable `preferFocus` on TV no longer uses
+    `hasTVPreferredFocus`; it calls native `prefer(tag)`. Off a page (player, overlay, covered rail,
+    no rail): focus at once as before. On a page: registered as the page START; entering/coming back:
+    remembered view, else start, else (after 0.4 s) the top (`pageTarget`). A start takes focus from
+    anything the viewer didn't choose (focus set within 150 ms of a D-pad key = `chosen`), never from the
+    rail. Telegram's start is the All chip (owner), content no longer marks one when chips exist (6bd5bce).
+  - (5) Continue watching: one shared `src/components/ContinueRow.tsx` (da739b8, 70e298a): Discover and
+    Telegram, phone and TV, the phone card (Resume pill with time left inside the picture); TV hold OK =
+    More. Telegram shows up to 10 videos; spacing 32 above / 32 below (twice the 12 title-to-cards gap).
+    TV Recents' Recently watched row uses the same card (7db2f9d); the big Resume section stays (owner).
+    Telegram chips switch only on OK.
+  - (6) Player first focus (3725dd1): non-trapping prompts (ResumedCard X, Skip intro/recap) are the
+    player's "front" (`pushFront`/`popFront`, `useTvFront`): focused when shown unless an overlay is open,
+    default focus while shown, Play again after. Not yet confirmed on the TV.
+  - (7) Loading screen: proven not the decoder. Native ready reached JS in 36 ms, then the JS thread was
+    stuck 2.7 s in one go (then 1.4, 0.8, 0.5, 0.5 s: the lag until the resume card and controls hide).
+    e658b40 logs `JS thread stuck` / `ready reached JS`; 52cc959 logs `player drew in` / `player draw +
+    effects`. The owner played a film on the last build: read those lines next.
+  - (2)(3) Telegram chips/slide to Saved: did not reproduce after the shared search and start rule.
+  - (8) Auto-scroll: Wheel layout has no featured top (by design); Rows: no low-memory/Lighter-animations
+    check blocks it. Not yet confirmed on the TV.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
