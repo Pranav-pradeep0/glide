@@ -1086,6 +1086,26 @@ choice); still to do with the owner present.
   - (2)(3) Telegram chips/slide to Saved: did not reproduce after the shared search and start rule.
   - (8) Auto-scroll: Wheel layout has no featured top (by design); Rows: no low-memory/Lighter-animations
     check blocks it. Not yet confirmed on the TV.
+- **Session 2026-12-13 night, film start lag + player focus (owner present; commits 0a1acc0, c9fcfe5, 234e175):**
+  - How it was found (reuse): per-part draw timing in the player (`DrawMark` before each child, "player
+    parts" / "player why" lines), Hermes sampling profiler (`GlideNative.jsProfile`, saves
+    `film-*.cpuprofile` in the app's files dir; summarise by function), atrace with `sched` +
+    `reports/trace/frames-2026-12-10/top.py TRACE PID` (per thread: JS running / waiting for a CPU /
+    blocked). All still in the working tree, uncommitted.
+  - Cause: closed side panels (Playback, Audio, Subtitles, Chapters…) re-drew their whole contents on
+    every player update (150–800 ms each on the TV); show/hide of the controls re-drew every button
+    (300–360 ms). Fixed (0a1acc0): SidePanel renders children only while open or sliding out; controls
+    split into a shell (fade, pointerEvents) and a memoized body. Start freeze 2.7 s -> 0.7 s.
+  - Still costly at start: first mount of HUD, controls, Resumed card (~0.7 s); the video engine's own
+    thread (~7 s CPU over the start) and wifi fill the TV's 4 cores, so JS waits for a CPU as long as it runs.
+  - Focus (c9fcfe5, owner OK on the TV): focus is on the prompt's button (Resumed X, Skip intro) when one
+    shows, else Play, controls shown or hidden; controls hidden, OK presses the prompt and Up/Down move
+    in its card; a prompt timing out hands focus to Play, not Download; no transient mode 'off' on
+    show/hide (it dropped pushFront). Loading screen fades on the UI thread at ready (TV only).
+  - Audio/Subtitle tabs (234e175): going back to a tab keeps focus on it.
+  - Start-up screen on the TV: no timer holds it; it waits for JS ready, 4.7 s after process start
+    (first draw at 0.9 s). Next: profile the app's start on the TV and cut what runs.
+  - Controls hide after 8 s on the TV, 3 s on phones (`CONTROLS_AUTO_HIDE_MS`).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
