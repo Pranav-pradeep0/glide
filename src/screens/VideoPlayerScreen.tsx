@@ -185,6 +185,9 @@ const SEEK_GRACE_MS = 2_000;
 // ============================================================================
 
 export default function VideoPlayerScreen({ route }: Props) {
+    // Diagnostics (TV start lag): when this render began; logged below when a draw is slow.
+    const drawAt = useRef(0);
+    drawAt.current = Date.now(); // eslint-disable-line react-hooks/refs
     const {
         videoPath,
         videoName = 'Video',
@@ -1939,6 +1942,16 @@ export default function VideoPlayerScreen({ route }: Props) {
     // RENDER
     // ========================================================================
 
+    // A slow draw holds the JS thread (the loading screen and controls wait): how long the render
+    // took (to layout effects), and to the end of this screen's effects.
+    React.useLayoutEffect(() => {
+        const ms = Date.now() - drawAt.current;
+        if (ms > 100) { trace('play', `player drew in ${ms}ms`); }
+    });
+    useEffect(() => {
+        const ms = Date.now() - drawAt.current;
+        if (ms > 150) { trace('play', `player draw + effects ${ms}ms`); }
+    });
     return (
         <PanelBackContext.Provider value={panelBack}>
         <View ref={screenRef} collapsable={false} style={styles.container}>
