@@ -1,6 +1,6 @@
 // TV Discover: choosing rows or the wheel (docs/ux-overhaul.md §12.9 part 4). The small previews
 // are drawn from plain shapes, shared by the first-time card and Settings.
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View, type HostInstance } from 'react-native';
 import { Gradient, Touchable } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
@@ -96,12 +96,25 @@ export function DiscoverLayoutCard({ onPick }: { onPick: (layout: DiscoverLayout
 
 /** Settings: both previews side by side, the chosen one ringed, the other faded. */
 export function LayoutPreviews({ value }: { value: DiscoverLayout }) {
+    // The drawings are fixed at 272 x 153; Settings' pane can be narrower than two side by side,
+    // so both shrink together to fit it (one re-render, once the pane's width is known).
+    const [scale, setScale] = useState(1);
+    const fit = (width: number) => setScale(Math.min(1, (width - 2 * PREVIEWS_PAD - PREVIEWS_GAP) / (2 * 272)));
     return (
-        <View style={styles.previews}>
-            {CHOICES.map(c => <LayoutPreview key={c} layout={c} dim={c !== value} ring={c === value} />)}
+        <View style={styles.previews} onLayout={e => fit(e.nativeEvent.layout.width)}>
+            {CHOICES.map(c => (
+                <View key={c} style={{ width: 272 * scale, height: 153 * scale }}>
+                    <View style={{ transform: [{ scale }], transformOrigin: 'top left' }}>
+                        <LayoutPreview layout={c} dim={c !== value} ring={c === value} />
+                    </View>
+                </View>
+            ))}
         </View>
     );
 }
+
+const PREVIEWS_PAD = 16;
+const PREVIEWS_GAP = 20;
 
 const styles = StyleSheet.create({
     abs: { position: 'absolute' },
@@ -119,5 +132,5 @@ const styles = StyleSheet.create({
     tile: { width: 300, alignItems: 'center', gap: 12, padding: 14, borderRadius: 18, backgroundColor: 'rgba(255,255,255,.06)' },
     tileName: { fontSize: 18, lineHeight: 24, fontWeight: '600' },
     note: { fontSize: 14, lineHeight: 20 },
-    previews: { flexDirection: 'row', gap: 20, paddingHorizontal: 16, paddingTop: 18, alignItems: 'flex-start' },
+    previews: { flexDirection: 'row', gap: PREVIEWS_GAP, paddingHorizontal: PREVIEWS_PAD, paddingTop: 18, alignItems: 'flex-start' },
 });
