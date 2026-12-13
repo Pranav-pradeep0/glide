@@ -1,15 +1,13 @@
 // Phone Discover's top (board page 3 phone-discover): a large featured title over its picture with
 // Play and Details and page dots, "Discover" and the search button over it (the type chips sit under it:
-// over the picture they covered faces, owner 2026-12-09); then
-// Continue watching as wide cards, each with a small Resume pill.
+// over the picture they covered faces, owner 2026-12-09).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import Feather from '@react-native-vector-icons/feather';
 import Animated, { Easing, interpolate, interpolateColor, runOnJS, useAnimatedReaction, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
-import { AppState, DeviceEventEmitter, FlatList, Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { AppState, DeviceEventEmitter, FlatList, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Circle, Polygon } from 'react-native-svg';
-import { Button, Gradient, IconButton, Touchable } from '@/components/ui';
+import { Button, Gradient, Touchable } from '@/components/ui';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { imageSource } from '@/services/addons/http';
@@ -393,48 +391,6 @@ function FadeImage({ uri, fill }: { uri: string; fill?: boolean }) {
     );
 }
 
-/** Continue watching on the phone: wide cards with the picture and a small Resume pill ("S1 E2 · 6 min left"). */
-export function ContinueCards({ items, onOpen, onMore }: {
-    items: { key: string; name: string; picture?: string; line: string; progress: number }[];
-    onOpen: (key: string) => void;
-    /** More on the picture (and a long press): Start over, Mark as watched, Remove. */
-    onMore: (key: string) => void;
-}) {
-    const { colors } = useTheme();
-    return (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cards}>
-            {items.map(i => (
-                <Touchable key={i.key} onPress={() => onOpen(i.key)} onLongPress={() => onMore(i.key)} accessibilityLabel={`${i.name}, ${i.line}`} style={styles.card}>
-                    <View style={[styles.cardPicture, { backgroundColor: colors.surfaceVariant }]}>
-                        {!!i.picture && <Image source={imageSource(i.picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
-                        <Gradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']} locations={[0, 0.35]} style={StyleSheet.absoluteFill} pointerEvents="none" />
-                        <IconButton icon="more-horizontal" iconSize={20} color="#fff" onPress={() => onMore(i.key)} accessibilityLabel="More" style={styles.cardMore} />
-                        <View style={styles.pill}>
-                            <Ring progress={i.progress} />
-                            <Text style={styles.pillText} numberOfLines={1}>{i.line}</Text>
-                        </View>
-                    </View>
-                    <Text style={[type.row, styles.cardName, { color: colors.text }]} numberOfLines={1}>{i.name}</Text>
-                </Touchable>
-            ))}
-        </ScrollView>
-    );
-}
-
-/** The Resume ring, small (22 dp), black on the white pill. */
-function Ring({ progress }: { progress: number }) {
-    const r = 9;
-    const c = 2 * Math.PI * r;
-    return (
-        <Svg width={22} height={22} viewBox="0 0 22 22">
-            <Circle cx={11} cy={11} r={r} fill="none" stroke="#000" strokeOpacity={0.15} strokeWidth={2.5} />
-            <Circle cx={11} cy={11} r={r} fill="none" stroke="#000" strokeWidth={2.5} strokeLinecap="round"
-                strokeDasharray={`${c * Math.min(1, progress)} ${c}`} transform="rotate(-90 11 11)" />
-            <Polygon points="9,7 15.5,11 9,15" fill="#000" />
-        </Svg>
-    );
-}
-
 /** Phone: room under Play/Details for the dots, with equal space above and below them. */
 const FOOT_BOTTOM = 44;
 const DOTS_H = dotsHeight('phone');
@@ -455,17 +411,6 @@ const styles = StyleSheet.create({
     details: { backgroundColor: 'rgba(255,255,255,0.16)' },
     // The dots sit exactly midway between the buttons and the foot of the picture.
     dots: { position: 'absolute', bottom: (FOOT_BOTTOM - DOTS_H) / 2, left: 0, right: 0, alignItems: 'center' },
-    cards: { gap: 12, paddingHorizontal: metrics.gutter },
-    card: { width: 250, gap: 8 },
-    cardPicture: { width: 250, height: 141, borderRadius: 16, overflow: 'hidden' },
-    // Board 6 phone-more-card: top right of the picture, a 40 dp touch box 4 dp in.
-    cardMore: { position: 'absolute', top: 0, right: 0 },
-    pill: {
-        position: 'absolute', left: 8, bottom: 8, height: 30, paddingLeft: 4, paddingRight: 12, borderRadius: 15,
-        flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: 'rgba(255,255,255,0.95)', maxWidth: 234,
-    },
-    pillText: { fontSize: 12, fontWeight: '600', color: '#000', flexShrink: 1 },
-    cardName: { fontWeight: '500', paddingLeft: 2 },
     tvTop: { height: TV_TOP },
     tvPicture: { position: 'absolute', top: 0, left: 0, right: 0, height: TV_PICTURE, overflow: 'hidden' },
     tvChips: { position: 'absolute', top: 30, left: 0, right: 0 },

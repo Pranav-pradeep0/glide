@@ -1,16 +1,16 @@
 // Discover (docs/addons.md S4, S8): rows from the user's addons, type chips, search, See all. On TV
 // the focused poster's details sit above the rows.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Chip, IconButton, PictureRow, Touchable } from '@/components/ui';
+import { Button, Chip, IconButton, Touchable } from '@/components/ui';
 import Feather from '@react-native-vector-icons/feather';
-import { imageSource } from '@/services/addons/http';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
-import { ContinueCards, DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, TvSelectedTop, TV_ROW_TOP, selectedOf, type TvSelected } from '@/components/addons/DiscoverHero';
+import { DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, TvSelectedTop, selectedOf, type TvSelected } from '@/components/addons/DiscoverHero';
+import { ContinueRow, TvRowBox, type ContinueItem } from '@/components/ContinueRow';
 import { runtimeOf } from '@/components/addons/TvSeries';
 import { TvDiscoverWheel } from '@/components/addons/TvDiscoverWheel';
 import { DiscoverLayoutCard, type DiscoverLayout } from '@/components/addons/DiscoverLayoutPick';
@@ -32,7 +32,6 @@ import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
-import { useTvRow } from '@/hooks/video-player/useTvRemote';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 /** A row's first page: items, or it didn't answer. Absent while loading. */
@@ -99,14 +98,13 @@ export default function DiscoverScreen() {
             releaseInfo: joinMeta(a.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, timeLabel(e.duration, e.lastPausedPosition)) || undefined,
         };
     }), [resume]);
-    const openResume = useCallback((item: MetaPreview) => {
-        const e = resume.find(x => x.addon!.metaId === item.id && x.addon!.type === item.type);
-        if (e) { NavigationService.handleVideoNavigation(navigation, e.videoPath); }
-    }, [resume, navigation]);
+    const openResume = useCallback((key: string) => NavigationService.handleVideoNavigation(navigation, key), [navigation]);
     // TV: a Continue watching card in the still top: year, genre, length and story from the same
     // title in a row if one has it (nothing new to load), then time left in place of the rating.
-    const onResumeFocus = useCallback((item: MetaPreview) => {
+    const onResumeFocus = useCallback((key: string) => {
         setZone('rows');
+        const item = resumeItems[resume.findIndex(e => e.videoPath === key)];
+        if (!item) { return; }
         let found: MetaPreview | undefined;
         for (const l of Object.values(loadedNow.current)) {
             found = 'items' in l ? l.items.find(i => i.id === item.id && i.type === item.type) : undefined;
@@ -116,7 +114,7 @@ export default function DiscoverScreen() {
             name: item.name, story: found?.description, picture: item.background ?? item.poster,
             info: joinMeta(found?.releaseInfo, found?.genres[0] ?? typeLabel(item.type), found && runtimeOf(found), item.releaseInfo),
         });
-    }, []);
+    }, [resume, resumeItems]);
     const abort = useRef(new AbortController());
 
     // At most once a day per addon; a changed manifest updates the rows through the store.
@@ -178,7 +176,14 @@ export default function DiscoverScreen() {
     // A type that's gone (its addon switched off) falls back to All.
     const shownType = chips.some(c => c.key === kind) ? kind : null;
     // The type chip narrows Continue watching too: Series shows no films.
-    const resumeShown = useMemo(() => resumeItems.filter(i => !shownType || i.type === shownType), [resumeItems, shownType]);
+    const cards = useMemo(() => resume.filter(e => !shownType || e.addon!.type === shownType).map((e): ContinueItem => {
+        const a = e.addon!;
+        return {
+            key: e.videoPath, name: a.title, picture: a.background ?? a.poster,
+            line: joinMeta(a.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, minutesLeft(e.lastPausedPosition, e.duration)),
+            progress: progressOf(e.duration, e.lastPausedPosition),
+        };
+    }), [resume, shownType]);
     // Rows that answered with nothing are left out; loading and failed rows stay.
     const shown = useMemo(() => (rows ?? []).filter(r => {
         const l = loaded[rowId(r)];
@@ -231,19 +236,7 @@ export default function DiscoverScreen() {
     const toTop = () => tvList.current?.scrollToOffset({ offset: 0, animated: true });
     const onChipFocus = IS_TV ? () => { setZone('top'); toTop(); } : undefined;
     const typeChipList = chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} onFocus={onChipFocus} />);
-    // TV (board 3, Discover B): wide cards with the addon's wide picture, as on the phone.
-    const resumeRow = resumeShown.length > 0 && (
-        <TvRowBox posters={resumeShown.length > 0}>
-            <RowHeader title="Continue watching" />
-            <TvContinueRow
-                items={resumeShown}
-                entries={resume}
-                onOpen={openResume}
-                onMore={setMoreKey}
-                onFocusItem={onResumeFocus}
-            />
-        </TvRowBox>
-    );
+    const resumeRow = <ContinueRow items={cards} onOpen={openResume} onMore={setMoreKey} onFocusItem={onResumeFocus} />;
     const empty = (
         <EmptyState
             icon="compass"
@@ -333,15 +326,6 @@ export default function DiscoverScreen() {
 
     // Phone (board 3 phone-discover): the featured titles at the top, Continue watching as wide
     // cards, then the rows.
-    const cards = resume.filter(e => !shownType || e.addon!.type === shownType).map(e => {
-        const a = e.addon!;
-        const left = minutesLeft(e.lastPausedPosition, e.duration);
-        return {
-            key: e.videoPath, name: a.title, picture: a.background ?? a.poster,
-            line: joinMeta(a.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, left) || 'Resume',
-            progress: progressOf(e.duration, e.lastPausedPosition),
-        };
-    });
     const header = (
         <View style={styles.top}>
             {hasTop
@@ -357,12 +341,7 @@ export default function DiscoverScreen() {
             {typeChipList.length > 1 && (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, styles.chipsCentred]}>{typeChipList}</ScrollView>
             )}
-            {cards.length > 0 && (
-                <View style={styles.row}>
-                    <RowHeader title="Continue watching" />
-                    <ContinueCards items={cards} onOpen={key => NavigationService.handleVideoNavigation(navigation, key)} onMore={setMoreKey} />
-                </View>
-            )}
+            <ContinueRow items={cards} onOpen={openResume} onMore={setMoreKey} />
         </View>
     );
 
@@ -405,56 +384,6 @@ function SearchChip({ onPress, onFocus }: { onPress: () => void; onFocus?: () =>
     );
 }
 
-/**
- * A row with its title line. TV: one row for the remote (useTvRow), so Down from the row above goes
- * into its posters (the one last left there, else the first), not to its See all.
- */
-function TvRowBox({ posters, children }: { posters: unknown; children: React.ReactNode }) {
-    const ref = useRef<React.ComponentRef<typeof View>>(null);
-    // The remote's Up / Down into it scrolls the page so its top sits TV_ROW_TOP down.
-    useTvRow(ref, posters, TV_ROW_TOP);
-    return <View ref={ref} collapsable={false} style={styles.row}>{children}</View>;
-}
-
-const CARD = { w: 240, h: 135 };
-const CARD_GAP = 24;
-
-/** TV Continue watching (board 3, Discover B): the wide picture with its progress, the name and time left under it. */
-function TvContinueRow({ items, entries, onOpen, onMore, onFocusItem }: {
-    items: MetaPreview[];
-    entries: ReturnType<typeof continueWatching>;
-    onOpen: (item: MetaPreview) => void;
-    /** Hold OK: the card's More menu (its history key). */
-    onMore: (key: string) => void;
-    onFocusItem: (item: MetaPreview) => void;
-}) {
-    const { colors } = useTheme();
-    return (
-        <PictureRow>
-            <ScrollView scrollsChildToFocus={false} horizontal showsHorizontalScrollIndicator={false} style={styles.cardsTv} contentContainerStyle={styles.cardsTvBody}>
-                {items.map(item => {
-                    const e = entries.find(x => x.addon!.metaId === item.id && x.addon!.type === item.type);
-                    const picture = item.background ?? item.poster;
-                    const a = e?.addon;
-                    const line = e && joinMeta(a?.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, minutesLeft(e.lastPausedPosition, e.duration));
-                    return (
-                        <Touchable key={`${item.type}/${item.id}`} onPress={() => onOpen(item)} onLongPress={e ? () => onMore(e.videoPath) : undefined} onFocus={() => onFocusItem(item)} tvFocus="picture" accessibilityLabel={joinMeta(item.name, line) || item.name} style={styles.cardTv}>
-                            <>
-                                <View style={[styles.cardTvPicture, { backgroundColor: colors.surfaceVariant }]}>
-                                    {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
-                                    {e && <View style={styles.cardTvTrack}><View style={[styles.cardTvFill, { width: `${progressOf(e.duration, e.lastPausedPosition) * 100}%` }]} /></View>}
-                                </View>
-                                <Text style={[type.row, styles.cardTvName, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
-                                {!!line && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{line}</Text>}
-                            </>
-                        </Touchable>
-                    );
-                })}
-            </ScrollView>
-        </PictureRow>
-    );
-}
-
 const styles = StyleSheet.create({
     divider: { width: 1, height: 22, alignSelf: 'center', marginHorizontal: 4 },
     // Room for the focused chip's grow, which the line would clip.
@@ -463,14 +392,6 @@ const styles = StyleSheet.create({
     searchInner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     searchOpen: { paddingHorizontal: 14 },
     bold: { fontWeight: '700' },
-    cardsTv: { marginTop: -36, flexGrow: 0 },
-    // Room for the focused card's grow, which the row would clip; pulled up under the title.
-    cardsTvBody: { gap: CARD_GAP, paddingHorizontal: metrics.gutter, paddingVertical: 48 },
-    cardTv: { width: CARD.w },
-    cardTvPicture: { width: CARD.w, height: CARD.h, borderRadius: 10, overflow: 'hidden', justifyContent: 'flex-end' },
-    cardTvTrack: { height: 4, backgroundColor: 'rgba(255,255,255,0.25)' },
-    cardTvFill: { height: 4, backgroundColor: '#fff' },
-    cardTvName: { marginTop: metrics.space.sm, fontWeight: '600' },
     flex: { flex: 1 },
     center: { textAlign: 'center' },
     firstRun: { flex: IS_TV ? 1 : undefined, marginTop: IS_TV ? 0 : 120, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: IS_TV ? 120 : 32 },

@@ -16,9 +16,10 @@ import { RootStackParamList, VideoFile, VideoHistoryEntry } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
 import { Button, Chip, CHOOSE_WAIT_MS, focusColors, IconButton, showDialog, Touchable } from '@/components/ui';
 import {
-    ContinueCard, EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
-    listContentStyle, progressOf, timeLabel,
+    EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
+    joinMeta, listContentStyle, prettyTitle, progressOf, timeLabel,
 } from '@/components/VideoRow';
+import { ContinueRow, type ContinueItem } from '@/components/ContinueRow';
 import { VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { Loader } from '@/components/Loader';
 import { Pager } from '@/components/Pager';
@@ -277,13 +278,13 @@ const DOWNLOADED: Tab = { key: 'downloaded', label: 'Downloaded', downloads: tru
 // Accounts without Telegram folders still get something to narrow by.
 const KINDS: Tab[] = [{ key: 'group', label: 'Groups', only: 'group' }, { key: 'private', label: 'Private', only: 'private' }];
 
-/** The last Telegram video left part-way, if any. */
-function useTelegramResume(): VideoHistoryEntry | undefined {
+/** The Telegram videos left part-way, newest first (at most 10). */
+function useTelegramResume(): VideoHistoryEntry[] {
     const history = useVideoHistoryStore(s => s.history);
     const getAllHistory = useVideoHistoryStore(s => s.getAllHistory);
-    return useMemo(() => getAllHistory().find(e =>
+    return useMemo(() => getAllHistory().filter(e =>
         isTelegram(e.videoPath) && getResumablePosition(e.lastPausedPosition, e.duration) !== null,
-    ), [history, getAllHistory]); // eslint-disable-line react-hooks/exhaustive-deps
+    ).slice(0, 10), [history, getAllHistory]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 /**
@@ -513,31 +514,30 @@ function ChatsPage({ tab, recent, version, onScreen, focusFirst }: {
     useEffect(() => {
         if (chats && !counting && more && shown.length < ENOUGH) { setLimit(n => n + CHATS_PAGE); }
     }, [chats, counting, more, shown.length]);
-    const hero = tab === ALL ? resume : undefined;
+    const resuming = tab === ALL && resume.length > 0;
+    const cards = useMemo(() => resume.map((e): ContinueItem => ({
+        key: e.videoPath, name: prettyTitle(e.videoName).title,
+        line: joinMeta(prettyTitle(e.videoName).detail, timeLabel(e.duration, e.lastPausedPosition)),
+        progress: progressOf(e.duration, e.lastPausedPosition), videoPath: e.videoPath, frameMs: e.stopFrameMs,
+    })), [resume]);
+    const openResume = useCallback((key: string) => {
+        const e = resume.find(x => x.videoPath === key);
+        if (e) { NavigationService.handleVideoNavigation(navigation, e.videoPath, replayParams(e)); }
+    }, [resume, navigation]);
+    const moreResume = useCallback((key: string) => setSelected(resume.find(x => x.videoPath === key) ?? null), [resume]);
 
     const renderChat = useCallback(({ item, index }: { item: TgChat; index: number }) => (
         <ChatRow
             chat={item}
             video={recent[String(item.id)]}
             onPress={() => navigation.navigate('TelegramChat', { chatId: item.id, title: chatTitle(item) })}
-            preferFocus={focusFirst && !hero && index === 0}
+            preferFocus={focusFirst && !resuming && index === 0}
         />
-    ), [hero, navigation, recent, focusFirst]);
+    ), [resuming, navigation, recent, focusFirst]);
 
-    const header = hero && (
+    const header = resuming && (
         <View>
-            <SectionTitle title="Continue watching" />
-            <ContinueCard
-                item={hero}
-                path={hero.videoPath}
-                name={hero.videoName}
-                meta={timeLabel(hero.duration, hero.lastPausedPosition) ?? ''}
-                progress={progressOf(hero.duration, hero.lastPausedPosition)}
-                thumbnailTime={hero.stopFrameMs}
-                onPress={v => NavigationService.handleVideoNavigation(navigation, v.videoPath, replayParams(v))}
-                onMore={setSelected}
-                preferFocus={focusFirst}
-            />
+            <ContinueRow items={cards} onOpen={openResume} onMore={moreResume} top={-1} preferFocus={focusFirst} />
             <SectionTitle title="Chats" />
         </View>
     );

@@ -326,54 +326,6 @@ function VideoCardBase<T>({ item, path, name, meta, meta2, duration, progress = 
 }
 export const VideoCard = React.memo(VideoCardBase) as VideoItemComponent;
 
-// ============= HERO =============
-
-/** The one thing you were just watching, full width, with the picture doing the work. */
-export function ContinueCard<T>({ item, path, name, meta, progress = 0, thumbnailTime, source, onPress, onMore, preferFocus }: VideoItemProps<T>) {
-    const { colors } = useTheme();
-    const text = useItemText(name, meta);
-    const { thumbnail } = useThumbnail(path, thumbnailTime);
-    return (
-        <Touchable
-            onPress={() => onPress(item)}
-            onLongPress={() => onMore(item)}
-            scaleTo={0.985}
-            tvFocus="picture"
-            preferFocus={preferFocus}
-            accessibilityRole="button"
-            accessibilityLabel={`${progress > 0 ? 'Resume' : 'Play'} ${text.title}`}
-            accessibilityHint={text.meta}
-            style={[styles.hero, { backgroundColor: colors.surfaceVariant }]}
-        >
-            {thumbnail && <Image source={{ uri: thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" />}
-            <Gradient
-                colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0.88)']}
-                locations={[0.25, 0.55, 1]}
-                style={StyleSheet.absoluteFill}
-            />
-            {source && <SourceBadge path={path} style={styles.heroSource} />}
-            <IconButton
-                icon="more-horizontal"
-                onPress={() => onMore(item)}
-                accessibilityLabel={`More options for ${text.title}`}
-                onPlayer
-                variant="filled"
-                style={styles.heroMore}
-            />
-            <View style={styles.heroBody}>
-                <View style={styles.heroText}>
-                    {!!text.meta && <Text style={styles.heroMeta} numberOfLines={1}>{text.meta}</Text>}
-                    <Text style={styles.heroTitle} numberOfLines={2}>{text.title}</Text>
-                    {progress > 0 && <ProgressLine progress={progress} style={styles.heroTrack} />}
-                </View>
-                <View style={[styles.heroPlay, { backgroundColor: colors.primary }]}>
-                    <Feather name="play" size={22} color={colors.onPrimary} style={styles.playNudge} />
-                </View>
-            </View>
-        </Touchable>
-    );
-}
-
 /** A soft wash of the hero's picture behind the top of the screen. */
 /**
  * [pictureStyle]: an animated opacity for the picture alone (Recents fades it out towards Music).
@@ -551,35 +503,10 @@ const styles = StyleSheet.create({
         backgroundColor: 'rgba(0, 0, 0, 0.6)',
     },
     sourceText: { ...type.micro, color: playerColors.text },
-    heroSource: { top: 16, left: 16, paddingHorizontal: 9, paddingVertical: 4 },
     badgeText: { ...type.micro, color: playerColors.text, fontVariant: ['tabular-nums'] },
     info: { flex: 1, gap: 3 },
     listCell: { paddingBottom: 2 },
     gridCell: { flex: 1, paddingHorizontal: GRID_HALF_GAP, paddingBottom: metrics.space.lg },
-
-    hero: {
-        marginHorizontal: metrics.gutter,
-        aspectRatio: 16 / 10,
-        // TV: full width at 16:10 is taller than a 720p screen; half leaves room for Earlier.
-        width: IS_TV ? '50%' : undefined,
-        borderRadius: metrics.radius.card,
-        overflow: 'hidden',
-        justifyContent: 'flex-end',
-    },
-    heroMore: { position: 'absolute', top: 6, right: 6 }, // 48 dp box: the circle sits 10 in
-    heroBody: { flexDirection: 'row', alignItems: 'flex-end', padding: metrics.space.lg, gap: metrics.space.md },
-    heroText: { flex: 1, gap: 4 },
-    heroMeta: { color: 'rgba(255, 255, 255, 0.75)', ...type.label, fontVariant: ['tabular-nums'] },
-    heroTitle: { ...type.display, color: playerColors.text },
-    heroTrack: { marginTop: 8, borderRadius: 2 },
-    heroPlay: {
-        width: 52,
-        height: 52,
-        borderRadius: 26,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    playNudge: { marginLeft: 3 },
     ambient: { position: 'absolute', top: 0, left: 0, right: 0, height: 460 },
 
     sectionRow: {
