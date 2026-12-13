@@ -1035,6 +1035,9 @@ choice); still to do with the owner present.
   - (11) Player overlay padding: not changed. Edge gaps today are top 20 / bottom 24 / sides 32–48 dp
     on a 960×540 TV, already under Android TV's 5% safe area (27 / 48). The large look must come
     from inside the bars: need a TV screenshot to see which gap.
+  - Owner on TV: stuck on the rail's Settings item (Up/Down did nothing). Cause: the trap used the
+    whole-screen search, and from Settings (alone at the rail's bottom) a page row is nearer than
+    the tab above. Fixed: search inside the group first, trap only at its real edge.
   - Untested on a device (TV away). Phone: unchanged except the Lighter animations switch now also
     stops screen-change animations.
 
