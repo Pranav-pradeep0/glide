@@ -66,6 +66,11 @@ export function tvFocus(ref: RefObject<unknown>) {
     if (tag !== -1) { TvRemoteModule?.focus(tag); }
 }
 
+/** The player: focus to the prompt in front (the Resumed card, Skip intro), else Play. */
+export function tvFocusHome() {
+    if (IS_TV) { TvRemoteModule?.focusHome(); }
+}
+
 /** This view is its page's start: native focuses it now, or keeps it for when the page is entered (Touchable's preferFocus). */
 export function tvPrefer(ref: RefObject<unknown>) {
     if (!IS_TV) { return; }
@@ -96,16 +101,18 @@ export function useTvFocusScope(ref: RefObject<unknown>, open: boolean, focusRef
 
 /**
  * While `shown`, `ref`'s view (a button) is the player's front: focus goes to it, and Play loses
- * the default to it. It is not a trap: the D-pad still leaves it. Newest front wins.
+ * the default to it. It is not a trap: the D-pad still leaves it. Newest front wins. `cardRef`:
+ * the prompt's card (collapsable={false}); with the controls hidden, OK and moves inside it are
+ * its own. Left out: the button alone.
  */
-export function useTvFront(ref: RefObject<unknown>, shown: boolean) {
+export function useTvFront(ref: RefObject<unknown>, shown: boolean, cardRef?: RefObject<unknown>) {
     useEffect(() => {
         if (!IS_TV || !shown) { return; }
         const tag = tagOf(ref);
         if (tag === -1) { return; }
-        TvRemoteModule?.pushFront(tag);
+        TvRemoteModule?.pushFront(tag, tagOf(cardRef));
         return () => TvRemoteModule?.popFront(tag);
-    }, [shown, ref]);
+    }, [shown, ref, cardRef]);
 }
 
 /**
@@ -180,16 +187,19 @@ export function useTvRemote({ mode, screenRef, seekBarRef, homeRef, onKey }: Use
     onKeyRef.current = onKey;
     const meRef = useRef(-1);
 
+    // Controls showing or hiding only change the mode: no 'off' between (a prompt that came up in
+    // that moment lost its focus). Off when this screen leaves or is no longer current.
+    const release = () => {
+        if (meRef.current !== -1 && owner === meRef.current) { TvRemoteModule?.setMode(MODES.off, -1, -1, -1); }
+        meRef.current = -1;
+    };
     useEffect(() => {
-        if (!IS_TV || mode === 'off') { return; }
-        const me = ++owner;
-        meRef.current = me;
+        if (!IS_TV) { return; }
+        if (mode === 'off') { release(); return; }
+        if (meRef.current === -1 || owner !== meRef.current) { meRef.current = ++owner; }
         TvRemoteModule?.setMode(MODES[mode], tagOf(screenRef), tagOf(seekBarRef), tagOf(homeRef));
-        return () => {
-            meRef.current = -1;
-            if (owner === me) { TvRemoteModule?.setMode(MODES.off, -1, -1, -1); }
-        };
     }, [mode, screenRef, seekBarRef, homeRef]);
+    useEffect(() => release, []); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         if (!IS_TV) { return; }

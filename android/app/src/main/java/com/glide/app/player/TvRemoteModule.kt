@@ -128,8 +128,21 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private var homeId = View.NO_ID
         /** Prompts that are the player's front while shown (not traps), newest last: see [home]. */
         private val fronts = ArrayList<Int>()
+        /** Each front's card (its button's own id for a lone button): its keys stay in it, controls hidden. */
+        private val frontCards = HashMap<Int, Int>()
         /** Where focus starts: the newest front, else Play. */
         private fun home() = fronts.lastOrNull() ?: homeId
+        /** [home] as a view still on screen: a front that just went (its card timed out) is skipped. */
+        private fun homeView(root: View): View? =
+            fronts.asReversed().firstNotNullOfOrNull { root.findViewById<View>(it)?.takeIf { v -> v.isAttachedToWindow && v.isShown } }
+                ?: root.findViewById(homeId)
+        /** The front card [focused] is in, else null. */
+        private fun frontCardOf(root: View, focused: View?): ViewGroup? {
+            if (focused == null) return null
+            return fronts.asReversed().firstNotNullOfOrNull { tag ->
+                (root.findViewById<View>(frontCards[tag] ?: tag) as? ViewGroup)?.takeIf { isInside(it, focused) }
+            }
+        }
         /** Open overlays' view ids, topmost last. Focus stays inside the last. */
         private val overlays = ArrayList<Int>()
         /** Where focus starts in each open overlay (its own id when none was given). */
@@ -177,6 +190,13 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private val pageFocus = ArrayList<WeakReference<View>>()
         /** The rail item that opened another screen (Search): coming back, focus returns to it. */
         private var railReturn: WeakReference<View>? = null
+
+        /** True while this module moves focus where it was asked to (JS, a prompt): not Android's own pick. */
+        private var requesting = false
+        private fun request(view: View): Boolean {
+            requesting = true
+            try { return view.requestFocus() } finally { requesting = false }
+        }
 
         private fun own(view: View?, direction: Int = View.FOCUS_DOWN): Boolean {
             ownEntry = true
@@ -398,6 +418,17 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
             val focused = activity.currentFocus
             val noOverlay = overlays.isEmpty()
+            // Controls hidden, focus on a prompt (the Resumed card, Skip intro): OK presses it and the
+            // D-pad moves inside its card; a key that would leave the card is the player's.
+            val card = if (noOverlay && mode == HIDDEN) frontCardOf(activity.window.decorView, focused) else null
+            val inCard = card?.let { DIRECTIONS[code]?.let { d -> FocusFinder.getInstance().findNextFocus(it, focused, d) } }
+            val toCard = card != null && (code in OK_KEYS || inCard != null)
+            if (toCard) {
+                if (event.repeatCount == 0) emit(name, event, consumed = false)
+                if (inCard == null) return false
+                inCard.requestFocus(DIRECTIONS.getValue(code))
+                return true
+            }
             val ours = code in ALWAYS_OURS ||
                 (noOverlay && mode == HIDDEN && code !in PLAY_PAUSE) ||
                 (noOverlay && seekBarId != View.NO_ID && focused?.id == seekBarId &&
@@ -690,7 +721,16 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 val scope = top?.let { decor.findViewById<View>(it) }
                 if (top != null && scope != null) {
                     if (now == null || !isInside(scope, now)) module?.get()?.focusWhenShown(starts[top] ?: top, FOCUS_TRIES)
-                } else if (old == null && now != null && mode != OFF) {
+                } else if (mode != OFF && now != null && (old == null || !old.isAttachedToWindow) && !requesting && SystemClock.uptimeMillis() - keyAt > CHOSEN_MS) {
+                    // The player: the focused view went (a card timed out, the loading screen left) and
+                    // Android picked the window's first view (Download). To the prompt in front, else Play.
+                    val home = homeView(decor)
+                    if (home != null && now !== home && !isInside(home, now)) {
+                        decor.post { if (home.isAttachedToWindow && home.isShown) home.requestFocus() }
+                    }
+                } else if (mode != OFF && old != null && now == null) {
+                    if (homeView(decor)?.requestFocus() != true) decor.restoreDefaultFocus()
+                } else if (old == null && now != null && mode != OFF && !requesting) {
                     decor.restoreDefaultFocus()
                 } else if (old != null && now == null) {
                     // Any screen: the focused view went away (a list re-rendered, a screen
@@ -754,16 +794,21 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
     @ReactMethod
     fun setMode(value: Int, screenTag: Int, seekBarTag: Int, homeTag: Int) {
         UiThreadUtil.runOnUiThread {
-            val opening = mode == OFF && value == FOCUS
-            if (mode == OFF && value != OFF) keyed = false
+            val opening = mode == OFF && value != OFF
+            if (opening) keyed = false
             mode = value
             screenId = screenTag
             seekBarId = seekBarTag
             homeId = homeTag
             if (overlays.isEmpty()) markDefault(if (value == OFF) View.NO_ID else home(), FOCUS_TRIES)
-            // The player opens with its controls up: start on Play, not on whatever Android picks
-            // first (the back arrow, where OK leaves the video). An overlay opening sets its own.
-            if (opening && overlays.isEmpty() && home() != View.NO_ID) focusWhenShown(home(), FOCUS_TRIES)
+            // The player opens: start on the prompt or Play, not on whatever Android picks first (the
+            // back arrow, where OK leaves the video). Controls showing or hiding keep focus where it is,
+            // unless it is outside the player. An overlay opening sets its own.
+            val activity = reactApplicationContext.currentActivity
+            val screen = activity?.findViewById<View>(screenTag)
+            val focused = activity?.currentFocus
+            val outside = screen == null || focused == null || !isInside(screen, focused)
+            if (value != OFF && overlays.isEmpty() && (opening || outside) && home() != View.NO_ID) focusWhenShown(home(), FOCUS_TRIES)
         }
     }
 
@@ -793,17 +838,18 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             if (under != null) return@runOnUiThread
             // Opened by the app (Continue watching, an error) rather than from a button: start on Play.
             val back = opener?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
-            if (back != null) back.requestFocus() else if (mode != OFF && home() != View.NO_ID) focusWhenShown(home(), FOCUS_TRIES)
+            if (back != null) request(back) else if (mode != OFF && home() != View.NO_ID) focusWhenShown(home(), FOCUS_TRIES)
             opener = null
         }
     }
 
     /** A prompt that doesn't trap focus is shown: it becomes the front, and focus goes to it. */
     @ReactMethod
-    fun pushFront(tag: Int) {
+    fun pushFront(tag: Int, cardTag: Int) {
         UiThreadUtil.runOnUiThread {
             fronts.remove(tag)
             fronts.add(tag)
+            frontCards[tag] = if (cardTag != View.NO_ID) cardTag else tag
             if (mode == OFF || overlays.isNotEmpty()) return@runOnUiThread
             markDefault(tag, FOCUS_TRIES)
             focusWhenShown(tag, FOCUS_TRIES)
@@ -814,10 +860,23 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
     @ReactMethod
     fun popFront(tag: Int) {
         UiThreadUtil.runOnUiThread {
+            frontCards.remove(tag)
             if (!fronts.remove(tag) || mode == OFF || overlays.isNotEmpty()) return@runOnUiThread
             markDefault(home(), FOCUS_TRIES)
             // Its view already gone with focus on it: the watcher's restore was too early to know.
             if (reactApplicationContext.currentActivity?.currentFocus == null) focusWhenShown(home(), FOCUS_TRIES)
+        }
+    }
+
+    /** The player's keys (OK, Up, Play): focus to the prompt in front, else Play. Not into an open overlay. */
+    @ReactMethod
+    fun focusHome() {
+        UiThreadUtil.runOnUiThread {
+            if (mode == OFF || overlays.isNotEmpty()) return@runOnUiThread
+            val root = reactApplicationContext.currentActivity?.window?.decorView ?: return@runOnUiThread
+            val home = homeView(root)
+            if (home != null && home.isShown && (home.hasFocus() || request(home))) return@runOnUiThread
+            if (home() != View.NO_ID) focusWhenShown(home(), FOCUS_TRIES)
         }
     }
 
@@ -963,7 +1022,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
      */
     private fun focusWhenShown(tag: Int, tries: Int) {
         val view = reactApplicationContext.currentActivity?.findViewById<View>(tag)
-        if (view != null && view.isShown && (view.hasFocus() || view.requestFocus())) return
+        if (view != null && view.isShown && (view.hasFocus() || request(view))) return
         if (tries > 0) UiThreadUtil.runOnUiThread({ focusWhenShown(tag, tries - 1) }, FOCUS_RETRY_MS)
     }
 
@@ -974,6 +1033,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             overlays.clear()
             starts.clear()
             fronts.clear()
+            frontCards.clear()
             held.clear()
             holdTarget = View.NO_ID
             rows.clear()

@@ -11,6 +11,7 @@ import {
     NativeModules,
     type HostInstance,
 } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
@@ -72,6 +73,7 @@ import {
     useTvRemote,
     tvSeekTarget,
     tvFocus,
+    tvFocusHome,
     type TvKeyEvent,
     ShakeDetector,
     formatTime,
@@ -753,15 +755,20 @@ export default function VideoPlayerScreen({ route }: Props) {
     const coreHandleLoad = player.handleLoad;
     // The picture's quality and HDR, for the line under the title.
     const [picture, setPicture] = React.useState<{ quality?: string; hdr?: boolean }>({});
+    // TV: the loading screen fades out on the UI thread as soon as the picture is ready, not after the
+    // player's redraw for it (~0.7 s on the TV). Not while a link is being refreshed: it stays then.
+    const coverHidden = useSharedValue(false);
+    const refreshingRef = useRef(false);
     const handleLoad = useCallback((data: PlayerLoadData) => {
         if (data.sentAt) { trace('play', `ready reached JS ${Date.now() - data.sentAt}ms after native sent it`); }
+        if (IS_TV && !refreshingRef.current) { coverHidden.value = true; }
         setPicture({ quality: data.videoSize && qualityOfSize(data.videoSize.width, data.videoSize.height), hdr: data.hdr });
         const list = data.chapters ?? [];
         setChapters(list.length > 1
             ? list.map((c, i) => ({ title: c.title || `Chapter ${i + 1}`, start: c.start / 1000 }))
             : []);
         coreHandleLoad(data);
-    }, [coreHandleLoad]);
+    }, [coreHandleLoad, coverHidden]);
 
     // ========================================================================
     // SAVING LOGIC (Defined after hooks to avoid circular dependencies)
@@ -1365,6 +1372,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         && Date.now() - (askedAgain.get(fileKey(addon)) ?? 0) > ASK_AGAIN_MS;
     const [asking, setAsking] = React.useState(false);
     const refreshing = refused || asking;
+    refreshingRef.current = refreshing; // eslint-disable-line react-hooks/refs
     // Cancelled only when this player closes: `refused` turns false as soon as the ask starts.
     const freshAbort = useRef(new AbortController());
     useEffect(() => () => freshAbort.current.abort(), []);
@@ -1445,6 +1453,8 @@ export default function VideoPlayerScreen({ route }: Props) {
     // Never black while it loads (board page 2): the picture, the title and what is loading, after a
     // moment (a local file opens before it would show). After 8 s an addon play offers All sources.
     const loading = (!started && !errorText && !giveUp) || refreshing;
+    // Loading again (a refreshed link): the loading screen shows in full again.
+    useEffect(() => { if (loading) { coverHidden.value = false; } }, [loading, coverHidden]);
     // Before the first frame there is nothing to seek, zoom or speed up: swipes would only bring up the controls.
     const noGesture = useMemo(() => Gesture.Tap().enabled(false), []);
     // Where the video was when an error came: "continue watching from 4:53" (the sending app closed).
@@ -1868,7 +1878,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         if (!e.consumed) {
             // Play / pause went to the media session; moving focus keeps the controls up.
             if (e.key === 'playPause') {
-                if (!controlsShown) { tvFocus(playButtonRef); }
+                if (!controlsShown) { tvFocusHome(); }
                 showControls();
             } else if (controlsShown) {
                 scheduleAutoHide();
@@ -1886,10 +1896,10 @@ export default function VideoPlayerScreen({ route }: Props) {
             player.commitSeek(skips[skipIndex].end);
         } else if (e.key === 'center') {
             handleTogglePlayPause();
-            tvFocus(playButtonRef);
+            tvFocusHome();
         } else if (e.key === 'up' || e.key === 'info') {
             showControls();
-            tvFocus(playButtonRef);
+            tvFocusHome();
         } else if (e.key === 'captions') {
             handleToggleSubtitle();
         } else if (e.key === 'audio') {
@@ -2070,6 +2080,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                         onYes: () => { trace('play', `resume: user switched from last time's copy to ${sourceName(askNext.addon!)}`); hopTo(askNext); },
                         onSources: switchSource,
                     } : undefined}
+                    hidden={coverHidden}
                 />
             )}
 

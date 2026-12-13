@@ -14,7 +14,7 @@ export { usePlayerSettings } from './usePlayerSettings';
 export { ShakeDetector } from './useShakeControl';
 export { usePlayerRecap } from './usePlayerRecap';
 export { useResumePlayback } from './useResumePlayback';
-export { useTvRemote, tvFocus, tvSeekTarget } from './useTvRemote';
+export { useTvRemote, tvFocus, tvFocusHome, tvSeekTarget } from './useTvRemote';
 export type { TvKeyEvent } from './useTvRemote';
 export { formatTime, PLAYER_CONSTANTS } from './types';
 export type { PlayerCarry, PlayerProgressData, UsePlayerTracksReturn } from './types';
