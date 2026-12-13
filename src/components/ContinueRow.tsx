@@ -39,7 +39,7 @@ function CardPicture({ item }: { item: ContinueItem }) {
     return source ? <Image source={source} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors /> : null;
 }
 
-const PhoneCard = React.memo(function PhoneCard({ item, onOpen, onMore, onFocusItem, preferFocus }: { item: ContinueItem; preferFocus?: boolean } & Handlers) {
+export const PhoneCard = React.memo(function PhoneCard({ item, onOpen, onMore, onFocusItem, preferFocus }: { item: ContinueItem; preferFocus?: boolean } & Handlers) {
     const { colors } = useTheme();
     const line = item.line || 'Resume';
     return (

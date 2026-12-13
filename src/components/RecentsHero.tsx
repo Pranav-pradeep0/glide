@@ -1,11 +1,12 @@
 // Recents' lead (board page 6 tv/phone-recents): the last unfinished video with the Resume button
 // and Start over. Phone: a large card. TV: the TV page layout (picture at the right, the title and
 // buttons at the left), with "Recently watched" as a row of cards below.
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import Feather from '@react-native-vector-icons/feather';
 import { FlashList } from '@shopify/flash-list';
-import { focusColors, Gradient, IconButton, PictureRow, ResumeButton, Touchable } from '@/components/ui';
+import { Gradient, IconButton, PictureRow, ResumeButton, Touchable } from '@/components/ui';
+import { PhoneCard, type ContinueItem } from '@/components/ContinueRow';
 import { getRelativeTime, joinMeta, prettyTitle } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { useThumbnail } from '@/hooks/useThumbnails';
@@ -106,7 +107,7 @@ export function TvRecents({ entry, rest, onResume, onStartOver, onMore, onOpen, 
                             horizontal
                             data={rest}
                             keyExtractor={e => e.videoPath}
-                            renderItem={({ item }) => <RecentCard entry={item} onPress={() => onOpen(item)} onLongPress={() => onMoreFor(item)} />}
+                            renderItem={({ item }) => <RecentCard entry={item} onOpen={onOpen} onMoreFor={onMoreFor} />}
                             ItemSeparatorComponent={Gap}
                             contentContainerStyle={styles.tvRowBody}
                             showsHorizontalScrollIndicator={false}
@@ -120,32 +121,24 @@ export function TvRecents({ entry, rest, onResume, onStartOver, onMore, onOpen, 
 
 const Gap = () => <View style={styles.gap} />;
 
-/** TV: one recent video, picture with its progress, name and time left. */
-function RecentCard({ entry, onPress, onLongPress }: { entry: VideoHistoryEntry; onPress: () => void; onLongPress: () => void }) {
-    const { colors } = useTheme();
-    const picture = usePicture(entry);
-    const watched = isFinished(entry.lastPausedPosition, entry.duration);
-    const progress = watched ? 1 : entry.duration > 0 ? entry.lastPausedPosition / entry.duration : 0;
-    return (
-        <Touchable onPress={onPress} onLongPress={onLongPress} tvFocus="picture" accessibilityLabel={nameOf(entry)} accessibilityHint={leftLine(entry)} style={styles.recent}>
-            {tvFocused => (<>
-                {/* No picture: the box itself takes the focus fill, so the card reads as chosen. */}
-                <View style={[styles.recentPicture, { backgroundColor: !picture && tvFocused ? focusColors(colors, true).fill : colors.surfaceVariant }]}>
-                    {!picture && <Feather name="film" size={32} color={tvFocused ? colors.onPrimaryMuted : colors.textTertiary} style={styles.noPicture} />}
-                    {!!picture && <Image source={entry.addon ? imageSource(picture) : { uri: picture }} resizeMethod="resize" resizeMode="cover" style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
-                    <View style={styles.track}><View style={[styles.fill, { width: `${progress * 100}%` }]} /></View>
-                </View>
-                <Text style={[styles.recentName, { color: focusColors(colors, false).text }, tvFocused && styles.bold]} numberOfLines={1}>{nameOf(entry)}</Text>
-                {!!leftLine(entry) && <Text style={[type.caption, styles.recentLine, { color: colors.textSecondary }]} numberOfLines={1}>{leftLine(entry)}</Text>}
-            </>)}
-        </Touchable>
-    );
-}
+/** TV: one recent video as the Continue watching card (picture, Resume pill with time left or Watched). */
+const RecentCard = React.memo(function RecentCard({ entry, onOpen, onMoreFor }: { entry: VideoHistoryEntry; onOpen: (e: VideoHistoryEntry) => void; onMoreFor: (e: VideoHistoryEntry) => void }) {
+    const item = useMemo<ContinueItem>(() => ({
+        key: entry.videoPath,
+        name: nameOf(entry),
+        line: leftLine(entry) ?? '',
+        progress: isFinished(entry.lastPausedPosition, entry.duration) ? 1 : resumeProgress(entry.lastPausedPosition, entry.duration) ?? 0,
+        // An addon title's own picture, else a frame of the local video.
+        picture: entry.addon?.background ?? entry.addon?.poster,
+        // Never a frame of an addon's stream (a network read): those use their own pictures only.
+        videoPath: entry.addon ? undefined : entry.videoPath,
+        frameMs: entry.stopFrameMs,
+    }), [entry]);
+    return <PhoneCard item={item} onOpen={() => onOpen(entry)} onMore={() => onMoreFor(entry)} />;
+});
 
 const styles = StyleSheet.create({
     flex: { flex: 1 },
-    bold: { fontWeight: '700' },
-    noPicture: { alignSelf: 'center', marginTop: 'auto', marginBottom: 'auto' },
     card: { height: 300, borderRadius: 24, overflow: 'hidden', marginHorizontal: metrics.gutter, marginTop: 4 },
     from: {
         position: 'absolute', left: 14, top: 14, flexDirection: 'row', alignItems: 'center', gap: 6,
@@ -167,10 +160,4 @@ const styles = StyleSheet.create({
     tvRowTitle: { paddingHorizontal: metrics.gutter },
     tvRowBody: { paddingHorizontal: metrics.gutter, paddingVertical: 10 },
     gap: { width: 20 },
-    recent: { width: 200, gap: 8 },
-    recentPicture: { height: 112, borderRadius: 12, overflow: 'hidden' },
-    track: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: 'rgba(255,255,255,0.25)' },
-    fill: { height: 4, backgroundColor: '#fff' },
-    recentName: { fontSize: 16, lineHeight: 21, fontWeight: '500' },
-    recentLine: { marginTop: -4 },
 });
