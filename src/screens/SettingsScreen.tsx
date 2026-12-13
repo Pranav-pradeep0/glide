@@ -678,8 +678,11 @@ export default function SettingsScreen() {
                         ))}
                     </View>
                     <ScrollView ref={bodyRef} style={styles.flex} contentContainerStyle={[styles.content, styles.contentTv, styles.tvBody]} keyboardShouldPersistTaps="handled">
-                        <SectionLabel title={current.title} />
-                        {current.body}
+                        {/* Keyed: each section's body starts fresh (no state carried over); the scroll view stays. */}
+                        <React.Fragment key={current.key}>
+                            <SectionLabel title={current.title} />
+                            {current.body}
+                        </React.Fragment>
                     </ScrollView>
                 </View>
             ) : (

@@ -278,7 +278,8 @@ export default function FoldersScreen() {
         <View style={{ marginHorizontal: -pad, marginTop: IS_TV ? -paddingTop : -metrics.space.lg }}>
             {sources}
             {/* y is from the header's top, which sits the list's top padding down. */}
-            <View onLayout={e => { foldersY.current = e.nativeEvent.layout.y + paddingTop; }}>
+            {/* TV: the header's negative top margin cancels that padding, so it starts at 0. */}
+            <View onLayout={e => { foldersY.current = e.nativeEvent.layout.y + (IS_TV ? 0 : paddingTop); }}>
                 <SectionTitle title="Local folders">
                     <SortButton options={SORT_OPTIONS} value={sortBy} onChange={setSortBy} />
                 </SectionTitle>

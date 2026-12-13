@@ -165,6 +165,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private var ownEntry = false
         /** Page views focused lately, newest last: where a page is re-entered (the folder left, not the top). */
         private val pageFocus = ArrayList<WeakReference<View>>()
+        /** The rail item that opened another screen (Search): coming back, focus returns to it. */
+        private var railReturn: WeakReference<View>? = null
 
         private fun own(view: View?, direction: Int = View.FOCUS_DOWN): Boolean {
             ownEntry = true
@@ -251,7 +253,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 val back = g.cameFrom?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
                 if (back != null && g.cameDir == opposite(direction)) { own(back, direction); return true }
                 if (g.rail && direction == View.FOCUS_RIGHT) {
-                    (rememberedPage(gv) ?: pageTarget(root, gv))?.requestFocus()
+                    own(rememberedPage(gv) ?: pageTarget(root, gv))
                     return true
                 }
             }
@@ -272,10 +274,29 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             return true
         }
 
+        /**
+         * Another screen is above [view]'s in a navigation stack (one sliding in still shows the
+         * tabs under it): Back is that screen's. A stack's newest screen is its last shown child.
+         */
+        private fun covered(view: View): Boolean {
+            var v = view
+            var p = v.parent
+            while (p is ViewGroup) {
+                if (p.javaClass.simpleName == "ScreenStack") {
+                    val top = (p.childCount - 1 downTo 0).map { p.getChildAt(it) }.firstOrNull { it.visibility == View.VISIBLE }
+                    if (top != null && top !== v) return true
+                }
+                v = p
+                p = p.parent
+            }
+            return false
+        }
+
         /** Back from the page: focus the rail's current tab (the rail opens). True: handled here. */
         private fun backKey(activity: Activity): Boolean {
             val root = activity.window.decorView as? ViewGroup ?: return false
             val rail = railView(root) ?: return false
+            if (covered(rail)) return false
             val focused = activity.currentFocus
             if (focused != null && isInside(rail, focused)) return false
             val g = groups.getValue(rail.id)
@@ -556,7 +577,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             }
             val root = activity.window.decorView as? ViewGroup ?: return false
             val next = FocusFinder.getInstance().findNextFocus(root, focused, direction)
-            if (next != null && isInside(scope, next)) return false
+            // Nothing that way at all: normal handling, so a scroll view can still scroll its text.
+            if (next == null || isInside(scope, next)) return false
             FocusFinder.getInstance().findNextFocus(scope, focused, direction)?.requestFocus(direction)
             return true
         }
@@ -585,9 +607,18 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 // Posters only: See all is reached by Up, never the place a row is entered at.
                 now?.let { v -> rowOf(v)?.let { if (scrollerOf(v, it) != null) lastInRow[it.id] = WeakReference(v) } }
                 val rail = railView(decor)
+                // Focus left the rail by itself (OK on Search opened its screen), not into the page by us.
+                if (rail != null && old != null && isInside(rail, old) && (now == null || !isInside(rail, now)) && !ownEntry) {
+                    railReturn = WeakReference(old)
+                }
                 if (rail != null && now != null) {
+                    val back = railReturn?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
                     if (!isInside(rail, now)) remember(now)
-                    else if ((old == null || !isInside(rail, old)) && !ownEntry && overlays.isEmpty()) {
+                    else if ((old == null || !isInside(rail, old)) && !ownEntry && back != null) {
+                        // Back from the screen a rail item opened: to that item.
+                        railReturn = null
+                        if (now !== back) decor.post { own(back) }
+                    } else if ((old == null || !isInside(rail, old)) && !ownEntry && overlays.isEmpty()) {
                         // Android's own pick, not the viewer's: a focused page view went away (Recents'
                         // list re-drawing) and Android P+ gives focus to the window's first view, the
                         // rail's Search. Back into the page.
@@ -607,7 +638,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     // left), leaving nothing focused, so the remote did nothing. Back to default;
                     // on a page that is its top, not the rail's first item (Search).
                     val page = if (rail != null && !isInside(rail, old)) rememberedPage(rail) ?: pageTarget(decor, rail) else null
-                    if (page == null || !page.requestFocus()) decor.restoreDefaultFocus()
+                    if (!own(page)) decor.restoreDefaultFocus()
                 }
                 if (!syncPosted) {
                     syncPosted = true
@@ -790,7 +821,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         val focus = root.findFocus()
         if (focus != null && !isInside(rail, focus)) return
         if (stale.none { it.isShown } &&
-            (rememberedPage(rail, stale) ?: pageTarget(root, rail))?.requestFocus() == true) return
+            own(rememberedPage(rail, stale) ?: pageTarget(root, rail))) return
         if (tries > 0) UiThreadUtil.runOnUiThread({ enterPageTry(railTag, tries - 1, stale) }, FOCUS_RETRY_MS)
     }
 
@@ -823,6 +854,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             groups.clear()
             swallowBackUp = false
             pageFocus.clear()
+            railReturn = null
             holdFired = false
             opener = null
             defaultView = null
