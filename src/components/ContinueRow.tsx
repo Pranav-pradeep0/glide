@@ -85,7 +85,7 @@ export function TvRowBox({ posters, top = TV_ROW_TOP, flush, children }: { poste
 }
 
 /** "Continue watching" with its title line; nothing when there are no items. */
-export const ContinueRow = React.memo(function ContinueRow({ items, onOpen, onMore, onFocusItem, top, flush, preferFocus }: { items: ContinueItem[]; top?: number; /** In a list that spaces its own sections (Telegram): 24 above the title, none below. */ flush?: boolean; /** TV: the first card takes the focus on mount. */ preferFocus?: boolean } & Handlers) {
+export const ContinueRow = React.memo(function ContinueRow({ items, onOpen, onMore, onFocusItem, top, flush, preferFocus }: { items: ContinueItem[]; top?: number; /** In a list that spaces its own sections (Telegram): 32 above the title and below the cards. */ flush?: boolean; /** TV: the first card takes the focus on mount. */ preferFocus?: boolean } & Handlers) {
     if (items.length === 0) { return null; }
     if (IS_TV) {
         return (
@@ -116,7 +116,10 @@ const FOCUS_ROOM = 48;
 const styles = StyleSheet.create({
     // Board: 12 from a row's title to its pictures, 26 from the pictures to the next title.
     row: { gap: IS_TV ? metrics.space.sm : metrics.space.md, paddingBottom: metrics.space.xl },
-    flush: { paddingTop: metrics.space.xl, paddingBottom: 0 },
+    // 32 above the title and 32 from the cards to the next title: twice the 12 inside the section
+    // (title to cards). Above: the chips' 8 below them, the list's TV 12, then this; below: this
+    // and the next title's own 24.
+    flush: { paddingTop: IS_TV ? metrics.space.md : metrics.space.xl, paddingBottom: metrics.space.sm },
     cards: { gap: 12, paddingHorizontal: metrics.gutter },
     card: { width: CARD.w, gap: 8 },
     cardPicture: { width: CARD.w, height: CARD.h, borderRadius: 16, overflow: 'hidden' },

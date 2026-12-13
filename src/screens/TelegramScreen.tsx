@@ -338,10 +338,12 @@ function Home({ name, onLogOut }: { name: string; onLogOut: () => void }) {
         const chip = chips.current[index];
         if (chip) { bar.current?.scrollTo({ x: Math.max(0, chip.x + chip.width / 2 - barWidth.current / 2), animated: true }); }
     }, [index]);
-    // TV: only the page shown on arrival takes the focus; a tab picked later keeps it on its chip.
+    // TV: the page starts on the All chip (owner: shown at once, while the chats still load), so the
+    // content doesn't mark a start; without chips, the first page's content does.
+    const contentFirst = tabs.length <= 1;
     const renderPage = (t: Tab, i: number) => (t.downloads
-        ? <DownloadsPage focusFirst={i === 0} />
-        : <ChatsPage tab={t} recent={recent} version={version} onScreen={i === index} focusFirst={i === 0} />);
+        ? <DownloadsPage focusFirst={contentFirst && i === 0} />
+        : <ChatsPage tab={t} recent={recent} version={version} onScreen={i === index} focusFirst={contentFirst && i === 0} />);
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
@@ -359,7 +361,7 @@ function Home({ name, onLogOut }: { name: string; onLogOut: () => void }) {
                 >
                     {tabs.map((t, i) => (
                         <View key={t.key} onLayout={e => { chips.current[i] = e.nativeEvent.layout; }}>
-                            <Chip label={t.label} selected={i === index} onPress={() => setIndex(i)} />
+                            <Chip label={t.label} selected={i === index} onPress={() => setIndex(i)} preferFocus={i === 0} />
                         </View>
                     ))}
                 </ScrollView>

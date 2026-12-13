@@ -564,6 +564,8 @@ interface ChipProps {
     chooseOnFocus?: boolean | number;
     /** TV: the remote reached it. */
     onFocus?: () => void;
+    /** TV: the page's start (Touchable's preferFocus). */
+    preferFocus?: boolean;
     accessibilityLabel?: string;
     style?: StyleProp<ViewStyle>;
 }
@@ -572,7 +574,7 @@ interface ChipProps {
  * One option in a set (the lists rule, board page 7): the solid grey strip, selected is the accent
  * pill. The fill crossfades between them. TV: selected is a lighter grey with bold words.
  */
-export function Chip({ label, selected, onPress, icon, count, onPlayer, chooseOnFocus, onFocus, accessibilityLabel, style }: ChipProps) {
+export function Chip({ label, selected, onPress, icon, count, onPlayer, chooseOnFocus, onFocus, preferFocus, accessibilityLabel, style }: ChipProps) {
     const { colors } = useUiTheme(onPlayer);
     const moving = useChooseOnFocus(chooseOnFocus);
     const on = useSharedValue(selected ? 1 : 0);
@@ -593,6 +595,7 @@ export function Chip({ label, selected, onPress, icon, count, onPlayer, chooseOn
             onPress={onPress}
             onFocus={(moving.focus || onFocus) && (() => { onFocus?.(); if (moving.focus && !selected) { moving.focus(onPress); } })}
             onBlur={moving.blur}
+            preferFocus={preferFocus}
             hitSlop={6}
             scaleTo={0.94}
             onPlayer={onPlayer}
