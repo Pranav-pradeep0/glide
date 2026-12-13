@@ -1,4 +1,4 @@
-import React, { FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { FC, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, useWindowDimensions, type HostInstance } from 'react-native';
 import { Feather } from '@react-native-vector-icons/feather';
 import { EdgeInsets } from 'react-native-safe-area-context';
@@ -210,7 +210,7 @@ interface SeekBarProps {
     /** TV: the bar takes remote focus here; Left / Right on it scrub (TvRemoteModule). */
     focusRef?: React.RefObject<HostInstance | null>;
     /** The controls are up. Hidden, the bar holds still: it stays mounted only to fade. */
-    live: boolean;
+    live: SharedValue<boolean>;
     /** A live stream: the bar ends at the live point; places read as "-0:42" behind it. */
     behindLive?: boolean;
 }
@@ -245,7 +245,7 @@ const SeekBar: React.FC<SeekBarProps> = ({
     // prop -- so the whole screen was laid out again for a bar nobody saw, all film long.
     const shownTime = useSharedValue(0);
     useAnimatedReaction(
-        () => (live || swipeSeeking.value || isScrubbing.value
+        () => (live.value || swipeSeeking.value || isScrubbing.value
             ? (isScrubbing.value ? seekPreviewTime.value : currentTime.value)
             : null),
         (t) => { if (t !== null) {shownTime.value = t;} },
@@ -605,8 +605,45 @@ export const PlayerControls: FC<PlayerControlsProps> = (props) => {
     return <PlayerControlsView {...(forwarded as unknown as PlayerControlsProps)} />;
 };
 
-const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
-    showControls, title, subtitle, onBack, onOpenSubtitles, onOpenAudio, onAddBookmark, download, downloadPaused, onDownload, onOpenPlayback, playbackRate,
+// Same compare for both layers: currentTimeSeconds is read from a ref on every screen render; the
+// bar's clock runs on shared values, and the fallback label only needs it when something else re-renders.
+function sameProps<P extends object>(prev: P, next: P) {
+    const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
+    keys.delete('currentTimeSeconds');
+    return [...keys].every(k => prev[k as keyof P] === next[k as keyof P]);
+}
+
+type ControlsBodyProps = Omit<PlayerControlsProps, 'showControls'> & { shown: SharedValue<boolean> };
+
+// A thin shell: showing/hiding only moves the overlay's opacity and pointerEvents, so the
+// buttons and the bar (ControlsBody) do not render again when the controls come and go.
+const PlayerControlsView: FC<PlayerControlsProps> = React.memo((allProps: PlayerControlsProps) => {
+    const { showControls, ...rest } = allProps;
+    const shown = useSharedValue(showControls);
+    useLayoutEffect(() => { shown.value = showControls; }, [showControls, shown]);
+    const swipeSeeking = allProps.swipeSeeking;
+
+    // A swipe-seek brings the bar up even with controls hidden, and takes it away again after.
+    const overlayStyle = useAnimatedStyle(() => {
+        const visible = shown.value || swipeSeeking.value;
+        return { opacity: withTiming(visible ? 1 : 0, { duration: visible ? motion.fadeIn : motion.fadeOut }) };
+    });
+
+    return (
+        <Animated.View
+            style={[StyleSheet.absoluteFill, styles.overlay, overlayStyle]}
+            pointerEvents={showControls ? 'box-none' : 'none'}
+        >
+            <ControlsBody {...rest} shown={shown} />
+        </Animated.View>
+    );
+}, sameProps);
+
+PlayerControlsView.displayName = 'PlayerControlsView';
+
+const ControlsBody: FC<ControlsBodyProps> = React.memo((allProps: ControlsBodyProps) => {
+    const {
+    shown, title, subtitle, onBack, onOpenSubtitles, onOpenAudio, onAddBookmark, download, downloadPaused, onDownload, onOpenPlayback, playbackRate,
     paused, onTogglePlayPause, currentTime, duration, currentTimeSeconds = 0, durationSeconds = 0,
     seekPreviewTime, isScrubbingShared, seekable, onSeekRefused, swipeSeeking, swipeSeekStart, screenReaderEnabled = false,
     onSeekStart, onSeek, onSeekComplete, bookmarks = NO_BOOKMARKS, chapters = NO_CHAPTERS, buffering = false, isLandscape, insets, cutouts,
@@ -614,20 +651,14 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
     onLockScreen, nightModeActive = false, onToggleNightMode, muted = false, onToggleMute, orientationLocked, onToggleOrientationLock, onToggleResizeMode, resizeMode, onEnterPip,
     showSeekButtons = false, seekDuration = 10, videoEnhancement = false, onToggleVideoEnhancement, isLive = false, onGoLive, noSeekBar = false,
     playRef, seekBarRef,
-}) => {
+    } = allProps;
 
     const dragging = useSharedValue(false);
     const grow = useDerivedValue<number>(() => withSpring(dragging.value || swipeSeeking.value ? 1 : 0, motion.spatial));
     // Everything except the bar steps aside while scrubbing.
     const othersStyle = useAnimatedStyle(() => ({ opacity: 1 - grow.value }));
     // The time labels re-render through React, so they only update while their row can be seen.
-    const timeRowLive = useDerivedValue(() => showControls && grow.value < 1, [showControls]);
-
-    // A swipe-seek brings the bar up even with controls hidden, and takes it away again after.
-    const overlayStyle = useAnimatedStyle(() => {
-        const visible = showControls || swipeSeeking.value;
-        return { opacity: withTiming(visible ? 1 : 0, { duration: visible ? motion.fadeIn : motion.fadeOut }) };
-    }, [showControls]);
+    const timeRowLive = useDerivedValue(() => shown.value && grow.value < 1);
 
     const playing = useDerivedValue(() => withTiming(paused ? 0 : 1, { duration: motion.fadeIn }), [paused]);
     const playGlyphStyle = useAnimatedStyle(() => ({ opacity: 1 - playing.value }));
@@ -676,10 +707,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
     const railMiddle = windowHeight / 2;
 
     return (
-        <Animated.View
-            style={[StyleSheet.absoluteFill, styles.overlay, overlayStyle]}
-            pointerEvents={showControls ? 'box-none' : 'none'}
-        >
+        <>
             <Animated.View style={[styles.topScrim, othersStyle]} pointerEvents="none">
                 <Gradient colors={TOP_SCRIM} style={{ height: TOP_SCRIM_DP + insets.top }} />
             </Animated.View>
@@ -840,7 +868,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                     onSeekComplete={onSeekComplete}
                     focusRef={seekBarRef}
                     behindLive={isLive}
-                    live={showControls}
+                    live={shown}
                 />}
 
                 <Animated.View style={[styles.tools, othersStyle]}>
@@ -916,17 +944,11 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo(({
                     )}
                 </Animated.View>
             </View>
-        </Animated.View>
+        </>
     );
-}, (prev, next) => {
-    // currentTimeSeconds is read from a ref on every screen render; the bar's clock runs on
-    // shared values, and the fallback label only needs it when something else re-renders.
-    const keys = new Set([...Object.keys(prev), ...Object.keys(next)]);
-    keys.delete('currentTimeSeconds');
-    return [...keys].every(k => prev[k as keyof PlayerControlsProps] === next[k as keyof PlayerControlsProps]);
-});
+}, sameProps);
 
-PlayerControlsView.displayName = 'PlayerControlsView';
+ControlsBody.displayName = 'ControlsBody';
 
 const styles = StyleSheet.create({
     overlay: { zIndex: 10 },

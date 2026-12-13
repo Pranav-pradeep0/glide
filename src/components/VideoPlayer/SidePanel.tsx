@@ -56,13 +56,17 @@ export function SidePanel({ visible, title, onClose, onBack, children }: SidePan
 
     // TV: a closed panel is only invisible, and the remote's focus would still find its rows.
     // Out of the layout once it has slid away. Focus goes in when it opens, to the first row.
-    const [tvGone, setTvGone] = useState(IS_TV && !visible);
+    // Every platform: the body's children mount only while open or sliding out, so a closed panel
+    // costs nothing when the player screen re-renders. `bodyShown` makes the first open frame
+    // already carry the content (the effect below catches `gone` up).
+    const [gone, setGone] = useState(!visible);
     useEffect(() => {
-        if (!IS_TV) { return; }
-        if (visible) { setTvGone(false); return; }
-        const timer = setTimeout(() => setTvGone(true), SHEET_EXIT_MS);
+        if (visible) { setGone(false); return; }
+        const timer = setTimeout(() => setGone(true), SHEET_EXIT_MS);
         return () => clearTimeout(timer);
     }, [visible]);
+    const bodyShown = visible || !gone;
+    const tvGone = IS_TV && gone;
     const panelRef = useRef<HostInstance>(null);
     const bodyRef = useRef<HostInstance>(null);
     useTvFocusScope(panelRef, visible, bodyRef);
@@ -166,7 +170,7 @@ export function SidePanel({ visible, title, onClose, onBack, children }: SidePan
                             : [styles.sheetBody, { flexBasis: windowHeight * 0.6, marginBottom: Math.max(insets.bottom, metrics.space.lg) }],
                     ]}
                 >
-                    {children}
+                    {bodyShown ? children : null}
                 </View>
             </Animated.View>
         </>
