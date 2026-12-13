@@ -1038,6 +1038,19 @@ choice); still to do with the owner present.
   - Owner on TV: stuck on the rail's Settings item (Up/Down did nothing). Cause: the trap used the
     whole-screen search, and from Settings (alone at the rail's bottom) a page row is nearer than
     the tab above. Fixed: search inside the group first, trap only at its real edge.
+  - Owner on TV, round 2: (a) back on a tab, the view toggle took focus (enterPage went to the
+    page's top); (b) Recents: rail opened, focus on Search. Cause of (b): Recents' list re-draws,
+    the focused view goes, and Android P+ hands focus to the window's first view (rail Search);
+    the watcher only covered "focus became null". 99b939b: `pageFocus` (last 8 page views) — re-entry
+    goes to the item left; any rail entry this module didn't make (`ownEntry`) goes back to the page
+    (Log.w `tv-focus: Android moved focus into the rail`). 2ef5c55: sort button focus = chip pill
+    (34 dp, 14 dp sides, -14 margin keeps the label in place); gap under Home search 36 → 24 dp
+    (list top padding 12 cancelled above a title; 24 = section title's own top).
+  - Deep review (code-review high) → 3fa2c90: Back from rail Search returns to Search
+    (`railReturn`); Back during a stack push isn't taken for the rail (`covered`: ScreenStack's
+    last shown child); `contain` lets a scroll view scroll when nothing lies that way; Home's
+    On device offset fixed for the TV margin; Settings bodies keyed again (Fragment, ScrollView
+    kept). Kept on purpose: the 2 s Back grace also follows the auto-hide (owner's ask).
   - Untested on a device (TV away). Phone: unchanged except the Lighter animations switch now also
     stops screen-change animations.
 
