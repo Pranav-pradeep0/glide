@@ -233,6 +233,9 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
     // ---- State ----
     const [activeTab, setActiveTab] = useState<SubtitleTab>(defaultTab);
     const [audioTab, setAudioTab] = useState<AudioTab>('tracks');
+    // TV: the selected row takes focus when the panel opens; after the viewer switches tabs it must not (focus stays on the tab).
+    const [tabbed, setTabbed] = useState(false);
+    const rowPrefer = tabbed ? false : undefined;
     const [loading, setLoading] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [searchResults, setSearchResults] = useState<SubtitleResult[]>([]);
@@ -275,6 +278,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         if (visible) {
             setActiveTab(defaultTab);
             setAudioTab('tracks');
+            setTabbed(false);
             setNotice(null);
         } else {
             setSearchQuery('');
@@ -515,6 +519,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         const sub = joinCaption(type === 'audio' && title !== name && name, item.isDefault && 'Default');
         return (
             <PanelRow
+                preferFocus={rowPrefer}
                 key={item.index ?? `track-${index}`}
                 lead={lead}
                 title={title}
@@ -534,6 +539,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         const from = item.source === 'api' ? 'Downloaded' : item.source === 'beside' ? 'Next to the video' : item.source === 'opener' ? 'Sent with the video' : 'From your device';
         return (
             <PanelRow
+                preferFocus={rowPrefer}
                 key={`${item.name}-${index}`}
                 title={joinCaption(item.isSDH && 'SDH', from)}
                 sub={item.name}
@@ -554,6 +560,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         const language = item.lang ? languageName(item.lang) : undefined;
         return (
             <PanelRow
+                preferFocus={rowPrefer}
                 key={item.name}
                 lead={language}
                 title={joinCaption(item.sdh && 'SDH', item.addonName)}
@@ -573,6 +580,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         const isDownloading = downloadingId === item.id;
         return (
             <PanelRow
+                preferFocus={rowPrefer}
                 key={item.id ?? `online-${index}`}
                 lead={languageName(item.language)}
                 title={item.release || item.name}
@@ -602,6 +610,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
     const offGroup = type === 'subtitle' ? (
         <View style={styles.rows}>
             <PanelRow
+                preferFocus={rowPrefer}
                 lead="Off"
                 selected={selectedTrackIndex === null && !currentExternalName}
                 onPress={handleTurnOffSubtitles}
@@ -716,7 +725,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         <Segmented
             options={tabs}
             value={currentTab}
-            onChange={(key) => (type === 'audio' ? setAudioTab(key as AudioTab) : setActiveTab(key as SubtitleTab))}
+            onChange={(key) => { setTabbed(true); (type === 'audio' ? setAudioTab(key as AudioTab) : setActiveTab(key as SubtitleTab)); }}
             onPlayer
             // Audio: its Sound tab is heavy, so wait for the remote to rest on a tab (ms).
             chooseOnFocus={type === 'audio' ? 250 : true}
