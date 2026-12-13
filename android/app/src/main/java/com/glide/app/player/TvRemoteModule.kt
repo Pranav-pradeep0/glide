@@ -152,7 +152,6 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         /** This press of OK was a hold: its repeats and release are swallowed. */
         private var holdFired = false
         private val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
-        /** Poster rows' views ([addRow]), and the view last focused in each. */
         /** Registered rows: tag to where the page puts the row's top (dp from the page's top; -1: not moved). */
         private val rows = HashMap<Int, Int>()
         private val rect = Rect()
@@ -164,6 +163,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         }
         /** Focus groups ([addGroup]): view tag to rules. */
         private val groups = HashMap<Int, Group>()
+        /** The last [nextFocus] passed over Android's own pick (a group shut that way): Android must not move. */
+        private var steered = false
         private var swallowBackUp = false
         /** True while this module itself moves focus into the rail; any other entry is Android's own pick. */
         private var ownEntry = false
@@ -238,22 +239,15 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
          * A D-pad move across a focus group's edge (see the class comment). True: handled here.
          * Decided before focus moves, so it never lands somewhere and jumps back.
          */
-        private fun groupKey(activity: Activity, focused: View?, direction: Int): Boolean {
+        private fun groupKey(activity: Activity, focused: View?, direction: Int, next: View?): Boolean {
             focused ?: return false
             val root = activity.window.decorView as? ViewGroup ?: return false
             val gv = groupOf(focused)
-            val next = FocusFinder.getInstance().findNextFocus(root, focused, direction)
-            if (gv != null && next != null && isInside(gv, next)) return false
-            val bit = bitOf(direction)
             if (gv != null) {
                 val g = groups.getValue(gv.id)
-                // Inside the group first: from the rail's Settings item (alone at the bottom) a page
-                // row is nearer than the tab above it, so the whole-screen search left the group.
-                if (g.trap and bit != 0) {
-                    (gv as? ViewGroup)?.let { FocusFinder.getInstance().findNextFocus(it, focused, direction) }
-                        ?.requestFocus(direction)
-                    return true
-                }
+                // [next] is already inside the group when it traps this direction.
+                if (g.trap and bitOf(direction) != 0) { next?.requestFocus(direction); return true }
+                if (next != null && isInside(gv, next)) return false
                 val back = g.cameFrom?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
                 if (back != null && g.cameDir == opposite(direction)) { own(back, direction); return true }
                 if (g.rail && direction == View.FOCUS_RIGHT) {
@@ -262,8 +256,39 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 }
             }
             next ?: return false
-            if (groupOf(next) === gv) return false
             return groupEnter(root, focused, next, direction)
+        }
+
+        /**
+         * The one focus search for a D-pad key, shared by every rule. A group that traps this
+         * direction keeps it inside (from the rail's Settings a page row is nearer than the tab
+         * above). Otherwise a group that refuses entry this way is left out of the search, so the
+         * nearest view is one that can be entered (the rail's Home icon beside a tall picture).
+         */
+        private fun nextFocus(root: ViewGroup, focused: View, direction: Int): View? {
+            steered = false
+            val gv = groupOf(focused)
+            if (gv != null && groups.getValue(gv.id).trap and bitOf(direction) != 0) {
+                return (gv as? ViewGroup)?.let { FocusFinder.getInstance().findNextFocus(it, focused, direction) }
+            }
+            // Android's own pick, unless it lies in a group that can't be entered this way (the rail
+            // from a page by Down: a tall picture under the chips makes its icons the nearest).
+            val plain = FocusFinder.getInstance().findNextFocus(root, focused, direction) ?: return null
+            val pg = groupOf(plain)
+            if (pg == null || pg === gv || groups.getValue(pg.id).enterFrom and bitOf(direction) != 0) return plain
+            steered = true
+            val blocked = ArrayList<Pair<ViewGroup, Int>>()
+            for ((id, g) in groups) {
+                if (g.enterFrom and bitOf(direction) != 0) continue
+                val v = root.findViewById<View>(id) as? ViewGroup ?: continue
+                if (v.isShown && !isInside(v, focused)) blocked.add(v to v.descendantFocusability)
+            }
+            blocked.forEach { it.first.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS }
+            try {
+                return FocusFinder.getInstance().findNextFocus(root, focused, direction)
+            } finally {
+                blocked.forEach { it.first.descendantFocusability = it.second }
+            }
         }
 
         /** [next] lies in a group [focused] is outside: in by its entry, or not at all. False: no group. */
@@ -319,10 +344,19 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 if (event.action == KeyEvent.ACTION_UP && swallowBackUp) { swallowBackUp = false; return true }
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && backKey(activity)) return true
             }
-            if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && rowKey(activity, event.keyCode, event.repeatCount > 0)) return true
+            steered = false
+            val dir = DIRECTIONS[event.keyCode]
+            val found = if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && dir != null) {
+                val f = activity.currentFocus
+                val root = activity.window.decorView as? ViewGroup
+                if (f != null && root != null) nextFocus(root, f, dir) else null
+            } else null
+            if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && rowKey(activity, event.keyCode, event.repeatCount > 0, found)) return true
             if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && overlays.isEmpty() && groups.isNotEmpty()) {
                 val d = DIRECTIONS[event.keyCode]
-                if (d != null && groupKey(activity, activity.currentFocus, d)) return true
+                if (d != null && groupKey(activity, activity.currentFocus, d, found)) return true
+                // Left to Android, focus would go into that shut group: move to the right view here.
+                if (d != null && steered) { found?.requestFocus(d); return true }
             }
             if (mode == OFF && held.isEmpty()) {
                 // An overlay outside the player: contain here, or focus escapes and is pulled back.
@@ -393,15 +427,15 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         }
 
         /** A D-pad move into or along a poster row (see the class comment). True: handled here. */
-        private fun rowKey(activity: Activity, code: Int, repeat: Boolean): Boolean {
+        private fun rowKey(activity: Activity, code: Int, repeat: Boolean, shared: View?): Boolean {
             val direction = DIRECTIONS[code] ?: return false
             val focused = activity.currentFocus ?: return false
             val from = if (rows.isEmpty()) null else rowOf(focused)
-            if (direction == View.FOCUS_RIGHT && from == null && gridRight(activity, focused)) return true
+            if (direction == View.FOCUS_RIGHT && from == null && gridRight(focused, shared)) return true
             if (rows.isEmpty()) return false
             if (direction == View.FOCUS_LEFT || direction == View.FOCUS_RIGHT) {
                 if (from == null) return false
-                val scroller = scrollerOf(focused, from) ?: return headerKey(activity, focused, from, direction)
+                val scroller = scrollerOf(focused, from) ?: return headerKey(activity, focused, from, direction, shared)
                 // The next poster, even off screen (it is drawn ahead): moved to here. The row's own
                 // move (arrowScroll) gives up on one off screen and focuses whichever is first in its
                 // children, which after recycling can be any poster.
@@ -433,7 +467,6 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     }
                 }
             }
-            val root = activity.window.decorView as? ViewGroup ?: return false
             // Within the page first: the next row can be below the screen's edge, and from the whole
             // screen the rail's lowest icon (Settings) is nearer than it.
             val inPage = pageOf(focused)?.let { FocusFinder.getInstance().findNextFocus(it, focused, direction) }
@@ -441,9 +474,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             // (the room under the last row), hiding the row under Discover's still top with the
             // focus still in it, so the next Up went to its hidden See all.
             if (inPage == null && from != null && direction == View.FOCUS_DOWN) return true
-            val next = inPage
-                ?: FocusFinder.getInstance().findNextFocus(root, focused, direction)
-                ?: return false
+            val next = inPage ?: shared ?: return false
+            // Into a group the focus isn't in (the rail): the group's rule decides, not a row.
+            if (groupOf(next)?.let { !isInside(it, focused) } == true) return false
             val to = rowOf(next) ?: return false
             if (to === from) return false
             val target = posterIn(to) ?: return false
@@ -472,10 +505,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
          * item instead, or stays on the last line (owner, 2026-12-10). Only in a grid: an item
          * of the same size on the focused view's line, to its left. True: handled here.
          */
-        private fun gridRight(activity: Activity, focused: View): Boolean {
+        private fun gridRight(focused: View, next: View?): Boolean {
             val page = pageOf(focused) ?: return false
-            val root = activity.window.decorView as? ViewGroup ?: return false
-            val next = FocusFinder.getInstance().findNextFocus(root, focused, View.FOCUS_RIGHT)
             val at = IntArray(2).also { focused.getLocationInWindow(it) }
             val top = at[1]
             val bottom = top + focused.height
@@ -495,9 +526,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
          * Left / Right on a row's header (See all, Retry): Android's nearest view that way can be a
          * poster below it. Right: stays. Left: what lies left of the row itself (the rail).
          */
-        private fun headerKey(activity: Activity, focused: View, row: View, direction: Int): Boolean {
+        private fun headerKey(activity: Activity, focused: View, row: View, direction: Int, next: View?): Boolean {
             val root = activity.window.decorView as? ViewGroup ?: return false
-            val next = FocusFinder.getInstance().findNextFocus(root, focused, direction) ?: return false
+            next ?: return false
             if (!isInside(row, next) || scrollerOf(next, row) == null) return false
             if (direction == View.FOCUS_RIGHT) return true
             focused.getDrawingRect(rect)
