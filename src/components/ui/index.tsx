@@ -53,6 +53,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { haptic } from '@/native/HapticModule';
 import { metrics, motion, playerTheme, type, Theme } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
+import { tvPrefer } from '@/hooks/video-player/useTvRemote';
 import { focusColors, pictureShade, tvGrow, type TvFocusStyle } from './focus';
 
 export { focusColors, type TvFocusStyle } from './focus';
@@ -117,7 +118,7 @@ export function PictureRow({ children }: { children: React.ReactNode }) {
  */
 export function Touchable({
     style, children, scaleTo = motion.pressScale, stateLayer = false, focusRingInside = stateLayer, preferFocus, tvFocus = 'fill', onPlayer,
-    onPressIn, onPressOut, onLongPress, onFocus, onBlur, disabled, accessibilityRole = 'button', ...rest
+    onPressIn, onPressOut, onLongPress, onFocus, onBlur, disabled, accessibilityRole = 'button', ref, ...rest
 }: TouchableProps) {
     const { colors } = useUiTheme(onPlayer);
     // The ring as before on phones (keyboard focus). TV, the player included: the white fill.
@@ -162,6 +163,17 @@ export function Touchable({
         });
         return () => sub.remove();
     }, [showFocus, mode, pictureId]);
+    // TV: a marked item is its page's start. Native decides whether it takes focus (a loading page's
+    // late item must not pull focus from where the viewer moved); not hasTVPreferredFocus.
+    const startRef = useRef<React.ComponentRef<typeof View> | null>(null);
+    const startsPage = IS_TV && !!preferFocus;
+    const setRef = useCallback((node: React.ComponentRef<typeof View> | null) => {
+        startRef.current = node;
+        if (typeof ref === 'function') { ref(node); } else if (ref) { (ref as React.RefObject<unknown>).current = node; }
+    }, [ref]);
+    useEffect(() => {
+        if (startsPage && wantsFocus) { tvPrefer(startRef); }
+    }, [startsPage, wantsFocus]);
     // A focused picture that goes away (a list re-rendered) must not leave the others dark.
     useEffect(() => () => { if (focusedPicture === pictureId) { setFocusedPicture(''); } }, [pictureId]);
     // TV: React Native has no D-pad long press. While focused, this view names itself to the
@@ -195,10 +207,10 @@ export function Touchable({
     return (
         <AnimatedPressable
             {...rest}
+            ref={startsPage ? setRef : ref}
             // Foreground, so it draws over the row's own fill and art. Its mask is a rectangle;
             // overflow hidden clips it (and the content) to the borderRadius.
             android_ripple={ripple ? { color: colors.pressed, foreground: true } : undefined}
-            hasTVPreferredFocus={(IS_TV && preferFocus && wantsFocus) || undefined}
             accessibilityRole={accessibilityRole}
             disabled={disabled}
             onFocus={e => {

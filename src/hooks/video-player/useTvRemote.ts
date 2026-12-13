@@ -66,6 +66,13 @@ export function tvFocus(ref: RefObject<unknown>) {
     if (tag !== -1) { TvRemoteModule?.focus(tag); }
 }
 
+/** This view is its page's start: native focuses it now, or keeps it for when the page is entered (Touchable's preferFocus). */
+export function tvPrefer(ref: RefObject<unknown>) {
+    if (!IS_TV) { return; }
+    const tag = tagOf(ref);
+    if (tag !== -1) { TvRemoteModule?.prefer(tag); }
+}
+
 /**
  * While `open`, focus stays inside `ref`'s view; it starts on `focusRef` (or the first focusable
  * view inside `ref`). Give the view collapsable={false}, even with a background: without it Fabric
