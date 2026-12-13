@@ -1899,6 +1899,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         playedUri = sourceUri
         t("FIRST FRAME READY after ${android.os.SystemClock.elapsedRealtime() - openedAt}ms: duration=${duration / 1000}s live=$live seekable=${p.isCurrentMediaItemSeekable} audioTracks=${audioTracks.size} ${where()}")
         val info = Arguments.createMap()
+        info.putDouble("sentAt", System.currentTimeMillis().toDouble())
         val clock = if (live) liveClock(p) else null
         info.putDouble("duration", if (live) (clock?.livePoint ?: 0L).toDouble() else duration.toDouble())
         info.putBoolean("isLive", live)

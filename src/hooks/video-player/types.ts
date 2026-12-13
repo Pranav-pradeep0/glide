@@ -44,6 +44,8 @@ export const PLAYER_CONSTANTS = {
 
 export interface PlayerLoadData {
     duration: number;
+    /** Wall clock (ms) when native sent it: how late JS heard (the loading screen's lag). */
+    sentAt?: number;
     /** A live stream: duration is 0 here; progress then reports up to its live point (0 if none). */
     isLive?: boolean;
     /** False for a file without an index (a Matroska file without Cues): it only plays through. */

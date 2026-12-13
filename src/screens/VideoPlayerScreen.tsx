@@ -751,6 +751,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     // The picture's quality and HDR, for the line under the title.
     const [picture, setPicture] = React.useState<{ quality?: string; hdr?: boolean }>({});
     const handleLoad = useCallback((data: PlayerLoadData) => {
+        if (data.sentAt) { trace('play', `ready reached JS ${Date.now() - data.sentAt}ms after native sent it`); }
         setPicture({ quality: data.videoSize && qualityOfSize(data.videoSize.width, data.videoSize.height), hdr: data.hdr });
         const list = data.chapters ?? [];
         setChapters(list.length > 1
@@ -1318,6 +1319,18 @@ export default function VideoPlayerScreen({ route }: Props) {
     }, [addon, started, durationShared, downloadBpsRef]);
     const why: FailReason | null = errorText === 'addon_not_ready' ? 'notReady' : errorText === 'addon_no_data' ? 'noFrame' : errorText ? 'error' : null;
     useEffect(() => { if (errorText) { trace('play', `player error shown: ${errorText} (${started ? 'mid-film' : 'before it started'})`); } }, [errorText, started]);
+    // The loading screen leaves only when JS hears the start: log each stretch the JS thread was
+    // stuck while the video opens (to 10 s after it started), to find what holds it up.
+    useEffect(() => {
+        let last = Date.now();
+        const id = setInterval(() => {
+            const late = Date.now() - last - 100;
+            if (late > 250) { trace('play', `JS thread stuck ${late}ms`); }
+            last = Date.now();
+        }, 100);
+        const stop = started ? setTimeout(() => clearInterval(id), 10_000) : undefined;
+        return () => { clearInterval(id); clearTimeout(stop); };
+    }, [started]);
     useEffect(() => {
         if (started) { trace('play', `STARTED ${short(videoPath)} at ${Math.round(player.currentTimeRef.current)}s after ${Math.round((Date.now() - openedAt.current) / 100) / 10}s`); }
     }, [started, videoPath, player.currentTimeRef]);
