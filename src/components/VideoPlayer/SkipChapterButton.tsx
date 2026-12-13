@@ -1,7 +1,8 @@
-import React, { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { StyleSheet, View, type HostInstance } from 'react-native';
 import Animated, { FadeIn, FadeOut, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { Button, IconButton } from '@/components/ui';
+import { useTvFront } from '@/hooks/video-player/useTvRemote';
 import { metrics, motion, playerTheme } from '@/theme/theme';
 import type { SkipKind } from '@/utils/skipChapters';
 import { useCollapse } from './collapse';
@@ -28,6 +29,9 @@ export function SkipChapterButton({ kind, onSkip, onClose, bottom, right }: Prop
     useEffect(() => { lift.value = withTiming(bottom, { duration: motion.fadeIn }); }, [bottom, lift]);
     const liftStyle = useAnimatedStyle(() => ({ bottom: lift.value + metrics.space.lg }));
     const { onLayout, collapse, bodyStyle, closeStyle } = useCollapse(onClose);
+    // TV: Skip is the player's front while shown, so focus lands here, not on Play.
+    const skipRef = useRef<HostInstance>(null);
+    useTvFront(skipRef, true);
     const label = kind === 'intro' ? 'Skip intro' : 'Skip recap';
 
     return (
@@ -39,7 +43,7 @@ export function SkipChapterButton({ kind, onSkip, onClose, bottom, right }: Prop
             <Animated.View style={[styles.card, closeStyle]}>
                 <Animated.View style={[styles.body, bodyStyle]}>
                     <View onLayout={onLayout} style={styles.inner}>
-                        <Button label={label} icon="skip-forward" size="md" onPress={onSkip} onPlayer />
+                        <Button label={label} icon="skip-forward" size="md" onPress={onSkip} onPlayer ref={skipRef} />
                     </View>
                 </Animated.View>
                 <IconButton icon="x" iconSize={18} fill={colors.fill} onPress={collapse} accessibilityLabel={`Close ${label}`} onPlayer style={styles.close} />

@@ -88,6 +88,20 @@ export function useTvFocusScope(ref: RefObject<unknown>, open: boolean, focusRef
 }
 
 /**
+ * While `shown`, `ref`'s view (a button) is the player's front: focus goes to it, and Play loses
+ * the default to it. It is not a trap: the D-pad still leaves it. Newest front wins.
+ */
+export function useTvFront(ref: RefObject<unknown>, shown: boolean) {
+    useEffect(() => {
+        if (!IS_TV || !shown) { return; }
+        const tag = tagOf(ref);
+        if (tag === -1) { return; }
+        TvRemoteModule?.pushFront(tag);
+        return () => TvRemoteModule?.popFront(tag);
+    }, [shown, ref]);
+}
+
+/**
  * TV: a row of posters. Down / Up into it lands on the poster last focused in it (else the first
  * shown), and Left / Right wait while the next poster isn't drawn yet (TvRemoteModule). `posters`:
  * when it changes (a recycled row showing another list), where focus was is forgotten; keep it the

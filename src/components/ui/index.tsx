@@ -362,11 +362,12 @@ interface ButtonProps {
     onPlayer?: boolean;
     accessibilityLabel?: string;
     style?: StyleProp<ViewStyle>;
+    ref?: React.Ref<React.ComponentRef<typeof View>>;
 }
 
 export function Button({
     label, onPress, variant = 'secondary', icon, loading, disabled, size = 'md', block, badge,
-    preferFocus, onFocus, nextFocusUp, onPlayer, accessibilityLabel, style,
+    preferFocus, onFocus, nextFocusUp, onPlayer, accessibilityLabel, style, ref,
 }: ButtonProps) {
     const { colors } = useUiTheme(onPlayer);
     // TV: only the focused control is white, so the main action is grey until focused (§12.8).
@@ -380,6 +381,7 @@ export function Button({
     const off = !!(disabled || loading);
     return (
         <Touchable
+            ref={ref}
             onPress={off ? undefined : onPress}
             // TV: a disabled view can't hold the D-pad focus, so it would drop it (or miss
             // `preferFocus` while loading). It stays focusable there and ignores OK instead.

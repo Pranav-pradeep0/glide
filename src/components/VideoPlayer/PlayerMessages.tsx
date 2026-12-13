@@ -7,7 +7,7 @@ import Animated, { Easing, FadeIn, FadeOut, runOnJS, useAnimatedProps, useAnimat
 import Svg, { Circle } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, Gradient, IconButton } from '@/components/ui';
-import { useTvFocusScope } from '@/hooks/video-player/useTvRemote';
+import { useTvFocusScope, useTvFront } from '@/hooks/video-player/useTvRemote';
 import { metrics, motion, playerTheme, type } from '@/theme/theme';
 import { trace } from '@/utils/trace';
 import { IS_TV } from '@/utils/tv';
@@ -327,6 +327,8 @@ export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, 
     const closeRef = useRef<HostInstance>(null);
     const [closeTag, setCloseTag] = useState<number>();
     useEffect(() => { setCloseTag(findNodeHandle(closeRef.current) ?? undefined); }, [onClose]);
+    // TV: the X is the player's front while the card is up (no trap), so focus starts there, not on Play.
+    useTvFront(closeRef, !!onClose);
     return (
         <Animated.View
             entering={FadeIn.duration(motion.fadeIn)}
@@ -339,7 +341,7 @@ export function ResumedCard({ at, line, onStartOver, onRecap, ms, held, bottom, 
                     {!!line && <Text maxFontSizeMultiplier={fs} style={[type.caption, styles.secondary]} numberOfLines={1}>{line}</Text>}
                 </View>
                 {onClose && (
-                    <IconButton icon="x" iconSize={20} color={colors.textSecondary} onPress={onClose} accessibilityLabel="Close" onPlayer preferFocus ref={closeRef} style={styles.closeX} />
+                    <IconButton icon="x" iconSize={20} color={colors.textSecondary} onPress={onClose} accessibilityLabel="Close" onPlayer ref={closeRef} style={styles.closeX} />
                 )}
             </View>
             <View style={styles.actions}>
