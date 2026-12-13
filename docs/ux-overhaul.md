@@ -1050,7 +1050,7 @@ choice); still to do with the owner present.
     (`railReturn`); Back during a stack push isn't taken for the rail (`covered`: ScreenStack's
     last shown child); `contain` lets a scroll view scroll when nothing lies that way; Home's
     On device offset fixed for the TV margin; Settings bodies keyed again (Fragment, ScrollView
-    kept). Kept on purpose: the 2 s Back grace also follows the auto-hide (owner's ask).
+    kept). Kept on purpose: the Back grace (1 s since 2026-12-13 evening) also follows the auto-hide (owner's ask).
   - Untested on a device (TV away). Phone: unchanged except the Lighter animations switch now also
     stops screen-change animations.
 - **Session 2026-12-13 evening, TV round 3 (owner's 8-item list; logs from the TV):**
