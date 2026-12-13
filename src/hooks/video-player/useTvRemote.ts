@@ -105,6 +105,41 @@ export function useTvRow(ref: RefObject<unknown>, posters: unknown, top = -1) {
     }, [ref, posters, top]);
 }
 
+type Dir = 'up' | 'down' | 'left' | 'right';
+const DIR_BIT: Record<Dir, number> = { up: 1, down: 2, left: 4, right: 8 };
+const mask = (d: Dir[]) => d.reduce((m, x) => m | DIR_BIT[x], 0);
+
+/**
+ * TV: a focus group, decided natively on the key before focus moves. `enterFrom`: directions that
+ * may go in (others stay out); `trap`: directions that stay inside at its edge; focus lands on
+ * `entryRef`'s view, and leaving the way it came goes back to where it was. `rail`: the side rail
+ * (Back from the page opens it). `entryKey`: change it when the entry view changes. collapsable={false}.
+ */
+export function useTvFocusGroup(
+    ref: RefObject<unknown>, entryRef: RefObject<unknown>,
+    opts: { enterFrom: Dir[]; trap: Dir[]; rail?: boolean }, entryKey: unknown,
+) {
+    const { enterFrom, trap, rail } = opts;
+    useEffect(() => {
+        if (!IS_TV) { return; }
+        const tag = tagOf(ref);
+        if (tag === -1) { return; }
+        TvRemoteModule?.addGroup(tag, tagOf(entryRef), mask(enterFrom), mask(trap), !!rail);
+    }, [ref, entryRef, entryKey, enterFrom.join(), trap.join(), rail]); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => {
+        if (!IS_TV) { return; }
+        const tag = tagOf(ref);
+        return () => { if (tag !== -1) { TvRemoteModule?.removeGroup(tag); } };
+    }, [ref]);
+}
+
+/** TV: a rail tab was chosen; focus goes into the page once it has drawn. */
+export function tvEnterPage(ref: RefObject<unknown>) {
+    if (!IS_TV) { return; }
+    const tag = tagOf(ref);
+    if (tag !== -1) { TvRemoteModule?.enterPage(tag); }
+}
+
 /** The screen that set the mode last owns it: a player replacing another mounts before the old one unmounts. */
 let owner = 0;
 

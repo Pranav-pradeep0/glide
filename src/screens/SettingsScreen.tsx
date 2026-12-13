@@ -8,8 +8,8 @@ import {
     TextInput,
     useWindowDimensions,
     Linking,
-    DeviceEventEmitter,
     ScrollViewInstance,
+    type HostInstance,
 } from 'react-native';
 import { DEFAULT_APP_SETTINGS, HAPTIC_PRESETS, HAPTIC_STRENGTH_MIN, hapticPresetAt, useAppStore } from '../store/appStore';
 import { useVideoHistoryStore } from '../store/videoHistoryStore';
@@ -36,6 +36,7 @@ import { RouteProp, useFocusEffect, useNavigation, useRoute } from '@react-navig
 import { TelegramService, useTelegramSaves } from '@/services/TelegramService';
 import { formatFileSize } from '@/utils/formatUtils';
 import { IS_TV } from '@/utils/tv';
+import { useTvFocusGroup } from '@/hooks/video-player/useTvRemote';
 import { LayoutPreviews } from '@/components/addons/DiscoverLayoutPick';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MainTabParamList, RootStackParamList } from '@/types';
@@ -109,21 +110,18 @@ interface Section { key: string; title: string; body: React.ReactNode }
  * TV: one name in the section list. Memoised with stable callbacks, so a focus move re-renders only
  * the row that gains the "chosen" state and the one that loses it. Focus chooses (no picture loads).
  */
-const SectionRow = React.memo(function SectionRow({ id, title, chosen, focusable, preferFocus, onChoose, onTag }: {
+const SectionRow = React.memo(function SectionRow({ id, title, chosen, preferFocus, onChoose }: {
     id: string;
     title: string;
     chosen: boolean;
-    focusable: boolean;
     preferFocus: boolean;
     onChoose: (id: string) => void;
-    onTag: (tag: number) => void;
 }) {
     const { colors } = useTheme();
     return (
         <Touchable
             onPress={() => onChoose(id)}
-            onFocus={e => { onTag(e.nativeEvent.target); onChoose(id); }}
-            focusable={focusable}
+            onFocus={() => onChoose(id)}
             preferFocus={preferFocus}
             accessibilityLabel={title}
             accessibilityState={{ selected: chosen }}
@@ -641,18 +639,15 @@ export default function SettingsScreen() {
         if (!IS_TV) { chipsRef.current?.scrollTo({ x: Math.max(0, (chipX.current[active] ?? 0) - metrics.gutter * 2), animated: true }); }
     }, [active]);
 
-    // TV: while focus is in the right pane, only the chosen list row can take Left, so Left lands on
-    // it (not on whichever row is level, which would switch section).
-    const listTags = useRef(new Set<number>());
-    const [inList, setInList] = React.useState(true);
-    const noteListTag = useCallback((tag: number) => { listTags.current.add(tag); }, []);
-    React.useEffect(() => {
-        if (!IS_TV) { return; }
-        const sub = DeviceEventEmitter.addListener('onTvFocus', (id: number) => {
-            if (id >= 0) { setInList(listTags.current.has(id)); }
-        });
-        return () => sub.remove();
-    }, []);
+    // TV: the section list is a focus group: Left from the right pane lands on the chosen row (not
+    // whichever is level, which would switch section), Up / Down stay in the list.
+    const listRef = useRef<HostInstance>(null);
+    const currentRowRef = useRef<HostInstance>(null);
+    const bodyRef = useRef<ScrollViewInstance>(null);
+    const firstFocus = useRef(true);
+    useTvFocusGroup(listRef, currentRowRef, { enterFrom: ['left', 'right'], trap: ['up', 'down'] }, current.key);
+    React.useEffect(() => { firstFocus.current = false; }, []);
+    React.useEffect(() => { bodyRef.current?.scrollTo({ y: 0, animated: false }); }, [current.key]);
 
     const shake = shakeTestEnabled && (
         <ShakeDetector
@@ -668,22 +663,21 @@ export default function SettingsScreen() {
             {shake}
             {IS_TV ? (
                 <View style={[styles.tvRow, { paddingTop: insets.top + metrics.space.lg + metrics.overscanY }]}>
-                    <View style={styles.tvList}>
+                    <View ref={listRef} collapsable={false} style={styles.tvList}>
                         <Text style={[type.title, styles.tvTitle, { color: colors.text }]} accessibilityRole="header">Settings</Text>
                         {sections.map((s, i) => (
-                            <SectionRow
-                                key={s.key}
-                                id={s.key}
-                                title={s.title}
-                                chosen={s.key === current.key}
-                                focusable={inList || s.key === current.key}
-                                preferFocus={i === 0}
-                                onChoose={setActive}
-                                onTag={noteListTag}
-                            />
+                            <View key={s.key} ref={s.key === current.key ? currentRowRef : undefined} collapsable={false}>
+                                <SectionRow
+                                    id={s.key}
+                                    title={s.title}
+                                    chosen={s.key === current.key}
+                                    preferFocus={i === 0 && firstFocus.current}
+                                    onChoose={setActive}
+                                />
+                            </View>
                         ))}
                     </View>
-                    <ScrollView key={current.key} style={styles.flex} contentContainerStyle={[styles.content, styles.contentTv, styles.tvBody]} keyboardShouldPersistTaps="handled">
+                    <ScrollView ref={bodyRef} style={styles.flex} contentContainerStyle={[styles.content, styles.contentTv, styles.tvBody]} keyboardShouldPersistTaps="handled">
                         <SectionLabel title={current.title} />
                         {current.body}
                     </ScrollView>

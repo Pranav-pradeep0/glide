@@ -48,6 +48,12 @@ import java.lang.ref.WeakReference
  * view jump half a screen and hand focus to its first child, which after scrolling right was the
  * row's far right poster (owner, 2026-12-10). So entering a row goes to the poster last focused in
  * it (else the first shown), and Left / Right wait while the next poster isn't drawn yet.
+ *
+ * Focus groups, any screen ([addGroup]; Compose focusGroup + onEnter, Leanback onFocusSearch): the
+ * side rail and a page (or a list inside it) each own what happens at their edge, decided on the
+ * key before focus moves. A group says which directions may enter it, which are walled (stay), and
+ * where entry lands; leaving goes back to where focus came from when that is the way it came.
+ * Back from the page opens the rail (focus on its current tab); Back on the rail is JS's.
  */
 @ReactModule(name = TvRemoteModule.NAME)
 class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
@@ -145,11 +151,124 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private val rect = Rect()
         private val lastInRow = HashMap<Int, WeakReference<View>>()
 
+        private class Group(var entry: Int, var enterFrom: Int, var trap: Int, val rail: Boolean) {
+            var cameFrom: WeakReference<View>? = null
+            var cameDir = 0
+        }
+        /** Focus groups ([addGroup]): view tag to rules. */
+        private val groups = HashMap<Int, Group>()
+        private var swallowBackUp = false
+
+        private fun bitOf(direction: Int) = when (direction) {
+            View.FOCUS_UP -> 1
+            View.FOCUS_DOWN -> 2
+            View.FOCUS_LEFT -> 4
+            else -> 8
+        }
+
+        private fun opposite(direction: Int) = when (direction) {
+            View.FOCUS_UP -> View.FOCUS_DOWN
+            View.FOCUS_DOWN -> View.FOCUS_UP
+            View.FOCUS_LEFT -> View.FOCUS_RIGHT
+            else -> View.FOCUS_LEFT
+        }
+
+        /** The innermost shown group view [view] is in. */
+        private fun groupOf(view: View): View? {
+            var v: Any? = view
+            while (v is View) {
+                if (v.id in groups && v.isShown) return v
+                v = v.parent
+            }
+            return null
+        }
+
+        private fun railView(root: View): View? =
+            groups.entries.firstOrNull { it.value.rail }?.let { root.findViewById<View>(it.key) }?.takeIf { it.isShown }
+
+        /** A group's entry: the view if focusable, else the first shown focusable inside it. */
+        private fun entryOf(root: View, tag: Int): View? {
+            val v = root.findViewById<View>(tag)?.takeIf { it.isAttachedToWindow && it.isShown } ?: return null
+            return if (v.isFocusable) v else (v as? ViewGroup)?.let { g -> focusables(g).firstOrNull { it.isShown } }
+        }
+
+        /** The first focusable view right of the rail, topmost then leftmost: the top of the page. */
+        private fun pageTarget(root: View, rail: View): View? {
+            val at = IntArray(2).also { rail.getLocationInWindow(it) }
+            val right = at[0] + rail.width
+            val all = ArrayList<View>()
+            root.addFocusables(all, View.FOCUS_DOWN, View.FOCUSABLES_ALL)
+            return all.filter { v ->
+                v.isShown && v.isFocusable && !isInside(rail, v) && v.getGlobalVisibleRect(rect) &&
+                    IntArray(2).also { v.getLocationInWindow(it) }.let { it[0] + v.width / 2 >= right }
+            }.minWithOrNull(compareBy({ IntArray(2).also { a -> it.getLocationInWindow(a) }[1] }, { windowX(it) }))
+        }
+
+        /**
+         * A D-pad move across a focus group's edge (see the class comment). True: handled here.
+         * Decided before focus moves, so it never lands somewhere and jumps back.
+         */
+        private fun groupKey(activity: Activity, focused: View?, direction: Int): Boolean {
+            focused ?: return false
+            val root = activity.window.decorView as? ViewGroup ?: return false
+            val gv = groupOf(focused)
+            val next = FocusFinder.getInstance().findNextFocus(root, focused, direction)
+            if (gv != null && next != null && isInside(gv, next)) return false
+            val bit = bitOf(direction)
+            if (gv != null) {
+                val g = groups.getValue(gv.id)
+                if (g.trap and bit != 0) return true
+                val back = g.cameFrom?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
+                if (back != null && g.cameDir == opposite(direction)) { back.requestFocus(); return true }
+                if (g.rail && direction == View.FOCUS_RIGHT) {
+                    pageTarget(root, gv)?.requestFocus()
+                    return true
+                }
+            }
+            next ?: return false
+            val hv = groupOf(next)?.takeIf { it !== gv } ?: return false
+            val h = groups.getValue(hv.id)
+            if (h.enterFrom and bit == 0) return true
+            val target = entryOf(root, h.entry) ?: next
+            h.cameFrom = WeakReference(focused)
+            h.cameDir = direction
+            target.requestFocus(direction)
+            return true
+        }
+
+        /** Back from the page: focus the rail's current tab (the rail opens). True: handled here. */
+        private fun backKey(activity: Activity): Boolean {
+            val root = activity.window.decorView as? ViewGroup ?: return false
+            val rail = railView(root) ?: return false
+            val focused = activity.currentFocus
+            if (focused != null && isInside(rail, focused)) return false
+            val g = groups.getValue(rail.id)
+            val entry = entryOf(root, g.entry) ?: return false
+            if (!entry.requestFocus()) return false
+            g.cameFrom = focused?.let { WeakReference(it) }
+            g.cameDir = View.FOCUS_LEFT
+            swallowBackUp = true
+            return true
+        }
+
         /** From the Activity's dispatchKeyEvent. True: the key was the player's, stop there. */
         fun dispatch(activity: Activity, event: KeyEvent): Boolean {
             if (event.keyCode in OK_KEYS && hold(activity, event)) return true
+            if (event.keyCode == KeyEvent.KEYCODE_BACK && mode == OFF && overlays.isEmpty()) {
+                if (event.action == KeyEvent.ACTION_UP && swallowBackUp) { swallowBackUp = false; return true }
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && backKey(activity)) return true
+            }
             if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && rowKey(activity, event.keyCode, event.repeatCount > 0)) return true
-            if (mode == OFF && held.isEmpty()) return false
+            if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && overlays.isEmpty() && groups.isNotEmpty()) {
+                val d = DIRECTIONS[event.keyCode]
+                if (d != null && groupKey(activity, activity.currentFocus, d)) return true
+            }
+            if (mode == OFF && held.isEmpty()) {
+                // An overlay outside the player: contain here, or focus escapes and is pulled back.
+                val d = DIRECTIONS[event.keyCode]
+                if (d != null && overlays.isNotEmpty() && event.action == KeyEvent.ACTION_DOWN) return contain(activity, activity.currentFocus, d)
+                return false
+            }
             val code = event.keyCode
             val name = KEYS[code] ?: return false
             if (event.action == KeyEvent.ACTION_UP) {
@@ -435,8 +554,11 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     decor.restoreDefaultFocus()
                 } else if (old != null && now == null) {
                     // Any screen: the focused view went away (a list re-rendered, a screen
-                    // left), leaving nothing focused, so the remote did nothing. Back to default.
-                    decor.restoreDefaultFocus()
+                    // left), leaving nothing focused, so the remote did nothing. Back to default;
+                    // on a page that is its top, not the rail's first item (Search).
+                    val rail = railView(decor)
+                    val page = if (rail != null && !isInside(rail, old)) pageTarget(decor, rail) else null
+                    if (page == null || !page.requestFocus()) decor.restoreDefaultFocus()
                 }
                 if (!syncPosted) {
                     syncPosted = true
@@ -582,6 +704,42 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         }
     }
 
+    /**
+     * A focus group ([groupKey]); again to move its entry view. [enterFrom] and [trap] are
+     * direction masks: up 1, down 2, left 4, right 8. [rail]: the side rail ([enterPage], Back).
+     */
+    @ReactMethod
+    fun addGroup(tag: Int, entryTag: Int, enterFrom: Int, trap: Int, rail: Boolean) {
+        UiThreadUtil.runOnUiThread {
+            val g = groups[tag]
+            if (g == null) groups[tag] = Group(entryTag, enterFrom, trap, rail)
+            else { g.entry = entryTag; g.enterFrom = enterFrom; g.trap = trap }
+        }
+    }
+
+    @ReactMethod
+    fun removeGroup(tag: Int) {
+        UiThreadUtil.runOnUiThread { groups.remove(tag) }
+    }
+
+    /** A rail tab was chosen: once the page has drawn, focus goes into it (the rail closes). */
+    @ReactMethod
+    fun enterPage(railTag: Int) {
+        UiThreadUtil.runOnUiThread { enterPageTry(railTag, 25) }
+    }
+
+    private fun enterPageTry(railTag: Int, tries: Int) {
+        val root = reactApplicationContext.currentActivity?.window?.decorView as? ViewGroup ?: return
+        val rail = root.findViewById<View>(railTag) ?: return
+        val focus = root.findFocus()
+        if (focus != null && !isInside(rail, focus)) return
+        // The tab already shown: back to where the viewer left it; another tab: the top of its page.
+        val back = groups[railTag]?.cameFrom?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
+        if (back?.requestFocus() == true) return
+        if (pageTarget(root, rail)?.requestFocus() == true) return
+        if (tries > 0) UiThreadUtil.runOnUiThread({ enterPageTry(railTag, tries - 1) }, FOCUS_RETRY_MS)
+    }
+
     /** Focus this view, or the first focusable view inside it. */
     @ReactMethod
     fun focus(tag: Int) {
@@ -608,6 +766,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             holdTarget = View.NO_ID
             rows.clear()
             lastInRow.clear()
+            groups.clear()
+            swallowBackUp = false
             holdFired = false
             opener = null
             defaultView = null

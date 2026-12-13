@@ -15,7 +15,8 @@ import { SystemBars } from 'react-native-edge-to-edge';
 import { metrics, motion, type } from '@/theme/theme';
 import { darkColors } from '@/theme/colors';
 import { IS_TV } from '@/utils/tv';
-import { tvFocus } from '@/hooks/video-player/useTvRemote';
+import { tvEnterPage, useTvFocusGroup } from '@/hooks/video-player/useTvRemote';
+import { useLessMotion } from '@/hooks/useLessMotion';
 import { useActivityBackButton } from './useActivityBackButton';
 
 // The four tabs are what the first frame needs, so they are imported.
@@ -88,7 +89,7 @@ const RAIL_GREY = darkColors.surface;
  * short line under the current page's. When D-pad focus enters it (Left from the page), it
  * widens over the page to 260 dp with labels and the page dims; the focused item is white, the
  * current page has a dot. Search first, then the tabs, Settings at the bottom. Selecting a tab
- * opens it and focus stays on the rail; Right goes back to the page. No mini player: TV is videos only.
+ * opens it and focus goes into the page; Right goes back to the page; Back from the page opens the rail. No mini player: TV is videos only.
  */
 function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
     const { width } = useWindowDimensions();
@@ -97,33 +98,17 @@ function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
     // Moving between items blurs one before focusing the next; counting keeps the drawer open across it.
     const focusCount = useRef(0);
     const expanded = useSharedValue(0);
-    // Left from the page lands on whichever item is level with the focused card; entering, focus
-    // goes on to the current tab's item. A blur and the next item's focus arrive together, so
-    // "inside" is only cleared a frame after a blur that no rail focus followed.
-    // ponytail: frame timing; if an entry is ever missed, Android's guess stands (still usable).
+    // Focus in and out of the rail is decided natively (a focus group), before it moves: Left from
+    // the page lands on the current tab's item, Up / Down stay on the rail, Right goes back.
     const activeRef = useRef<HostInstance>(null);
-    const inside = useRef(false);
-    const leaving = useRef(0);
-    // Back (or a page's own link) changed the tab: the focused view went with the old page and
-    // Android picks the new page's first view (Videos' grid toggle). Land on the rail instead.
-    const shownIndex = useRef(state.index);
-    useEffect(() => {
-        if (shownIndex.current === state.index) { return; }
-        shownIndex.current = state.index;
-        if (!inside.current) { tvFocus(activeRef); }
-    }, [state.index]);
-    const onFocusChange = useCallback((delta: 1 | -1, isActive: boolean) => {
-        if (delta === 1) {
-            cancelAnimationFrame(leaving.current);
-            if (!inside.current && !isActive) { tvFocus(activeRef); }
-            inside.current = true;
-        } else {
-            leaving.current = requestAnimationFrame(() => { inside.current = false; });
-        }
+    const railRef = useRef<HostInstance>(null);
+    useTvFocusGroup(railRef, activeRef, { enterFrom: ['left'], trap: ['up', 'down', 'left'], rail: true }, state.index);
+    const lessMotion = useLessMotion();
+    const onFocusChange = useCallback((delta: 1 | -1) => {
         focusCount.current = Math.max(0, focusCount.current + delta);
         const open = focusCount.current > 0 ? 1 : 0;
-        expanded.value = LOW_MEMORY ? open : withSpring(open, motion.spatial);
-    }, [expanded]);
+        expanded.value = lessMotion ? open : withSpring(open, motion.spatial);
+    }, [expanded, lessMotion]);
     const panelStyle = useAnimatedStyle(() => ({
         width: RAIL.collapsed + (RAIL.expanded - RAIL.collapsed) * expanded.value,
     }));
@@ -134,6 +119,7 @@ function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
         const onPress = () => {
             const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
             if (!current && !event.defaultPrevented) { navigation.navigate(route.name, route.params); }
+            tvEnterPage(railRef);
         };
         return (
             <View key={route.key} ref={current ? activeRef : undefined} collapsable={false}>
@@ -150,7 +136,7 @@ function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
     };
     const settings = state.routes.findIndex(r => r.name === 'Settings');
     return (
-        <View style={styles.rail}>
+        <View ref={railRef} collapsable={false} style={styles.rail}>
             {/* Its own grey strip, so it stands apart on plain black pages too; open, a 260 dp grey panel over the dimmed page. */}
             <Animated.View pointerEvents="none" style={[styles.railScrim, { width }, openStyle]} />
             <View pointerEvents="none" style={[styles.railStrip, { width: RAIL.collapsed }]} />
@@ -180,7 +166,7 @@ function RailItem({ label, icon, current, expanded, onPress, onFocusChange }: {
     current: boolean;
     expanded: SharedValue<number>;
     onPress: () => void;
-    onFocusChange: (delta: 1 | -1, isActive: boolean) => void;
+    onFocusChange: (delta: 1 | -1) => void;
 }) {
     // Dark whatever the theme: the rail always sits on a black fade.
     const colors = darkColors;
@@ -191,8 +177,8 @@ function RailItem({ label, icon, current, expanded, onPress, onFocusChange }: {
     return (
         <Touchable
             onPress={onPress}
-            onFocus={() => { setHasFocus(true); onFocusChange(1, current); }}
-            onBlur={() => { setHasFocus(false); onFocusChange(-1, current); }}
+            onFocus={() => { setHasFocus(true); onFocusChange(1); }}
+            onBlur={() => { setHasFocus(false); onFocusChange(-1); }}
             scaleTo={1}
             // The rail draws its own focused look: the item turns white, without a grow.
             tvFocus="none"
@@ -351,6 +337,7 @@ function TabIcon({ selected, index, showWhenSelected, children }: {
 const discoverIcon = ({ color }: { color: string }) => <Feather name="compass" size={22} color={color} />;
 
 function MainTabs() {
+    const lessMotion = useLessMotion();
     // From the first run (with no addons it shows how to add one), unless switched off in Settings › Addons.
     const discover = useAddonStore(s => ADDONS_ENABLED && s.showDiscover);
     return (
@@ -359,7 +346,7 @@ function MainTabs() {
             // Fade, M3's fade-through for top-level destinations; the bar and mini player sit outside the scenes.
             // TV: the rail sits left of the page; Back from another tab returns to Home (the
             // default 'firstRoute'), and from Home leaves the app.
-            screenOptions={{ headerShown: false, lazy: true, freezeOnBlur: true, animation: LOW_MEMORY ? 'none' : 'fade', tabBarPosition: IS_TV ? 'left' : 'bottom' }}
+            screenOptions={{ headerShown: false, lazy: true, freezeOnBlur: true, animation: lessMotion ? 'none' : 'fade', tabBarPosition: IS_TV ? 'left' : 'bottom' }}
         >
             <Tab.Screen
                 name="Folders"
@@ -440,6 +427,10 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
     const hasCompletedOnboarding = useAppStore((state) => state.settings.hasCompletedOnboarding);
     const theme = useTheme();
     const lighterAnimations = useAppStore((state) => state.settings.lighterAnimations);
+    // Screen changes follow "Lighter animations" too (Reanimated's config below only covers its own animations).
+    const lessMotion = useLessMotion();
+    const slide = lessMotion ? 'none' : SLIDE;
+    const fade = lessMotion ? 'none' : 'fade';
     const navigationRef = useRef<NavigationContainerRef<RootStackParamList>>(null);
     useActivityBackButton(navigationRef, 'MainActivity');
 
@@ -548,7 +539,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
             <Stack.Navigator
                 screenOptions={{
                     headerShown: false,
-                    animation: SLIDE,
+                    animation: slide,
                     animationDuration: 220,
                     animationMatchesGesture: true,
                     gestureEnabled: true,
@@ -572,7 +563,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             name="PlayerDetail"
                             getComponent={() => require('@/screens/PlayerDetailScreen').default}
                             options={{
-                                animation: SLIDE,
+                                animation: slide,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -581,7 +572,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             component={AlbumVideosScreen}
                             options={{
                                 headerShown: false,
-                                animation: SLIDE,
+                                animation: slide,
                                 // The screen the player is usually opened from. It
                                 // subscribes to the history store, which the player writes
                                 // to as it plays, so unfrozen it re-renders all the way
@@ -597,7 +588,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                 headerShown: false,
                                 // An addon play opens from the film page's Resuming / loading picture,
                                 // which the player draws the same: a fade, so it reads as one screen.
-                                animation: route.params?.addon || route.params?.find ? 'fade' : SLIDE,
+                                animation: route.params?.addon || route.params?.find ? fade : slide,
                                 // Previous replaces the screen too; 'pop' plays the slide backwards.
                                 animationTypeForReplace: route.params?.previous ? 'pop' : 'push',
                                 animationDuration: 200,
@@ -610,7 +601,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             options={{
                                 headerShown: false,
                                 // Phone: Home's search box has already moved into the field; the screen fades in over it.
-                                animation: IS_TV ? SLIDE : 'fade',
+                                animation: IS_TV ? slide : fade,
                                 animationDuration: 150,
                                 freezeOnBlur: true,
                             }}
@@ -620,7 +611,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/NetworkScreen').default}
                             options={{
                                 headerShown: false,
-                                animation: SLIDE,
+                                animation: slide,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -629,7 +620,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/NetworkScreen').NetworkFolderScreen}
                             options={{
                                 headerShown: false,
-                                animation: SLIDE,
+                                animation: slide,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -638,7 +629,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/TelegramScreen').default}
                             options={{
                                 headerShown: false,
-                                animation: SLIDE,
+                                animation: slide,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -647,7 +638,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             getComponent={() => require('@/screens/TelegramScreen').TelegramChatScreen}
                             options={{
                                 headerShown: false,
-                                animation: SLIDE,
+                                animation: slide,
                                 freezeOnBlur: true,
                             }}
                         />
@@ -671,7 +662,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                     getComponent={() => require('@/screens/AlbumDetailScreen').default}
                                     options={{
                                         headerShown: false,
-                                        animation: SLIDE,
+                                        animation: slide,
                                         freezeOnBlur: true,
                                     }}
                                 />
@@ -680,7 +671,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                     getComponent={() => require('@/screens/ArtistDetailScreen').default}
                                     options={{
                                         headerShown: false,
-                                        animation: SLIDE,
+                                        animation: slide,
                                         freezeOnBlur: true,
                                     }}
                                 />
@@ -707,7 +698,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                     name="DiscoverSearch"
                                     getComponent={() => require('@/screens/addons/DiscoverSearchScreen').default}
                                     // Phone: Discover's search circle has already grown into the field; the screen fades in over it.
-                                    options={{ freezeOnBlur: true, animation: IS_TV ? undefined : 'fade', animationDuration: 150 }}
+                                    options={{ freezeOnBlur: true, animation: IS_TV ? (lessMotion ? 'none' : undefined) : fade, animationDuration: 150 }}
                                 />
                                 <Stack.Screen
                                     name="Title"
@@ -720,7 +711,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                             <Stack.Screen
                                 name="SubtitleEditor"
                                 getComponent={() => require('@/screens/SubtitleEditorScreen').default}
-                                options={{ animation: 'fade', animationDuration: 150 }}
+                                options={{ animation: fade, animationDuration: 150 }}
                             />
                         )}
                         {/* Dev screen; release builds have no HapticsLab native module. */}
