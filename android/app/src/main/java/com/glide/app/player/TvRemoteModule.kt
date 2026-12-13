@@ -2,6 +2,7 @@ package com.glide.app.player
 
 import android.app.Activity
 import android.graphics.Rect
+import android.os.SystemClock
 import android.util.Log
 import android.view.FocusFinder
 import android.view.KeyEvent
@@ -72,6 +73,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
         private const val FOCUS_TRIES = 10
         private const val FOCUS_RETRY_MS = 40L
+        /** Focus within this long of a direction key going down is the viewer's choice. */
+        private const val CHOSEN_MS = 150L
         /** A new page can take a while to draw on a 1 GB TV: 2 s. */
         private const val PAGE_TRIES = 50
         /** How long (x FOCUS_RETRY_MS) a page entry waits for the page's start before its top: 0.4 s. */
@@ -194,8 +197,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
         /** Page items that mark themselves the page's start ([prefer]), newest last. */
         private val pageStarts = ArrayList<WeakReference<View>>()
-        /** The view this module last put focus on as a page's fallback (its top): a start may replace it. */
-        private var placed: WeakReference<View>? = null
+        /** When a D-pad direction key last went down, and the view focus moved to because of it: the viewer's choice. */
+        private var keyAt = 0L
+        private var chosen: WeakReference<View>? = null
 
         /** The newest page start still on screen (not in [exclude]: an old tab's), else null. */
         private fun pageStart(rail: View, exclude: Collection<View> = emptyList()): View? =
@@ -203,9 +207,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 ref.get()?.takeIf { it.isAttachedToWindow && it.isShown && it.isFocusable && !isInside(rail, it) && it !in exclude }
             }
 
-        /** The page's top when it has no remembered view and no start; remembered as placed here. */
+        /** The page's top when it has no remembered view and no start. */
         private fun fallback(root: View, rail: View): View? = pageTarget(root, rail)?.also {
-            placed = WeakReference(it)
         }
 
         private fun bitOf(direction: Int) = when (direction) {
@@ -364,6 +367,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             }
             steered = false
             val dir = DIRECTIONS[event.keyCode]
+            if (dir != null && event.action == KeyEvent.ACTION_DOWN) keyAt = SystemClock.uptimeMillis()
             val found = if (mode == OFF && event.action == KeyEvent.ACTION_DOWN && dir != null) {
                 val f = activity.currentFocus
                 val root = activity.window.decorView as? ViewGroup
@@ -660,7 +664,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 // Posters only: See all is reached by Up, never the place a row is entered at.
                 now?.let { v -> rowOf(v)?.let { if (scrollerOf(v, it) != null) lastInRow[it.id] = WeakReference(v) } }
                 val rail = railView(decor)
-                if (now !== placed?.get()) placed = null
+                // Focus that follows a direction key is the viewer's choice; a page start never takes it.
+                if (now != null && SystemClock.uptimeMillis() - keyAt <= CHOSEN_MS) chosen = WeakReference(now)
                 // Focus left the rail by itself (OK on Search opened its screen), not into the page by us.
                 if (rail != null && old != null && isInside(rail, old) && (now == null || !isInside(rail, now)) && !ownEntry) {
                     railReturn = WeakReference(old)
@@ -911,8 +916,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
     /**
      * A page's first item is its start (Touchable's preferFocus), once it has mounted. On a page it
-     * is only remembered, and focused if nothing is focused or focus sits on a fallback this module
-     * placed (the page's top): never taken from the rail or from where the viewer moved. Anywhere
+     * is only remembered, and focused unless the viewer chose the current focus with a D-pad key
+     * (or it is in the rail): never taken from where the viewer moved. Anywhere
      * else (player, dialogs, sheets, stack screens) it is focused now.
      */
     @ReactMethod
@@ -939,8 +944,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         pageStarts.add(WeakReference(view))
         if (pageStarts.size > 8) pageStarts.removeAt(0)
         val cur = activity.currentFocus
-        if (view.isShown && view.isFocusable && !view.hasFocus() && (cur == null || cur === placed?.get())) {
-            placed = null
+        // Take focus unless the viewer chose it with a key; the rail is only ever reached by keys.
+        val viewerChose = cur != null && (cur === chosen?.get() || isInside(rail, cur))
+        if (view.isShown && view.isFocusable && !view.hasFocus() && !viewerChose) {
             own(view)
         }
     }
@@ -976,7 +982,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             swallowBackUp = false
             pageFocus.clear()
             pageStarts.clear()
-            placed = null
+            chosen = null
             railReturn = null
             holdFired = false
             opener = null
