@@ -7,7 +7,7 @@ const native = NativeModules.GlideNative as
           apiLevel?: number;
           lowMemory?: boolean;
           clock24?: boolean;
-          videoCaps?: VideoCaps;
+          videoCaps?: () => VideoCaps;
           versionName?: string;
           versionCode?: number;
           env?: string;
@@ -64,7 +64,11 @@ export interface VideoCaps {
     /** Panel height, pixels (0 or missing: unknown). */ screen?: number;
     /** Tallest 10-bit picture (HEVC Main10, H.264 High10) in hardware; missing on an APK too old to say. */ hevc10?: number; avc10?: number;
 }
-export const VIDEO_CAPS: VideoCaps | null = native?.videoCaps ?? null;
+let caps: VideoCaps | null | undefined;
+export function videoCaps(): VideoCaps | null {
+    if (caps === undefined) caps = native?.videoCaps?.() ?? null;
+    return caps;
+}
 
 /** The connection now; `metered`: Android counts it as paid-for data (mobile data, a hotspot). */
 export interface Network { kind: 'wifi' | 'mobile' | 'wired' | 'other' | 'none'; metered: boolean }

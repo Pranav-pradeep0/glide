@@ -55,13 +55,35 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
         "env" to BuildConfig.JS_ENV,
         "lowMemory" to LowMemory.on,
         "tracing" to Trace.on,
-        "videoCaps" to VideoCaps.read(reactApplicationContext),
         "clock24" to android.text.format.DateFormat.is24HourFormat(reactApplicationContext),
     )
 
     /** JS's lines for the test build's diagnostics file ([Trace]). */
     @ReactMethod
     fun trace(area: String, msg: String) = Trace.log(area, msg)
+
+    /** Test build only: JS sampling profile of a film's start (Hermes .cpuprofile in the app's files). */
+    @ReactMethod
+    fun jsProfile(start: Boolean) {
+        if (!Trace.on) return
+        try {
+            if (start) {
+                com.facebook.hermes.instrumentation.HermesSamplingProfiler.enable()
+                Trace.log("play", "js profile on")
+            } else {
+                val file = java.io.File(reactApplicationContext.getExternalFilesDir(null), "film-" + System.currentTimeMillis() + ".cpuprofile")
+                com.facebook.hermes.instrumentation.HermesSamplingProfiler.dumpSampledTraceToFile(file.path)
+                com.facebook.hermes.instrumentation.HermesSamplingProfiler.disable()
+                Trace.log("play", "js profile saved " + file.path)
+            }
+        } catch (t: Throwable) {
+            Trace.log("play", "js profile error " + t)
+        }
+    }
+
+    /** What this device plays well ([VideoCaps]); synchronous: cached by a start-up thread. */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun videoCaps(): com.facebook.react.bridge.WritableMap = Arguments.makeNativeMap(VideoCaps.get(reactApplicationContext))
 
     @ReactMethod
     fun setCrashReportsEnabled(enabled: Boolean) = CrashReports.setEnabled(reactApplicationContext, enabled)

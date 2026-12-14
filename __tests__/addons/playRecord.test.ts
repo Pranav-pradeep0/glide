@@ -1,7 +1,7 @@
 import { describe, expect, it, jest } from '@jest/globals';
 import { addOutcome, connectionSpeed, usualSpeed, runtimeMinutes, split, type Outcome } from '../../src/services/addons/playRecord';
 jest.mock('react-native-mmkv', () => ({ createMMKV: () => ({ getString: () => undefined, set: () => undefined }) }));
-jest.mock('../../src/native/GlideNative', () => ({ VIDEO_CAPS: null }));
+jest.mock('../../src/native/GlideNative', () => ({ videoCaps: () => null }));
 
 const DAY = 864e5;
 const o = (at: number, worked: boolean, extra: Partial<Outcome> = {}): Outcome => ({ addonId: 'a', bingeGroup: 'g1', at, worked, ...extra });

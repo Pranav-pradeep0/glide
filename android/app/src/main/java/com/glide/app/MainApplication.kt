@@ -51,6 +51,7 @@ class MainApplication : Application(), ReactApplication {
     if (org.acra.ACRA.isACRASenderServiceProcess()) return
     LowMemory.init(this)
     Trace.init(this)
+    VideoCaps.warm(this)
     warmWebp()
     // Replaces SoLoader.init plus the New Architecture entry point load().
     loadReactNative(this)

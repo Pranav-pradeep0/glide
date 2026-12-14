@@ -1,7 +1,7 @@
 // The play record and measured speed (docs/ux-overhaul.md §5, §4.2 check 4). Local only.
 import { mbps, trace, traceChange } from '@/utils/trace';
 import { createMMKV } from 'react-native-mmkv';
-import { network, VIDEO_CAPS, type Network } from '@/native/GlideNative';
+import { network, videoCaps, type Network } from '@/native/GlideNative';
 import { useAddonStore } from '@/store/addonStore';
 import { IS_TV } from '@/utils/tv';
 import { checkedLinks } from './linkCheck';
@@ -92,23 +92,24 @@ const traced = (kind: string, usual: number | undefined) => {
  */
 export function rankContext(meta: { type: string; id: string; runtime?: string }, net: Network = network()): RankContext {
     const checked = checkedLinks(net.kind);
+    const caps = videoCaps();
     return {
         ...PlayRecord.forTitle(`${meta.type}/${meta.id}`),
         // Settings › Addons › Recommended language. Any: no language rule; quality and speed decide,
         // so a film's own copies (most of its sources) come first. Not the phone's language: that put
         // English copies of a Hindi film first (owner, 2026-12-05).
         language: useAddonStore.getState().recommendLanguage ?? undefined,
-        deviceProblem: s => deviceProblem(VIDEO_CAPS, s),
-        hdr: VIDEO_CAPS?.hdr,
+        deviceProblem: s => deviceProblem(caps, s),
+        hdr: caps?.hdr,
         // Unknown length: a typical one, so size still says what the connection can carry.
         runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),
         filmMin: meta.type === 'movie' ? runtimeMinutes(meta.runtime) : undefined,
         speedBps: traced(net.kind, PlayRecord.speed(net.kind)),
         // The same on Wi-Fi and mobile data (owner, 2026-12-08): a switch that did nothing on Wi-Fi misled.
         saveData: useAddonStore.getState().dataSaver,
-        screen: VIDEO_CAPS?.screen,
+        screen: caps?.screen,
         // Recommended's rows: 4K, 1080p, 720p on a 4K TV; 1080p, 720p, SD elsewhere (owner, 2026-12-08).
-        rows: IS_TV && (VIDEO_CAPS?.screen ?? 0) >= 2160 ? UHD_TV_ROWS : PHONE_ROWS,
+        rows: IS_TV && (caps?.screen ?? 0) >= 2160 ? UHD_TV_ROWS : PHONE_ROWS,
         network: net.kind,
         checked,
     };

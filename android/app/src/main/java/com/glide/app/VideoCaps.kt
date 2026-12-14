@@ -15,6 +15,18 @@ import android.view.WindowManager
 object VideoCaps {
     private val HEIGHTS = intArrayOf(2160, 1440, 1080, 720, 480)
 
+    @Volatile private var cached: Map<String, Any>? = null
+
+    /** [read] once per launch; callers after [warm] finishes get it instantly. */
+    @Synchronized
+    fun get(context: Context): Map<String, Any> = cached ?: read(context).also { cached = it }
+
+    /** Reads on a background thread at start-up so JS never waits on the codec list. */
+    fun warm(context: Context) {
+        val app = context.applicationContext
+        kotlin.concurrent.thread(name = "VideoCaps", isDaemon = true) { get(app) }
+    }
+
     fun read(context: Context): Map<String, Any> {
         val decoders = runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }.getOrDefault(emptyArray())
             .filter { !it.isEncoder && hardware(it) }
