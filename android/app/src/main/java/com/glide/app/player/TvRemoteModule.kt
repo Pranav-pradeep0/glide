@@ -264,6 +264,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             return if (v.isFocusable) v else (v as? ViewGroup)?.let { g -> focusables(g).firstOrNull { it.isShown } }
         }
 
+        /** A scroll view takes focus itself while it has nothing focusable inside (Android's default); it shows none. */
+        private fun isScroller(v: View) = v is ScrollView || v is HorizontalScrollView
+
         /** The first focusable view right of the rail, topmost then leftmost: the top of the page. */
         private fun pageTarget(root: View, rail: View): View? {
             val at = IntArray(2).also { rail.getLocationInWindow(it) }
@@ -271,7 +274,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             val all = ArrayList<View>()
             root.addFocusables(all, View.FOCUS_DOWN, View.FOCUSABLES_ALL)
             return all.filter { v ->
-                v.isShown && v.isFocusable && !isInside(rail, v) && v.getGlobalVisibleRect(rect) &&
+                v.isShown && v.isFocusable && !isScroller(v) && !isInside(rail, v) && v.getGlobalVisibleRect(rect) &&
                     IntArray(2).also { v.getLocationInWindow(it) }.let { it[0] + v.width / 2 >= right }
             }.minWithOrNull(compareBy({ IntArray(2).also { a -> it.getLocationInWindow(a) }[1] }, { windowX(it) }))
         }
@@ -533,9 +536,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             val to = rowOf(next) ?: return false
             if (to === from) return false
             val target = posterIn(to) ?: return false
+            // The focus listener centres the poster and places the row (watch).
             target.requestFocus(direction)
-            scrollerOf(target, to)?.let { centre(it, target, true) }
-            place(to)
             return true
         }
 
@@ -703,7 +705,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 }
                 if (rail != null && now != null) {
                     val back = railReturn?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
-                    if (!isInside(rail, now)) remember(now)
+                    if (!isInside(rail, now)) { if (!isScroller(now)) remember(now) }
                     else if ((old == null || !isInside(rail, old)) && !ownEntry && back != null) {
                         // Back from the screen a rail item opened: to that item.
                         railReturn = null
@@ -715,6 +717,25 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                         Log.w(NAME, "tv-focus: Android moved focus into the rail (from ${old?.javaClass?.simpleName}); back to the page")
                         val id = rail.id
                         decor.post { module?.get()?.enterPageTry(id, PAGE_TRIES, emptyList()) }
+                    }
+                }
+                // Android's own pick on a page, not the viewer's: with nothing focused it gives focus to
+                // the first focusable view to turn up -- often a list's still-empty scroll view, which
+                // shows no focus, then whatever mounts inside it first. To where the viewer was, else
+                // the page's start, else its top.
+                val pick = mode == OFF && overlays.isEmpty() && rail != null && now != null && !isInside(rail, now) &&
+                    !requesting && !ownEntry && SystemClock.uptimeMillis() - keyAt > CHOSEN_MS && now !is android.widget.EditText &&
+                    (old == null || isScroller(old) || isScroller(now))
+                val redirect = if (pick && rail != null && now != null)
+                    (rememberedPage(rail, listOf(now)) ?: pageStart(rail, listOf(now)) ?: fallback(decor, rail))?.takeIf { it !== now }
+                    else null
+                // Focus came into a row, however (a key, a page start, Android's own pick): the page
+                // glides the row under what's above it. Placed only on keys, a card focused otherwise
+                // stayed low with Discover's still top drawn over the featured top above it.
+                if (redirect == null) now?.let { v ->
+                    rowOf(v)?.takeIf { r -> old == null || rowOf(old) !== r }?.let { r ->
+                        scrollerOf(v, r)?.let { centre(it, v, true) }
+                        place(r)
                     }
                 }
                 val top = overlays.lastOrNull()
@@ -738,6 +759,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     // on a page that is its top, not the rail's first item (Search).
                     val page = if (rail != null && !isInside(rail, old)) rememberedPage(rail) ?: pageStart(rail) ?: fallback(decor, rail) else null
                     if (!own(page)) decor.restoreDefaultFocus()
+                } else if (redirect != null) {
+                    decor.post { if (decor.findFocus() === now) own(redirect) }
                 }
                 if (!syncPosted) {
                     syncPosted = true
