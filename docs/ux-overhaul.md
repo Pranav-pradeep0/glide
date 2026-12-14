@@ -1107,6 +1107,28 @@ choice); still to do with the owner present.
     (first draw at 0.9 s). Next: profile the app's start on the TV and cut what runs.
   - Controls hide after 8 s on the TV, 3 s on phones (`CONTROLS_AUTO_HIDE_MS`).
 
+- **Session 2026-12-14, TV start-up + Discover focus glitch (commits 359b857, 029ab41, 6c3fac3):**
+  - Start-up (JS ready) on the TV: 4.7–5.0 s -> 2.4–3.4 s (the TV varies ~1 s between identical
+    starts). Found with a Hermes profile from process start to `SplashModule.hide` (temp hooks in
+    MainApplication/SplashModule, removed) + atrace. Causes: `VideoCaps.read` (MediaCodecList, ~0.6 s)
+    in `GlideNative.getConstants` -> now warmed on a thread at app start, read lazily (`videoCaps()`);
+    RN's `UIManager.js` spreads `{...UIManagerImpl}`, firing every view manager's lazy constants
+    (~0.6 s) -> `patches/react-native+0.88.0.patch` (patch-package, postinstall) uses a prototype;
+    eager packages' view-manager constants (~0.4 s) -> `LazyViewManagers.kt` wraps every package as
+    on-demand. Left: ~1 s Android + RN load before the window, ~0.4 s library init, ~0.5 s first Home
+    mount. Next speed step, if wanted: a baseline profile.
+  - Start logo on the TV: Android 9 shows a still start picture; the morph can only start when our
+    window draws (~1 s in) and its first frames stutter (CPU busy). Owner to choose: still play icon on
+    Android 9 (recommended) / keep / baseline profile first.
+  - Discover glitch (owner's TV): with no key logged, focus went to an empty scroll view at the top, then
+    Android moved it into the first Continue watching card; no key, so `rowKey` never called `place()`,
+    and `TvSelectedTop` drew over the visible featured hero. Fixed (6c3fac3, second Opus review): rows
+    are centred/placed from the focus listener on any entry; Android's own pick on a page (nothing
+    focused, or from/to a scroll view, no key, not ours) goes to remembered ?: start ?: top; scroll views
+    are never remembered or a fallback. Launch still lands on Home's first folder (log checked). Logcat
+    buffer on the TV raised to 4 MB (chatty had dropped 161 app lines at launch).
+  - Note: afb2a84 had committed the player diagnostics by mistake; 359b857 also committed
+    `trace.ts`/`GlideNativeModule` `jsProfile` so HEAD builds. All go in the clean-up step.
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
