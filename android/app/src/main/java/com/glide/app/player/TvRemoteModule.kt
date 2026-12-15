@@ -720,6 +720,15 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
          */
         fun watch(decor: View) {
             decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
+                // A plain text never holds focus. One that took it (a 0-width text by the loading screen's
+                // Cancel, 2026-12-15) runs its accessibility helper, which asks for focus again inside
+                // the same focus change, endlessly: the app froze until Android closed it. Unfocusable,
+                // that request fails and the chain ends; Android then gives focus to another view.
+                if (now is com.facebook.react.views.text.ReactTextView && !now.isClickable) {
+                    com.glide.app.Trace.log("focus", "text took focus (${now.width}x${now.height}): made unfocusable")
+                    now.isFocusable = false
+                    return@addOnGlobalFocusChangeListener
+                }
                 // JS hears where focus ended, whatever happens below (posted: once per burst).
                 if (!syncPosted) {
                     syncPosted = true
