@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.Log
 import com.glide.app.BuildConfig
 import com.glide.app.LowMemory
+import com.glide.app.Trace
 import org.drinkless.tdlib.Client
 import org.drinkless.tdlib.TdApi
 import java.io.IOException
@@ -70,8 +71,13 @@ object Td {
     @Synchronized
     private fun client(): Client = client ?: run {
         check(available) { "no Telegram API ID in this build" }
+        val at = android.os.SystemClock.elapsedRealtime()
         Client.execute(TdApi.SetLogVerbosityLevel(1))
-        Client.create({ onUpdate(it) }, null, null).also { client = it }
+        Client.create({ onUpdate(it) }, null, null).also {
+            client = it
+            val ms = android.os.SystemClock.elapsedRealtime() - at
+            Trace.log("tg", "start $ms ms${Trace.slow(ms, 1000)}")
+        }
     }
 
     /** Starts TDLib if needed; the sign-in state follows through [onAuth]. */
@@ -85,6 +91,7 @@ object Td {
         synchronized(this) {
             if (client == null || windows.isNotEmpty() || TgSaves.active().isNotEmpty()) return@Runnable
             Log.i(TAG, "idle: closing TDLib")
+            Trace.log("tg", "idle close")
             client!!.send(TdApi.Close()) {}
         }
     }
@@ -111,7 +118,11 @@ object Td {
         val latch = CountDownLatch(1)
         var result: TdApi.Object? = null
         if (f is TdApi.DownloadFile) dirs()
+        val at = android.os.SystemClock.elapsedRealtime()
         client().send(f) {
+            val ms = android.os.SystemClock.elapsedRealtime() - at
+            if (it is TdApi.Error) Trace.log("tg", "${f.javaClass.simpleName} error ${it.code}")
+            else if (ms > 2000 && f !is TdApi.DownloadFile) Trace.log("tg", "${f.javaClass.simpleName} $ms ms slow")
             // An [inOrder] that throws must not leave the caller waiting forever.
             try {
                 @Suppress("UNCHECKED_CAST")
@@ -121,7 +132,10 @@ object Td {
                 latch.countDown()
             }
         }
-        if (timeoutSec == null) latch.await() else if (!latch.await(timeoutSec, TimeUnit.SECONDS)) throw TdException(-1, "timeout")
+        if (timeoutSec == null) latch.await() else if (!latch.await(timeoutSec, TimeUnit.SECONDS)) {
+            Trace.log("tg", "${f.javaClass.simpleName} timeout $timeoutSec s")
+            throw TdException(-1, "timeout")
+        }
         val r = result
         if (r is TdApi.Error) throw TdException(r.code, r.message)
         @Suppress("UNCHECKED_CAST")

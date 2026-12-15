@@ -9,6 +9,7 @@ class SplashModule(reactContext: ReactApplicationContext) : ReactContextBaseJava
 
     @ReactMethod
     fun hide() {
+        Trace.mark("ready")
         val activity = reactApplicationContext.currentActivity as? MainActivity ?: return
         activity.runOnUiThread {
             activity.onReactReady()

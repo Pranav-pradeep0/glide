@@ -62,6 +62,10 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
     @ReactMethod
     fun trace(area: String, msg: String) = Trace.log(area, msg)
 
+    /** Test build: `[mem]` line (JVM, native, free memory) for [label]; see [Trace.mem]. */
+    @ReactMethod
+    fun traceMem(label: String) = Trace.mem(reactApplicationContext, label)
+
     /** Test build only: JS sampling profile of a film's start (Hermes .cpuprofile in the app's files). */
     @ReactMethod
     fun jsProfile(start: Boolean) {

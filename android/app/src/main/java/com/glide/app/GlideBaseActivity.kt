@@ -71,6 +71,7 @@ open class GlideBaseActivity : ReactActivity() {
 
     override fun onPause() {
         super.onPause()
+        Trace.jankStop()
         if (resumed === this) resumed = null
         if (isInPictureInPictureMode) resumeReactForPip() else pip?.takeIf { it !== this }?.resumeReactForPip()
     }
@@ -105,6 +106,7 @@ open class GlideBaseActivity : ReactActivity() {
         resumedForPip = false
         resumed = this
         super.onResume()
+        Trace.jankStart()
     }
 
     override fun onDestroy() {

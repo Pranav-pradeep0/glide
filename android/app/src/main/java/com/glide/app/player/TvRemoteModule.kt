@@ -78,6 +78,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         /** More focus moves than a held D-pad key makes (~20 a second) is a loop: see the focus listener. */
         private const val LOOP_MS = 500L
         private const val LOOP_MAX = 30
+        private const val KEY_SLOW_MS = 100L
         /** A new page can take a while to draw on a 1 GB TV: 2 s. */
         private const val PAGE_TRIES = 50
         /** How long (x FOCUS_RETRY_MS) a page entry waits for the page's start before its top: 0.4 s. */
@@ -386,8 +387,21 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             return true
         }
 
+        /** Key press to the next frame drawn; logged only when slow (test builds). */
+        private fun timeKey(activity: Activity, code: Int) {
+            val t0 = SystemClock.uptimeMillis()
+            val decor = activity.window.decorView
+            android.view.Choreographer.getInstance().postFrameCallback {
+                decor.post {
+                    val ms = SystemClock.uptimeMillis() - t0
+                    if (ms > KEY_SLOW_MS) com.glide.app.Trace.log("keys", "${KEYS[code]} $ms ms to frame, slow, mode=$mode focus=${activity.currentFocus?.javaClass?.simpleName}")
+                }
+            }
+        }
+
         /** From the Activity's dispatchKeyEvent. True: the key was the player's, stop there. */
         fun dispatch(activity: Activity, event: KeyEvent): Boolean {
+            if (com.glide.app.Trace.on && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && KEYS.containsKey(event.keyCode)) timeKey(activity, event.keyCode)
             if (event.keyCode in OK_KEYS && hold(activity, event)) return true
             if (event.keyCode == KeyEvent.KEYCODE_BACK && mode == OFF && overlays.isEmpty()) {
                 if (event.action == KeyEvent.ACTION_UP && swallowBackUp) { swallowBackUp = false; return true }
@@ -713,7 +727,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 val t = SystemClock.uptimeMillis()
                 if (t - loopFrom > LOOP_MS) { loopFrom = t; loopMoves = 0 }
                 if (++loopMoves > LOOP_MAX) {
-                    if (loopMoves == LOOP_MAX + 1) Log.w(NAME, "focus loop: not steering for ${LOOP_MS} ms", Throwable())
+                    if (loopMoves == LOOP_MAX + 1) { Log.w(NAME, "focus loop: not steering for ${LOOP_MS} ms", Throwable()); com.glide.app.Trace.log("focus", "loop: ${LOOP_MAX} moves in ${LOOP_MS} ms, not steering (stack in TvRemote log)") }
                     return@addOnGlobalFocusChangeListener
                 }
                 // Posters only: See all is reached by Up, never the place a row is entered at.
@@ -736,7 +750,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                         // Android's own pick, not the viewer's: a focused page view went away (Recents'
                         // list re-drawing) and Android P+ gives focus to the window's first view, the
                         // rail's Search. Back into the page.
-                        Log.w(NAME, "tv-focus: Android moved focus into the rail (from ${old?.javaClass?.simpleName}); back to the page")
+                        com.glide.app.Trace.log("focus", "Android moved focus into the rail (from ${old?.javaClass?.simpleName}); back to the page")
                         val id = rail.id
                         decor.post { module?.get()?.enterPageTry(id, PAGE_TRIES, emptyList()) }
                     }

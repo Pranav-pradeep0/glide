@@ -402,7 +402,7 @@ export function traceSource(s: Source, ctx: RankContext): string {
  */
 function picks(answers: Answer[], last: LastUsed | undefined, ctx: RankContext, held?: Map<string, string>) {
     const { play, external } = playable(answers, ctx);
-    const { ranked, excluded } = rankSources(play, ctx);
+    const { ranked, excluded, beat } = rankSources(play, ctx);
     const i = lastUsedIndex(play, last);
     const lastPlayed = i >= 0 ? play[i] : undefined;
     // Last time's link plays again only while it can: not dead, and not ruled out (not ready, can't
@@ -412,7 +412,7 @@ function picks(answers: Answer[], last: LastUsed | undefined, ctx: RankContext, 
     // A held pick in another language gives way too (a copy found to be in the user's language).
     const other = otherLanguage(trusted, ctx);
     return {
-        play, external, ranked, excluded, lastPlayed, usable, trusted,
+        play, external, ranked, excluded, beat, lastPlayed, usable, trusted,
         // Last played can stay held: back from the player, its row keeps it (2026-12-08).
         recommended: holdPicks(held, recommendedPicks(trusted, ctx), [...(usable ? [usable] : []), ...trusted.filter(s => !other(s))], ctx),
     };
@@ -543,7 +543,7 @@ export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: Last
     // Last time's addon still answering: its copy may be the one Resume plays, so nothing is named
     // yet (Love Actually's line named Flix-Streams, then Resume played last time's PenguPlay, 2026-12-09).
     if (last && answers.some(a => a.addonId === last.addonId && a.state === 'loading')) { return null; }
-    const { play, ranked, usable, trusted, recommended } = picks(answers, last, ctx, held);
+    const { play, ranked, usable, trusted, recommended, beat } = picks(answers, last, ctx, held);
     // The first row that works and fits (owner, 2026-12-08); none fits: the first that works. No row
     // has one (still testing, or the working copies are at other qualities): a copy that started in
     // time, one that fits first; else the top-ranked.
@@ -552,6 +552,9 @@ export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: Last
     const best = usable ?? recommended.find(p => fitOf(p, ctx) < 2) ?? recommended[0] ?? tested ?? ranked[0];
     const out = best ?? play.find(s => !noIndex(s, ctx)) ?? play[0] ?? null;
     traceChange('play', 'best', () => `Play picks ${out ? traceSource(out, ctx) : 'nothing'} (${usable ? 'last played' : recommended[0] ? 'Recommended' : tested ? 'tested, outside the rows' : best ? 'nothing tested yet: top ranked' : 'every source ruled out: the first listed'})`);
+    traceChange('rank', 'pick', () => `pick ${out ? short(out.stream.url) : 'none'} of ${play.length}: top 3 ranked`
+        + ranked.slice(0, 3).map((x, i) => `\n  ${i + 1}. ${traceSource(x, ctx)}${beat[i] ? ` (ahead on ${beat[i]})` : ''}`).join('')
+        + (out && out !== ranked[0] ? `\n  not the top ranked: ${usable ? 'last played' : 'tested / held pick'}` : ''));
     return out;
 }
 
@@ -617,6 +620,9 @@ export function fallbackParams<P extends PlayParams>(p: P, why: FailReason, skip
     const n = (p.addon?.tries?.n ?? 1) + 1;
     traceChange('play', 'fallback', () => `source failed (${why}) ${short(p.videoPath)}: ${!f ? 'no backup left' : n > MAX_TRIES ? `tried ${MAX_TRIES}, stopping` : `next is try ${n}: ${f.quality} ${f.addonName} ${short(f.url)}`}`);
     if (!f || !p.addon || n > MAX_TRIES) { return null; }
+    const was = p.addon.quality;
+    traceChange('rank', 'switch', () => `switch (${why}) from ${p.addon!.quality ?? '?'} ${p.addon!.addonName ?? '?'} ${short(p.videoPath)} to ${f.quality} ${f.addonName} ${short(f.url)}`
+        + (was && LEVELS.indexOf(f.quality!) > LEVELS.indexOf(was) ? ' (lower quality)' : ''));
     const { url, headers, ...fields } = f;
     return {
         ...p,

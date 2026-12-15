@@ -2,7 +2,7 @@
 // seasons and episodes, and the source sheet (S6). A live channel (S5b, 8.6) gets its logo, LIVE,
 // Watch live, its feeds and more channels. TV (S9): the backdrop at the right, the details in a
 // column at the left, episodes under them, and the sheet as a panel at the right edge.
-import { trace } from '@/utils/trace';
+import { playMark, trace } from '@/utils/trace';
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -134,6 +134,7 @@ export default function TitleScreen({ navigation, route }: Props) {
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.
     const play = useCallback((source: Source, video?: Video, answers: Answer[] | null | undefined = filmSources.answers, startOver?: boolean) => {
         if (!meta) { return; }
+        playMark.tap = performance.now();
         trace('play', `PLAY ${meta.name}${video ? ` S${video.season}E${video.episode}` : ''}: ${traceSource(source, ranking)}`);
         const fallback = isChannel(meta) ? nextFeed(answers ?? [], source) : nextSources(answers ?? [], source, ranking);
         navigation.navigate('VideoPlayer', { ...playerParams(meta, video, source, fallback), startOver });

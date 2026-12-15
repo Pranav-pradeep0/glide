@@ -48,6 +48,7 @@ class SmbDataSource(private val chunk: Int = CHUNK, private val depth: Int = DEP
         val path = dataSpec.uri.pathSegments
         host = dataSpec.uri.host.orEmpty()
         if (host.isEmpty() || path.size < 2) throw DataSourceException(PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND)
+        val at = android.os.SystemClock.elapsedRealtime()
         try {
             val f = Smb.share(host, path[0]).openFile(
                 path.drop(1).joinToString("\\"), EnumSet.of(AccessMask.GENERIC_READ), null,
@@ -64,6 +65,8 @@ class SmbDataSource(private val chunk: Int = CHUNK, private val depth: Int = DEP
         } catch (e: Exception) {
             throw failed(e)
         }
+        val ms = android.os.SystemClock.elapsedRealtime() - at
+        com.glide.app.Trace.log("smb", "open $host @ ${dataSpec.position} $ms ms${com.glide.app.Trace.slow(ms, 1500)}")
         fill()
         opened = true
         transferStarted(dataSpec)
@@ -123,6 +126,7 @@ class SmbDataSource(private val chunk: Int = CHUNK, private val depth: Int = DEP
 
     /** Missing and refused files are final; anything else drops the session so media3's retry reconnects. */
     private fun failed(e: Throwable): DataSourceException {
+        com.glide.app.Trace.log("smb", "read $host failed ${e.javaClass.simpleName} ${(e as? SMBApiException)?.status ?: ""}")
         if (e is Smb.LocalNetworkDenied) return DataSourceException(e, PlaybackException.ERROR_CODE_IO_NO_PERMISSION)
         val status = (e as? SMBApiException)?.status
         val reason = when (status) {

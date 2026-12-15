@@ -1,6 +1,7 @@
 import { DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 import { PermissionService } from './PermissionService';
 import { VideoFile, VideoFolder } from '@/types';
+import { trace } from '@/utils/trace';
 
 interface MediaLibraryResult {
     videos: VideoFile[];
@@ -82,6 +83,7 @@ class MediaServiceClass {
         }
 
         // Check only: a data call never prompts. The grant-access screen asks.
+        const t0 = performance.now();
         const hasPermission = (await PermissionService.check('video')) !== 'denied';
         if (!hasPermission) {
             console.warn('[MediaService] No permission to access media');
@@ -89,7 +91,9 @@ class MediaServiceClass {
         }
 
         const now = Date.now();
+        const permMs = Math.round(performance.now() - t0);
         if (!forceRefresh && this.libraryCache && (now - this.libraryCacheTimestamp < MediaServiceClass.CACHE_TTL_MS)) {
+            trace('home', `library from cache ${this.libraryCache.videos.length} videos, ${this.libraryCache.folders.length} folders`);
             return this.libraryCache;
         }
 
@@ -106,6 +110,8 @@ class MediaServiceClass {
         const scan: Promise<MediaLibraryResult> = Promise.resolve()
             .then(() => this.module.getLibrary(forceRefresh))
             .then((result) => {
+                const scanMs = Math.round(performance.now() - t0) - permMs;
+                trace('home', `library scan ${scanMs} ms (permission ${permMs} ms) ${result?.videos?.length ?? 0} videos, ${result?.folders?.length ?? 0} folders${forceRefresh ? ' forced' : ''}${scanMs > 1000 ? ' slow' : ''}`);
                 const data: MediaLibraryResult = {
                     videos: (result?.videos || []) as VideoFile[],
                     folders: (result?.folders || []) as VideoFolder[],

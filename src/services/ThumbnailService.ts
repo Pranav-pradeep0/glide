@@ -6,6 +6,7 @@ import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { hashPath } from '@/utils/hashPath';
 import { isTelegram, TelegramService } from './TelegramService';
 import { isAddonKey } from './addons/play';
+import { trace } from '@/utils/trace';
 
 /** v2: v1 holds flat green frames cached before native rejected them. */
 import { LOW_MEMORY } from '@/native/GlideNative';
@@ -100,6 +101,22 @@ class ThumbnailServiceClass {
      * @param timeMs Time in milliseconds (0 = Smart Scan)
      */
     async getThumbnail(videoPath: string, timeMs: number = 0, token?: object): Promise<string | null> {
+        this.stat.asked++;
+        return this.lookup(videoPath, timeMs, token);
+    }
+
+    /** Since the queue last drained, for the one summary line. */
+    private stat = { asked: 0, made: 0, sum: 0, max: 0, slow: '' };
+
+    private flushStat() {
+        const t = this.stat;
+        if (t.made) {
+            trace('thumbs', `${t.asked} asked, ${t.asked - t.made} cached, ${t.made} made avg ${Math.round(t.sum / t.made)} ms max ${t.max} ms (${t.slow})`);
+        }
+        this.stat = { asked: 0, made: 0, sum: 0, max: 0, slow: '' };
+    }
+
+    private async lookup(videoPath: string, timeMs: number, token?: object): Promise<string | null> {
         // An app's link (Recents): without the sender's headers it fails, or costs a debrid fetch per frame.
         if (!videoPath || /^https?:/i.test(videoPath)) { return null; }
         // An addon title: its poster, never a frame (the source's link has expired by now).
@@ -221,6 +238,7 @@ class ThumbnailServiceClass {
         this.processingKeys.add(task.key);
 
         const outPath = this.outPath(task.path, task.time);
+        const t0 = performance.now();
 
         try {
             // Resolve content:// URIs
@@ -263,9 +281,15 @@ class ThumbnailServiceClass {
                 this.pendingResolvers.delete(task.key);
             }
         } finally {
+            const ms = Math.round(performance.now() - t0);
+            const t = this.stat;
+            t.made++; t.sum += ms;
+            if (ms > t.max) { t.max = ms; t.slow = task.path.split('/').pop() ?? ''; }
+            if (ms > 1500) { trace('thumbs', `${task.path.split('/').pop()} ${ms} ms slow`); }
             this.activeWorkers--;
             this.processingKeys.delete(task.key);
             this.processNext();
+            if (!this.activeWorkers && !this.queue.length) { this.flushStat(); }
         }
     }
 }

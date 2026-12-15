@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { DeviceEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
+import { trace } from '@/utils/trace';
 
 /** Sign-in as TDLib tells it (TelegramModule.kt `state`). */
 export type TgAuth =
@@ -115,12 +116,27 @@ const noteAuth = (a: TgAuth) => {
     return a;
 };
 
+/** One `[tg]` line when `p` settles: what, ms, count or error; `slow` over 1500 ms. */
+function timed<T>(what: string, p: Promise<T>, n?: (r: T) => string): Promise<T> {
+    const t0 = performance.now();
+    const line = (end: string) => {
+        const ms = Math.round(performance.now() - t0);
+        trace('tg', `${what} ${ms} ms ${end}${ms > 1500 ? ' slow' : ''}`);
+    };
+    p.then(r => line(n ? n(r) : ''), e => line(`error ${String(e).slice(0, 80)}`));
+    return p;
+}
+
 export const TelegramService = {
     /** Starts TDLib; `onAuth` gets each later state. Returns the current one and an unsubscribe. */
     start(onAuth: (a: TgAuth) => void) {
         mmkv.set('used', true);
-        const sub = DeviceEventEmitter.addListener('GlideTelegramAuth', (a: TgAuth) => onAuth(noteAuth(a)));
-        return { auth: native!.start().then(noteAuth), stop: () => sub.remove() };
+        const t0 = performance.now();
+        const sub = DeviceEventEmitter.addListener('GlideTelegramAuth', (a: TgAuth) => {
+            trace('tg', `auth ${a.state} ${Math.round(performance.now() - t0)} ms after start`);
+            onAuth(noteAuth(a));
+        });
+        return { auth: timed('start', native!.start(), a => a.state).then(noteAuth), stop: () => sub.remove() };
     },
 
     /** A Telegram page was left (true) or shown (false): on low memory Telegram closes after 30 s idle. */
@@ -137,13 +153,13 @@ export const TelegramService = {
     /** Signs out and wipes (saved films too); also the way back from the QR code to the phone number. */
     logOut: () => native!.logOut().then(() => { mmkv.set('signedIn', false); forgetSaves(); forget('has:'); }),
 
-    folders: () => native!.folders(),
+    folders: () => timed('folders', native!.folders(), r => `${r.length} folders`),
     /** In Telegram's order; `folderId` 0: all chats, Saved Messages first. Page by a bigger `limit`. */
-    chats: (limit: number, folderId = 0) => native!.chats(limit, folderId),
+    chats: (limit: number, folderId = 0) => timed(`chats limit ${limit}`, native!.chats(limit, folderId), r => `${r.length} chats`),
     /** `file://` of the chat's small photo, or null. */
     chatPhoto: (chatId: number) => native!.chatPhoto(chatId).catch(() => null),
     /** Chat id → its newest video, from the latest 100 across all chats; {} on an error. */
-    recent: () => native!.recent().then(r => {
+    recent: () => timed('recent', native!.recent(), r => `${Object.keys(r).length} chats`).then(r => {
         Object.keys(r).forEach(id => mmkv.set(`has:${id}`, true));
         return r;
     }, () => ({} as Record<string, TgRecent>)),
@@ -151,7 +167,7 @@ export const TelegramService = {
     hasVideos: (chatId: number) => native!.hasVideos(chatId).then(h => { mmkv.set(`has:${chatId}`, h); return h; }, () => null),
     /** The last answer of [hasVideos] (or [recent]) on this device, if any. */
     savedHasVideos: (chatId: number) => mmkv.getBoolean(`has:${chatId}`),
-    videos: (chatId: number, from: number, limit: number) => native!.videos(chatId, from, limit),
+    videos: (chatId: number, from: number, limit: number) => timed(`videos from ${from}`, native!.videos(chatId, from, limit), r => `${r.items.length} videos`),
 
     /** Telegram's own picture for the film; never a frame (that would download part of it). */
     poster: (uri: string) => (TELEGRAM_AVAILABLE ? native!.poster(uri).catch(() => null) : Promise.resolve(null)),

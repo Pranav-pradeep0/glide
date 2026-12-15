@@ -15,6 +15,7 @@ import { useTvRow } from '@/hooks/video-player/useTvRemote';
 import type { RootStackParamList } from '@/types';
 import { IS_TV } from '@/utils/tv';
 import { imageSource } from '@/services/addons/http';
+import { short, trace } from '@/utils/trace';
 
 /**
  * 118 dp on phones; TV 128 (board page 3 had 136). TV, a row's posters start 300 dp down on a 540
@@ -52,6 +53,7 @@ interface PosterProps {
 export const PosterCard = React.memo(function Poster({ item, shape, width, onPress, onFocusItem, bare }: PosterProps) {
     const { colors } = useTheme();
     const [failed, setFailed] = useState(false);
+    const loadStart = useRef(0);
     const picture = !failed && item.poster;
     return (
         <Touchable
@@ -69,7 +71,12 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
                         source={imageSource(picture)}
                         resizeMethod="resize"
                         resizeMode="cover"
-                        onError={() => setFailed(true)}
+                        onLoadStart={() => { loadStart.current = performance.now(); }}
+                        onLoadEnd={() => {
+                            const ms = Math.round(performance.now() - loadStart.current);
+                            if (loadStart.current && ms > 1000) { trace('img', `poster ${short(picture)} ${ms} ms slow`); }
+                        }}
+                        onError={e => { trace('img', `poster ${short(picture)} failed ${String(e.nativeEvent?.error ?? '').slice(0, 60)}`); setFailed(true); }}
                         style={StyleSheet.absoluteFill}
                         accessibilityIgnoresInvertColors
                     />

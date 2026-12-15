@@ -289,11 +289,15 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number,
     ];
 }
 
+/** The checks of [keys], in order: what a "beat" line names. */
+const CHECKS = ['link dead', 'fit', 'above screen', 'cut copy', 'language', 'starts late', 'quality', 'language', 'weight',
+    'worked before', 'ready', 'source type', 'HDR', "addon's order", 'addon order'];
+
 /**
  * Playable sources best first (by quality level, then §4.2), and those never auto-picked with
  * why. CAM copies count as playable only when nothing else is.
  */
-export function rankSources(sources: Source[], ctx: RankContext = {}): { ranked: Source[]; excluded: Excluded[] } {
+export function rankSources(sources: Source[], ctx: RankContext = {}): { ranked: Source[]; excluded: Excluded[]; beat: string[] } {
     const excluded: Excluded[] = [];
     let ok: Source[] = [];
     for (const s of sources) {
@@ -319,5 +323,11 @@ export function rankSources(sources: Source[], ctx: RankContext = {}): { ranked:
         for (let i = 0; i < a.k.length; i++) { if (a.k[i] !== b.k[i]) { return a.k[i] - b.k[i]; } }
         return 0;
     });
-    return { ranked: keyed.map(x => x.s), excluded };
+    // For the log: the check that put each of the first three ahead of the next.
+    const beat = keyed.slice(0, 3).map((x, i) => {
+        const n = keyed[i + 1];
+        const d = n ? x.k.findIndex((v, j) => v !== n.k[j]) : -1;
+        return d < 0 ? 'tie' : CHECKS[d];
+    });
+    return { ranked: keyed.map(x => x.s), excluded, beat };
 }

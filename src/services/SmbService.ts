@@ -1,4 +1,5 @@
 import { DeviceEventEmitter, NativeModules } from 'react-native';
+import { trace } from '@/utils/trace';
 import { createMMKV } from 'react-native-mmkv';
 
 /** A share the user added. One login per host: native keys sessions by host. */
@@ -42,6 +43,24 @@ const KEY = 'servers';
 
 export const SMB_AVAILABLE = !!native;
 
+/** One `[smb]` line when `p` settles: what, host only, ms, result. */
+async function timed<T>(what: string, host: string, p: Promise<T>, n?: (r: T) => string): Promise<T> {
+    const t0 = performance.now();
+    const line = (end: string) => {
+        const ms = Math.round(performance.now() - t0);
+        trace('smb', `${what} ${host} ${ms} ms ${end}${ms > 1500 ? ' slow' : ''}`);
+    };
+    try {
+        const r = await p;
+        line(n ? n(r) : '');
+        return r;
+    } catch (e) {
+        line(`error ${(e as { code?: string })?.code ?? String(e).slice(0, 80)}`);
+        throw e;
+    }
+}
+const hostOf = (uri: string) => /^smb:\/\/([^/]+)/.exec(uri)?.[1] ?? '?';
+
 /** Android 17's local network permission is off (native `Smb.LocalNetworkDenied`): offer the app's settings. */
 export const isLocalNetworkDenied = (e: unknown) => (e as { code?: string } | null)?.code === 'local-network';
 
@@ -71,28 +90,28 @@ export const SmbService = {
 
     /** Native holds logins in memory only, so they are handed over once per process before first use. */
     ready(): Promise<unknown> {
-        return (pushed ??= native!.setServers(SmbService.servers()));
+        return (pushed ??= timed('logins', '-', native!.setServers(SmbService.servers())));
     },
 
     /** Servers on the local network; takes about 3 s. */
     discover(): Promise<SmbHost[]> {
-        return native!.discover();
+        return timed('discover', '-', native!.discover(), r => `${r.length} hosts`);
     },
 
     /** Signs in and lists the disk shares; empty when the server won't list them. */
     listShares(login: SmbLogin): Promise<string[]> {
-        return native!.listShares(login.host, login.user, login.password, login.domain);
+        return timed('shares', login.host, native!.listShares(login.host, login.user, login.password, login.domain), r => `${r.length} shares`);
     },
 
     async list(uri: string): Promise<SmbEntry[]> {
         await SmbService.ready();
-        return native!.list(uri);
+        return timed('list', hostOf(uri), native!.list(uri), r => `${r.length} entries`);
     },
 
     /** A sidecar subtitle file as text, up to 10 MB. */
     async readText(uri: string): Promise<string> {
         await SmbService.ready();
-        return native!.readText(uri);
+        return timed('read', hostOf(uri), native!.readText(uri), r => `${r.length} chars`);
     },
 
     /**
@@ -110,7 +129,7 @@ export const SmbService = {
         ];
         await native!.setServers(next);
         try {
-            await native!.list(SmbService.uri(server));
+            await timed('connect', server.host, native!.list(SmbService.uri(server)), r => `${r.length} entries`);
         } catch (e) {
             pushed = native!.setServers(old);
             throw e;

@@ -18,6 +18,7 @@ import { IS_TV } from '@/utils/tv';
 import { tvEnterPage, useTvFocusGroup } from '@/hooks/video-player/useTvRemote';
 import { useLessMotion } from '@/hooks/useLessMotion';
 import { useActivityBackButton } from './useActivityBackButton';
+import { screenChanged } from '@/utils/trace';
 
 // The four tabs are what the first frame needs, so they are imported.
 //
@@ -504,7 +505,9 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
     }, []);
     const flushAddonLink = useCallback(() => addonLinks.current?.flush(), []);
 
+    const mountedAt = useRef(performance.now());
     const onNavigationReady = useCallback(() => {
+        screenChanged(navigationRef.current?.getCurrentRoute()?.name ?? '-', mountedAt.current);
         if (__DEV__) { console.log('[RootNavigator] Navigation ready'); }
         if (pendingNowPlaying.current) { openNowPlaying(); }
         flushAddonLink();
@@ -519,7 +522,7 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
             ref={navigationRef}
             onReady={onNavigationReady}
             // Onboarding finishing (Addons appears) is a state change too.
-            onStateChange={flushAddonLink}
+            onStateChange={() => { flushAddonLink(); screenChanged(navigationRef.current?.getCurrentRoute()?.name ?? '-'); }}
             theme={{
                 ...DefaultTheme,
                 dark: theme.dark,

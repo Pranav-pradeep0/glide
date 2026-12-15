@@ -2,6 +2,7 @@
 import { APP_VERSION } from '@/native/GlideNative';
 import { fetchWithTimeout, isAbortError, isTimeoutError } from '@/utils/network';
 import { redact } from './url';
+import { short, trace, tracing } from '@/utils/trace';
 
 export type AddonErrorKind = 'network' | 'timeout' | 'http' | 'notJson' | 'tooBig';
 
@@ -42,7 +43,7 @@ const wait = (ms: number, signal?: AbortSignal) =>
         signal?.addEventListener('abort', () => { clearTimeout(t); reject(signal.reason); }, { once: true });
     });
 
-async function attempt(url: string, o: Options): Promise<unknown> {
+async function attempt(url: string, o: Options, stat: { status?: number; bytes?: number }): Promise<unknown> {
     let res: Response;
     try {
         res = await fetchWithTimeout(url, {
@@ -53,10 +54,12 @@ async function attempt(url: string, o: Options): Promise<unknown> {
         if (isAbortError(e) || o.signal?.aborted) { throw e; }
         throw new AddonError(isTimeoutError(e) ? 'timeout' : 'network');
     }
+    stat.status = res.status;
     if (!res.ok) { throw new AddonError('http', res.status); }
     const max = o.maxBytes ?? MAX_BYTES;
     if (Number(res.headers.get('content-length')) > max) { throw new AddonError('tooBig'); }
     const text = await res.text();
+    stat.bytes = text.length;
     if (text.length > max) { throw new AddonError('tooBig'); }
     try {
         return JSON.parse(text);
@@ -71,15 +74,27 @@ const retryable = (e: unknown) =>
 
 /** GET JSON from an addon; one retry after 1 s on a network error, 5xx or 429, never on 4xx. */
 export async function getJson(url: string, o: Options): Promise<unknown> {
+    const t0 = performance.now();
+    const stat: { status?: number; bytes?: number } = {};
+    const log = (err?: string) => {
+        const ms = Math.round(performance.now() - t0);
+        if (!tracing) { return; }
+        const kind = /\/(manifest|catalog|meta|stream|subtitles)\b/.exec(url)?.[1] ?? '?';
+        trace('addons', () => `${short(url)} ${kind} ${ms} ms ${stat.bytes ?? 0} B ${stat.status ?? '-'}${err ? ` ${err}` : ''}${ms > 2000 ? ' slow' : ''}`);
+    };
     try {
+        let r: unknown;
         try {
-            return await attempt(url, o);
+            r = await attempt(url, o, stat);
         } catch (e) {
             if (!retryable(e)) { throw e; }
             await wait(RETRY_DELAY_MS, o.signal);
-            return await attempt(url, o);
+            r = await attempt(url, o, stat);
         }
+        log();
+        return r;
     } catch (e) {
+        log(e instanceof AddonError ? e.message : isAbortError(e) ? 'aborted' : String(e));
         if (e instanceof AddonError) {
             console.warn(`[Addons] ${redact(url, o.base)} ${e.message}`);
         }

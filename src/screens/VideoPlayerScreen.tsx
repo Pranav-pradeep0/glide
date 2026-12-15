@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
-import { jsProfile, mbps, short, trace } from '@/utils/trace';
+import { jsProfile, mbps, playMark, short, trace } from '@/utils/trace';
 import { joinMeta, prettyTitle } from '@/components/VideoRow';
 import {
     StyleSheet,
@@ -770,7 +770,10 @@ export default function VideoPlayerScreen({ route }: Props) {
     // player's redraw for it (~0.7 s on the TV). Not while a link is being refreshed: it stays then.
     const coverHidden = useSharedValue(false);
     const refreshingRef = useRef(false);
+    // The open timeline for the STARTED line: tap on Play (title page only), this screen's mount, the source ready.
+    const timeline = useRef({ tap: playMark.tap, mount: performance.now(), ready: 0 });
     const handleLoad = useCallback((data: PlayerLoadData) => {
+        timeline.current.ready ||= performance.now();
         if (data.sentAt) { trace('play', `ready reached JS ${Date.now() - data.sentAt}ms after native sent it`); }
         if (IS_TV && !refreshingRef.current) { coverHidden.value = true; }
         setPicture({ quality: data.videoSize && qualityOfSize(data.videoSize.width, data.videoSize.height), hdr: data.hdr });
@@ -1362,7 +1365,14 @@ export default function VideoPlayerScreen({ route }: Props) {
         return () => clearTimeout(id);
     }, [started, stopProfile]);
     useEffect(() => {
-        if (started) { trace('play', `STARTED${short(videoPath)} at ${Math.round(player.currentTimeRef.current)}s after ${Math.round((Date.now() - openedAt.current) / 100) / 10}s`); }
+        if (started) {
+            trace('play', `STARTED${short(videoPath)} at ${Math.round(player.currentTimeRef.current)}s after ${Math.round((Date.now() - openedAt.current) / 100) / 10}s`);
+            const t = timeline.current, now = Math.round(performance.now());
+            if (t.ready) {
+                trace('play', `open timeline: ${t.tap ? `tap to mount ${Math.round(t.mount - t.tap)} ms, ` : ''}mount to source ready ${Math.round(t.ready - t.mount)} ms, ready to first frame ${now - Math.round(t.ready)} ms, total ${now - Math.round(t.tap || t.mount)} ms`);
+                t.ready = 0;
+            }
+        }
     }, [started, videoPath, player.currentTimeRef]);
     useEffect(() => {
         if (!why) { return; }

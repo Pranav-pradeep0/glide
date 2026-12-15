@@ -12,6 +12,7 @@ import { AccessibilityInfo } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { VideoOrientationService } from '@/services/VideoOrientationService';
 import { haptic } from '@/native/HapticModule';
+import { traceDrawn } from '@/utils/trace';
 import { usePlayerActivity } from '@/navigation/ExternalPlayerContext';
 import {
     UIState,
@@ -125,13 +126,19 @@ export function usePlayerUI(orientationLocked: boolean, startLocked = false): Us
     // CONTROLS VISIBILITY
     // ========================================================================
 
+    // Read through a ref, so the close handlers the panels get stay the same across renders.
+    const controlsVisibleRef = useRef(state.controlsVisible);
+    controlsVisibleRef.current = state.controlsVisible;
+
     const showControls = useCallback(() => {
+        if (!controlsVisibleRef.current) { traceDrawn('controls show'); }
         lastInteractionTimeRef.current = Date.now();
         setState(prev => prev.controlsVisible ? prev : { ...prev, controlsVisible: true });
         armAutoHide();
     }, [armAutoHide]);
 
     const hideControls = useCallback(() => {
+        if (controlsVisibleRef.current) { traceDrawn('controls hide'); }
         setState(prev => ({ ...prev, controlsVisible: false, quickSettingsOpen: false }));
     }, []);
 
@@ -209,14 +216,12 @@ export function usePlayerUI(orientationLocked: boolean, startLocked = false): Us
 
     /** Open a panel, closing any other. Auto-hide waits until it closes. */
     const openPanel = useCallback((panel: PanelType) => {
+        traceDrawn(`panel ${panel} open`);
         lastInteractionTimeRef.current = Date.now();
         cancelAutoHide();
         setState(prev => ({ ...prev, ...closedPanels, [panelStateKeys[panel]]: true }));
     }, [cancelAutoHide]);
 
-    // Read through a ref, so the close handlers the panels get stay the same across renders.
-    const controlsVisibleRef = useRef(state.controlsVisible);
-    controlsVisibleRef.current = state.controlsVisible;
     // When the controls last went away (timer, Back or tap); the TV Back handler ignores a Back just after.
     const controlsHiddenAtRef = useRef(0);
     useEffect(() => {

@@ -62,6 +62,16 @@ class MainActivity : GlideBaseActivity() {
     
     // Programmatically set background to ensure it's applied correctly during debug bundling gap
     window.setBackgroundDrawableResource(R.color.splash_background)
+    if (Trace.on) {
+      Trace.mark("activity")
+      val decor = window.decorView
+      decor.viewTreeObserver.addOnDrawListener(object : android.view.ViewTreeObserver.OnDrawListener {
+        override fun onDraw() {
+          Trace.mark("draw")
+          decor.post { decor.viewTreeObserver.removeOnDrawListener(this) }
+        }
+      })
+    }
   }
 
   fun onReactReady() {

@@ -54,11 +54,12 @@ class MainApplication : Application(), ReactApplication {
       object : com.facebook.react.modules.network.OkHttpClientFactory {
         override fun createNewNetworkModuleClient() =
           com.facebook.react.modules.network.OkHttpClientProvider.createClientBuilder(this@MainApplication)
-            .dns(com.glide.app.net.FallbackDns).build()
+            .dns(com.glide.app.net.FallbackDns).addInterceptor(com.glide.app.net.SlowRequests).build()
       },
     )
     LowMemory.init(this)
     Trace.init(this)
+    Trace.mark("process")
     VideoCaps.warm(this)
     warmWebp()
     // Replaces SoLoader.init plus the New Architecture entry point load().
@@ -73,9 +74,11 @@ class MainApplication : Application(), ReactApplication {
     // A small read-ahead: a thumbnail opens and seeks a few times and reads little after each,
     // and playback's 8 MB per open took an MKV stop frame past its 20 s timeout at ~3 MB/s.
     // Low memory: one decode at a time (each is a player, a hardware decoder and a GL context).
+    SimpleThumbnailModule.trace = { Trace.log("thumbs", it) }
     SimpleThumbnailModule.decodeThreads = if (LowMemory.on) 1 else 2
     SimpleThumbnailModule.dataSourceFactory =
       androidx.media3.datasource.DataSource.Factory { SmbDataSource(chunk = 256 shl 10, depth = 4) }
+    Trace.mark("app")
   }
 
   /**
@@ -95,9 +98,21 @@ class MainApplication : Application(), ReactApplication {
     }
   }
 
+  private fun trimName(level: Int) = when (level) {
+    TRIM_MEMORY_COMPLETE -> "COMPLETE"
+    TRIM_MEMORY_MODERATE -> "MODERATE"
+    TRIM_MEMORY_BACKGROUND -> "BACKGROUND"
+    TRIM_MEMORY_UI_HIDDEN -> "UI_HIDDEN"
+    TRIM_MEMORY_RUNNING_CRITICAL -> "RUNNING_CRITICAL"
+    TRIM_MEMORY_RUNNING_LOW -> "RUNNING_LOW"
+    TRIM_MEMORY_RUNNING_MODERATE -> "RUNNING_MODERATE"
+    else -> "$level"
+  }
+
   // Image memory cache: RN clears it only when the last activity closes. Free it when Android asks.
   override fun onTrimMemory(level: Int) {
     super.onTrimMemory(level)
+    Trace.mem(this, "trim ${trimName(level)}")
     // RUNNING_LOW (10) and up; UI_HIDDEN (20) is included.
     if (level >= TRIM_MEMORY_RUNNING_LOW &&
         com.facebook.react.modules.fresco.FrescoModule.hasBeenInitialized())

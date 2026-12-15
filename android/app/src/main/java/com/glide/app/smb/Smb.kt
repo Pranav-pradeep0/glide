@@ -73,10 +73,15 @@ object Smb {
     private fun connect(host: String, login: Login): Session {
         val auth = if (login.user.isEmpty()) AuthenticationContext.guest()
             else AuthenticationContext(login.user, login.password.toCharArray(), login.domain)
+        val at = android.os.SystemClock.elapsedRealtime()
         val connection = client().connect(host)
         return try {
-            connection.authenticate(auth)
+            connection.authenticate(auth).also {
+                val ms = android.os.SystemClock.elapsedRealtime() - at
+                com.glide.app.Trace.log("smb", "connect $host $ms ms${com.glide.app.Trace.slow(ms, 1500)}")
+            }
         } catch (e: Exception) {
+            com.glide.app.Trace.log("smb", "connect $host failed ${android.os.SystemClock.elapsedRealtime() - at} ms ${e.javaClass.simpleName}")
             // Windows closes the connection after a failed sign-in, but smbj hands the same one
             // out again while its socket still looks open: the next try would fail with a reset.
             runCatching { connection.close(true) }

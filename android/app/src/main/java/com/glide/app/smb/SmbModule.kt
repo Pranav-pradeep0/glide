@@ -14,6 +14,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.glide.app.Secrets
+import com.glide.app.Trace
 import com.glide.app.player.BackgroundWork
 import com.glide.app.player.SubtitleText
 import com.hierynomus.mserref.NtStatus
@@ -57,6 +58,7 @@ class SmbModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(c
     fun list(uri: String, promise: Promise) = BackgroundWork.submit(promise) {
         val u = Uri.parse(uri)
         val host = u.host.orEmpty()
+        val at = android.os.SystemClock.elapsedRealtime()
         try {
             val out = Arguments.createArray()
             for (e in Smb.share(host, u.pathSegments[0]).list(u.pathSegments.drop(1).joinToString("\\"))) {
@@ -68,8 +70,11 @@ class SmbModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(c
                     putDouble("size", e.endOfFile.toDouble())
                 })
             }
+            val ms = android.os.SystemClock.elapsedRealtime() - at
+            Trace.log("smb", "list $host ${out.size()} entries $ms ms${Trace.slow(ms, 1500)}")
             promise.resolve(out)
         } catch (e: Exception) {
+            Trace.log("smb", "list $host failed ${android.os.SystemClock.elapsedRealtime() - at} ms ${e.javaClass.simpleName}")
             Log.w(TAG, "list $uri", e)
             Smb.drop(host)
             fail(promise, e, host)
@@ -97,6 +102,7 @@ class SmbModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(c
             }
             promise.resolve(SubtitleText.decode(out.toByteArray()))
         } catch (e: Exception) {
+            Trace.log("smb", "readText ${u.host} failed ${e.javaClass.simpleName}")
             Log.w(TAG, "readText $uri", e)
             fail(promise, e, u.host.orEmpty())
         } finally {

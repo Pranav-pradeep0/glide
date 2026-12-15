@@ -10,6 +10,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { withStallion } from 'react-native-stallion';
 import { NativeModules } from 'react-native';
+import { startJankWatch } from '@/utils/trace';
 
 function App() {
   const [appReady, setAppReady] = useState(false);
@@ -21,6 +22,7 @@ function App() {
   const hasStartedMediaInitRef = useRef(false);
 
   useEffect(() => {
+    startJankWatch();
     initializeApp();
   }, []);
 

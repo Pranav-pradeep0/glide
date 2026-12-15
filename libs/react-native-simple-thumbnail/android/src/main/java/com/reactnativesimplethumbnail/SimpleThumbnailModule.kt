@@ -55,9 +55,14 @@ class SimpleThumbnailModule(reactContext: ReactApplicationContext) : ReactContex
         // share one native-modules thread, so a slow decode here -- or a cloud content://
         // URI downloading the whole file -- stalled music controls, volume and PiP with it.
         executor.execute {
+            val at = android.os.SystemClock.elapsedRealtime()
+            val name = source.substringBefore('?').substringAfterLast('/')
             try {
                 generateBlocking(source, dest, time, width, height, quality, format, promise)
+                val ms = android.os.SystemClock.elapsedRealtime() - at
+                if (ms > 1000) trace?.invoke("decode $name $ms ms slow")
             } catch (t: Throwable) {
+                trace?.invoke("decode $name failed ${t.javaClass.simpleName} ${android.os.SystemClock.elapsedRealtime() - at} ms")
                 // OutOfMemoryError included: a thumbnail is never worth the process.
                 promise.reject("GEN_ERROR", t.message ?: t.javaClass.simpleName, t)
             }
@@ -311,6 +316,9 @@ class SimpleThumbnailModule(reactContext: ReactApplicationContext) : ReactContex
     companion object {
         /** Reads `smb://` (and anything else media3 can); the app sets it at startup. Null: no smb:// thumbnails. */
         var dataSourceFactory: DataSource.Factory? = null
+
+        /** The app's diagnostics log ([Trace]); the library can't see it. Null: silent. */
+        @JvmStatic var trace: ((String) -> Unit)? = null
 
         private const val TAG = "SimpleThumbnail"
         private const val WINDOW = 1L shl 20
