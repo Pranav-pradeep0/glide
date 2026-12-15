@@ -544,15 +544,22 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             }
             // Within the page first: the next row can be below the screen's edge, and from the whole
             // screen the rail's lowest icon (Settings) is nearer than it.
-            val inPage = pageOf(focused)?.let { FocusFinder.getInstance().findNextFocus(it, focused, direction) }
+            val page = pageOf(focused)
+            val inPage = page?.let { FocusFinder.getInstance().findNextFocus(it, focused, direction) }
             // Down from the page's last row: stay. Passed on, the page's own scroll ran to its end
             // (the room under the last row), hiding the row under Discover's still top with the
             // focus still in it, so the next Up went to its hidden See all.
-            if (inPage == null && from != null && direction == View.FOCUS_DOWN) return true
+            // A row outside any page (View all's chips above its grid) has no "last row": Android moves on.
+            if (inPage == null && page != null && from != null && direction == View.FOCUS_DOWN) return true
             val next = inPage ?: shared ?: return false
             // Into a group the focus isn't in (the rail): the group's rule decides, not a row.
             if (groupOf(next)?.let { !isInside(it, focused) } == true) return false
-            val to = rowOf(next) ?: return false
+            val to = rowOf(next) ?: run {
+                // Out of the page to a view in no row (Home's search above its list): there, or the
+                // list's own scroll takes the key and the focus never leaves it.
+                if (inPage == null && page != null && !isInside(page, next) && (direction != View.FOCUS_UP || !page.canScrollVertically(-1))) { next.requestFocus(direction); return true }
+                return false
+            }
             if (to === from) return false
             val target = posterIn(to) ?: return false
             // The focus listener centres the poster and places the row (watch).

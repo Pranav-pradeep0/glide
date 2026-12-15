@@ -47,8 +47,10 @@ const WheelCard = React.memo(function WheelCard({ item, index, pos }: { item: Me
 
 const Top = React.memo(TvSelectedTop);
 
-export function TvDiscoverWheel({ rows, itemsOf, nameOf, onOpen, onEnd }: {
+export function TvDiscoverWheel({ rows, itemsOf, nameOf, onOpen, onEnd, chips }: {
     rows: Row[];
+    /** Search and the type chips, as the other views have; Up from the first row reaches them. */
+    chips?: React.ReactNode;
     /** A row's loaded titles (empty while loading or failed). */
     itemsOf: (row: Row) => MetaPreview[];
     nameOf: (row: Row) => string;
@@ -88,6 +90,10 @@ export function TvDiscoverWheel({ rows, itemsOf, nameOf, onOpen, onEnd }: {
         }
     }, [pos, lessMotion]);
 
+    // A type chip changed the rows: start the new first row from its first title.
+    const firstRow = rows[0] && rowId(rows[0]);
+    useEffect(() => { cancelAnimation(pos); pos.value = 0; setNav({ row: 0, col: 0 }); }, [firstRow, pos]);
+
     const here = useRef<React.ComponentRef<typeof View>>(null);
     // A target took focus: turn, and give focus back to the card.
     const push = (dRow: number, dCol: number) => () => { turn(dRow, dCol); tvFocus(here); };
@@ -117,6 +123,7 @@ export function TvDiscoverWheel({ rows, itemsOf, nameOf, onOpen, onEnd }: {
     return (
         <View style={StyleSheet.absoluteFill}>
             <Top bind={bind} wheel />
+            {!!chips && <View style={styles.chips}>{chips}</View>}
             {/* One static soft shadow under the selected card's place (a boxShadow, drawn once). */}
             <View pointerEvents="none" style={[styles.shadow, { left: at.x, top: at.y, zIndex: 95 }]} />
             {cards}
@@ -128,9 +135,10 @@ export function TvDiscoverWheel({ rows, itemsOf, nameOf, onOpen, onEnd }: {
             {/* Focus: the card (OK opens it), and a target on each side that turns the wheel. Not
                 accessible={false}: on Android that makes a view unfocusable, so the targets never took focus. */}
             <Touchable ref={here} preferFocus tvFocus="none" scaleTo={1} onPress={() => item && onOpen(item)} accessibilityLabel={item?.name} style={[styles.focus, { left: at.x, top: at.y }]} />
-            <Touchable tvFocus="none" scaleTo={1} onFocus={push(0, -1)} importantForAccessibility="no" style={[styles.target, { left: at.x - 24, top: at.y, width: 24, height: CARD.h }]} />
-            <Touchable tvFocus="none" scaleTo={1} onFocus={push(0, 1)} importantForAccessibility="no" style={[styles.target, { left: at.x + CARD.w, top: at.y, width: 24, height: CARD.h }]} />
-            <Touchable tvFocus="none" scaleTo={1} onFocus={push(-1, 0)} importantForAccessibility="no" style={[styles.target, { left: at.x, top: at.y - 24, width: CARD.w, height: 24 }]} />
+            <Touchable tvFocus="none" scaleTo={1} onFocus={push(0, -1)} importantForAccessibility="no" style={[styles.target, { left: at.x - 24, top: at.y + CARD.h / 2 - 12, width: 24, height: 24 }]} />
+            <Touchable tvFocus="none" scaleTo={1} onFocus={push(0, 1)} importantForAccessibility="no" style={[styles.target, { left: at.x + CARD.w, top: at.y + CARD.h / 2 - 12, width: 24, height: 24 }]} />
+            {/* First row: no target above, so Up goes on to the chips. */}
+            {nav.row > 0 && <Touchable tvFocus="none" scaleTo={1} onFocus={push(-1, 0)} importantForAccessibility="no" style={[styles.target, { left: at.x, top: at.y - 24, width: CARD.w, height: 24 }]} />}
             <Touchable tvFocus="none" scaleTo={1} onFocus={push(1, 0)} importantForAccessibility="no" style={[styles.target, { left: at.x, top: at.y + CARD.h, width: CARD.w, height: 24 }]} />
         </View>
     );
@@ -148,6 +156,7 @@ const styles = StyleSheet.create({
     },
     focus: { position: 'absolute', width: CARD.w, height: CARD.h, zIndex: 200 },
     target: { position: 'absolute', zIndex: 200 },
+    chips: { position: 'absolute', left: 0, right: 0, top: 0, zIndex: 200 },
     // Board: row names at (104, 352) = (24, 352) here.
     names: { position: 'absolute', left: 24, top: 352, gap: 6, width: 220, zIndex: 150 } as { position: 'absolute'; left: number; top: number; gap: number; width: DimensionValue; zIndex: number },
     nameNow: { fontSize: 24, lineHeight: 28, fontWeight: '700', color: '#fff', textShadowColor: 'rgba(0,0,0,0.7)', textShadowRadius: 10 },

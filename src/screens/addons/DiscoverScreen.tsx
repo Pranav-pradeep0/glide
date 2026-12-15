@@ -308,6 +308,7 @@ export default function DiscoverScreen() {
                         nameOf={row => joinMeta(row.catalog.name, sharedNames.has(row.catalog.name) && typeLabel(row.catalog.type))}
                         onOpen={openTitle}
                         onEnd={more}
+                        chips={chipLine}
                     />
                 ) : (
                     <FlashList

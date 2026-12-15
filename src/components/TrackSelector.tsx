@@ -567,8 +567,8 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
                 sub={item.title.toLowerCase() !== language?.toLowerCase() ? item.title : undefined}
                 selected={currentExternalName === item.name}
                 divider={index > 0}
-                disabled={isLoading}
-                onPress={() => handleAddonSubtitle(item)}
+                // Not disabled: a disabled row can't hold focus, which fell to the Built-in tab and chose it.
+                onPress={() => { if (!isLoading) { handleAddonSubtitle(item); } }}
                 renderTrailing={isLoading ? (c => <ActivityIndicator size="small" color={c.text} />) : undefined}
                 accessibilityLabel={item.name}
             />
@@ -586,8 +586,7 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
                 title={item.release || item.name}
                 sub={isSDH ? 'SDH' : undefined}
                 divider={index > 0}
-                disabled={isDownloading}
-                onPress={() => handleDownloadSubtitle(item)}
+                onPress={() => { if (!isDownloading) { handleDownloadSubtitle(item); } }}
                 renderTrailing={c => (isDownloading
                     ? <ActivityIndicator size="small" color={c.text} />
                     : <Feather name="download" size={18} color={c.textSecondary} />)}
