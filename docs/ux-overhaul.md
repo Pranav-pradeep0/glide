@@ -1129,6 +1129,30 @@ choice); still to do with the owner present.
     buffer on the TV raised to 4 MB (chatty had dropped 161 app lines at launch).
   - Note: afb2a84 had committed the player diagnostics by mistake; 359b857 also committed
     `trace.ts`/`GlideNativeModule` `jsProfile` so HEAD builds. All go in the clean-up step.
+
+- **Session 2026-12-15, owner's TV bugs (commits a23eeea, 8ec62bc, 46874b3, f5f932f; proxy deployed):**
+  - Addon "invalid"/unreachable on TV, fine on phone: the home ISP's DNS refuses some hosts
+    (cncverse.dpdns.org; stream host ailok.pe); the phone likely uses Private DNS. 8ec62bc:
+    `net/FallbackDns.kt` (system lookup, then DoH JSON 1.1.1.1 / 8.8.8.8 on UnknownHostException,
+    10 min cache, `GlideNet` log) on RN's OkHttp factory (fetch, images) and the player (now
+    `OkHttpDataSource`, media3-datasource-okhttp 1.11.1; same timeouts, Dalvik User-Agent). Owner:
+    cncverse now adds and plays on the TV. Not covered: RNFS downloads, ISPs that answer a fake IP.
+    flixnest returned HTML (link sent may not be the full one; ask owner); 192.168.1.33:7000 timed out.
+  - Online subtitles listed but never downloaded (phone too): SubDL now answers 403
+    `download_token_required` without a key. 46874b3: proxy route `GET /v1/subdl/download?path=`
+    downloads with the key (deployed); `subtitleDownloadUrl` points there. Owner OK on the TV.
+  - TV ANR on a source switch: focus ping-ponged ~7000 times between the loading screen's Cancel and
+    a 0-width ReactTextView. f5f932f (second Opus review): WaitingScreen's focus start is a wrapper
+    round Cancel; the focus listener stops steering past 30 moves in 500 ms and logs once
+    `focus loop` with a stack (driver still unknown: read that stack if it shows).
+  - Telegram Continue watching pill showed the film year (a23eeea): episode + time left only.
+  - Reference/real out-of-sync external subtitle (on hold since 2026-12-12): tested on the TV with a
+    SubDL file on an HLS stream: listening synced it by itself at 330 s played (+1.1 s, z 6.3), owner
+    confirmed in sync. Reference sync itself still untested (HLS has no readable built-in subtitle).
+  - TV logcat buffer goes back to 64 KB after a TV restart: `adb logcat -G 4M` again.
+  - Not done this session (moved): owner's TV checks of the 2026-12-14 fixes, removing the temp
+    diagnostics, code-review high 3725dd1..HEAD, TV start logo choice. Owner: next session profiles
+    every page on the TV (lags badly) and fixes everything found.
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
