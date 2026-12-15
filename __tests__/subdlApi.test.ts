@@ -15,6 +15,11 @@ jest.mock('@dr.pogodin/react-native-fs', () => ({
     unlink: jest.fn(),
 }));
 
+jest.mock('../src/utils/constants', () => ({
+    ...(jest.requireActual('../src/utils/constants') as object),
+    AI_PROXY_URL: 'https://proxy.test',
+}));
+
 jest.mock('react-native-reanimated', () => ({ __esModule: true, default: { Text: 'Text' } }));
 
 jest.mock('../src/utils/network', () => {
@@ -159,8 +164,10 @@ describe('subdlApi', () => {
     });
 
     it('fetches only https download URLs', () => {
-        expect(subtitleDownloadUrl('/subtitle/1.zip')).toMatch(/^https:\/\/.+\/subtitle\/1\.zip$/);
-        expect(subtitleDownloadUrl('https://dl.subdl.com/a.zip')).toBe('https://dl.subdl.com/a.zip');
+        const proxied = 'https://proxy.test/v1/subdl/download?path=%2Fsubtitle%2F1.zip';
+        expect(subtitleDownloadUrl('/subtitle/1.zip')).toBe(proxied);
+        expect(subtitleDownloadUrl('https://dl.subdl.com/subtitle/1.zip')).toBe(proxied);
+        expect(subtitleDownloadUrl('https://example.com/a.zip')).toBe('https://example.com/a.zip');
         expect(subtitleDownloadUrl('http://dl.subdl.com/a.zip')).toBeNull();
         expect(subtitleDownloadUrl('file:///data/a.zip')).toBeNull();
     });

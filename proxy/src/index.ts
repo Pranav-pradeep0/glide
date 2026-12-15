@@ -179,8 +179,8 @@ async function handleLookup(url: URL, env: Env, lookup: (typeof LOOKUPS)[string]
     }
     logRoute(route, upstream.status);
     // The body is passed through: both APIs report "no match" inside a 200 or 404 JSON body.
-    // SubDL writes our key into every download link (`...zip?api_key=...`). The download
-    // works without it, so take it out rather than hand the key to every client.
+    // SubDL writes our key into every download link (`...zip?api_key=...`). Take it out rather
+    // than hand the key to every client; the app downloads through /v1/subdl/download instead.
     const key = env[lookup.secret];
     const body = (await upstream.text())
         .replaceAll(`?${lookup.keyParam}=${key}`, '')
@@ -189,6 +189,30 @@ async function handleLookup(url: URL, env: Env, lookup: (typeof LOOKUPS)[string]
     return new Response(body, {
         status: upstream.status,
         headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    });
+}
+
+const SUBDL_DOWNLOAD_PATH = /^\/subtitle\/[A-Za-z0-9._-]+\.zip$/;
+
+/** SubDL refuses downloads without a key, so the Worker downloads and streams the zip back. */
+async function handleSubdlDownload(url: URL, env: Env, route: string): Promise<Response> {
+    const path = url.searchParams.get('path') ?? '';
+    if (!SUBDL_DOWNLOAD_PATH.test(path)) {
+        logRoute(route, 400);
+        return err(400, 'Invalid path.');
+    }
+    const upstream = await fetch(`https://dl.subdl.com${path}?api_key=${encodeURIComponent(env.SUBDL_API_KEY)}`, {
+        signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+    });
+    if (upstream.status !== 200) {
+        const status = upstream.status >= 500 ? 502 : upstream.status;
+        logRoute(route, status, upstream.status);
+        await upstream.body?.cancel();
+        return err(status, 'Download refused.');
+    }
+    logRoute(route, 200);
+    return new Response(upstream.body, {
+        headers: { 'content-type': 'application/zip', 'cache-control': 'no-store' },
     });
 }
 
@@ -234,16 +258,17 @@ export default {
         const url = new URL(request.url);
         const lookup = LOOKUPS[url.pathname];
         const route = url.pathname.slice('/v1/'.length);
-        const method = lookup ? 'GET' : 'POST';
+        const download = url.pathname === '/v1/subdl/download';
+        const method = lookup || download ? 'GET' : 'POST';
 
-        if (!lookup && url.pathname !== '/v1/recap' && url.pathname !== '/v1/report') {
+        if (!lookup && !download && url.pathname !== '/v1/recap' && url.pathname !== '/v1/report') {
             return err(404, 'Not found.');
         }
         if (request.method !== method) {
             return err(405, 'Method not allowed.', { allow: method });
         }
 
-        const secret = lookup ? env[lookup.secret] : url.pathname === '/v1/recap' ? env.GROQ_API_KEY : 'none';
+        const secret = download ? env.SUBDL_API_KEY : lookup ? env[lookup.secret] : url.pathname === '/v1/recap' ? env.GROQ_API_KEY : 'none';
         if (!secret) {
             logRoute(route, 502);
             return err(502, 'Service not configured.');
@@ -256,6 +281,9 @@ export default {
         }
 
         try {
+            if (download) {
+                return await handleSubdlDownload(url, env, route);
+            }
             if (lookup) {
                 return await handleLookup(url, env, lookup, route);
             }

@@ -1,7 +1,7 @@
 // src/utils/subdlApi.ts
 
 import { SubtitleCue, SubtitleResult } from '../types';
-import { SUBDL_API_URL, SUBDL_DOWNLOAD_URL } from './constants';
+import { AI_PROXY_URL, SUBDL_API_URL } from './constants';
 import { NativeModules } from 'react-native';
 import * as RNFS from '@dr.pogodin/react-native-fs';
 import { FilenameParser } from './FilenameParser';
@@ -238,10 +238,20 @@ export async function downloadSubtitle(
     );
 }
 
-/** SubDL gives a path on its download host, or a full URL; only https is fetched. */
+/**
+ * SubDL gives a path on its download host, or a full URL; only https is fetched. SubDL needs a
+ * key to download, so its own files go through the proxy, which holds the key.
+ */
 export function subtitleDownloadUrl(downloadUrl: string): string | null {
-    const fullUrl = /^[a-z][a-z0-9+.-]*:/i.test(downloadUrl) ? downloadUrl : `${SUBDL_DOWNLOAD_URL}${downloadUrl}`;
-    return fullUrl.toLowerCase().startsWith('https://') ? fullUrl : null;
+    const isUrl = /^[a-z][a-z0-9+.-]*:/i.test(downloadUrl);
+    if (isUrl && !downloadUrl.toLowerCase().startsWith('https://')) {
+        return null;
+    }
+    const path = isUrl ? /^https:\/\/dl\.subdl\.com(\/[^?#]*)/i.exec(downloadUrl)?.[1] : downloadUrl;
+    if (path === undefined) {
+        return downloadUrl;
+    }
+    return AI_PROXY_URL ? `${AI_PROXY_URL}/v1/subdl/download?path=${encodeURIComponent(path)}` : null;
 }
 
 async function executeSubtitleSearch(

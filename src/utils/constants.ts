@@ -34,9 +34,8 @@ export const AI_PROXY_URL = configuredAiProxyUrl.startsWith('https://') ? config
 // Not on TV (owner, 2026-10-23): Continue watching there is Resume and Start over.
 export const RECAP_AVAILABLE = AI_PROXY_URL.length > 0 && !IS_TV;
 
-// SubDL search goes through the proxy; downloads are public and need no key.
+// SubDL search and downloads go through the proxy, which holds the key (subdlApi.subtitleDownloadUrl).
 export const SUBDL_API_URL = AI_PROXY_URL && `${AI_PROXY_URL}/v1/subdl`;
-export const SUBDL_DOWNLOAD_URL = 'https://dl.subdl.com';
 
 // OMDB (1,000 free requests/day, shared by every install).
 export const OMDB_API_URL = AI_PROXY_URL && `${AI_PROXY_URL}/v1/omdb`;
