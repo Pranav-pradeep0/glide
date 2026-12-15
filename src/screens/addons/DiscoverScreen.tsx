@@ -34,6 +34,7 @@ import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
+const FIRST_PAGES_AT_ONCE = 3;
 /** A row's first page: items, or it didn't answer. Absent while loading. */
 const NO_ITEMS: MetaPreview[] = [];
 type Loaded = { items: MetaPreview[]; ended?: boolean } | { error: true };
@@ -124,15 +125,16 @@ export default function DiscoverScreen() {
     // Each row pages on as the remote or a swipe nears its end (as See all does).
     const pagers = useRef(new Map<string, Pager>());
     const fetching = useRef(new Set<string>());
-    const fetchPage = useCallback((row: Row) => {
+    const fetchPage = useCallback((row: Row, done?: () => void) => {
         const id = rowId(row);
         const pager = pagers.current.get(id);
-        if (!pager || fetching.current.has(id)) { return; }
+        if (!pager || fetching.current.has(id)) { done?.(); return; }
         fetching.current.add(id);
         const signal = abort.current.signal;
         pager.next(signal).then(
             items => {
                 fetching.current.delete(id);
+                done?.();
                 if (pagers.current.get(id) !== pager) { return; }
                 setLoaded(l => {
                     const had = l[id] && 'items' in l[id] ? l[id].items : [];
@@ -141,23 +143,35 @@ export default function DiscoverScreen() {
             },
             e => {
                 fetching.current.delete(id);
+                done?.();
                 if (isAbortError(e) || signal.aborted || pagers.current.get(id) !== pager) { return; }
                 // A later page that failed: the row keeps what it has, and tries again at its end.
                 setLoaded(l => (l[id] && 'items' in l[id] && l[id].items.length > 0 ? l : { ...l, [id]: { error: true } }));
             },
         );
     }, []);
+    // First pages go a few at a time, top rows first: all at once parsed ~16 big answers in one
+    // burst and froze the TV's JS thread for over a second.
+    const queue = useRef<Row[]>([]);
+    const inflight = useRef(0);
+    const pump = useCallback(() => {
+        while (inflight.current < FIRST_PAGES_AT_ONCE && queue.current.length && !abort.current.signal.aborted) {
+            inflight.current += 1;
+            fetchPage(queue.current.shift()!, () => { inflight.current -= 1; pump(); });
+        }
+    }, [fetchPage]);
     const load = useCallback((row: Row) => {
         asked.current.add(rowId(row));
         pagers.current.set(rowId(row), AddonService.pager(row));
-        fetchPage(row);
-    }, [fetchPage]);
+        queue.current.push(row);
+        pump();
+    }, [pump]);
     const more = useCallback((row: Row) => {
         const l = loaded[rowId(row)];
         if (l && 'items' in l && !l.ended) { fetchPage(row); }
     }, [loaded, fetchPage]);
 
-    // Every row's first page at once (cached by the engine, 5.6); the list draws only the rows near
+    // Every row's first page, a few at a time (cached by the engine, 5.6); the list draws only the rows near
     // the screen, so posters are loaded for about as many rows as fit (7.5).
     useEffect(() => {
         rows?.filter(r => !asked.current.has(rowId(r))).forEach(load);

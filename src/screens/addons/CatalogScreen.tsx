@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chip } from '@/components/ui';
 import { Loader } from '@/components/Loader';
 import { EmptyState, ListHeader } from '@/components/VideoRow';
-import { PosterCard, RowError, useOpenTitle } from '@/components/addons/Posters';
+import { DRAW_AHEAD, PosterCard, RowError, useOpenTitle } from '@/components/addons/Posters';
 import { Bones } from '@/components/Skeleton';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService, type Pager } from '@/services/addons/AddonService';
@@ -134,6 +134,7 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
                         maintainVisibleContentPosition={IS_TV ? { disabled: true } : undefined}
                         onScroll={IS_TV ? e => { scrollY.current = e.nativeEvent.contentOffset.y; } : undefined}
                         onLayout={IS_TV ? e => { viewH.current = e.nativeEvent.layout.height; } : undefined}
+                        drawDistance={IS_TV ? DRAW_AHEAD : undefined}
                         data={paged.items}
                         numColumns={COLUMNS}
                         keyExtractor={i => `${i.type}/${i.id}`}

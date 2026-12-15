@@ -234,15 +234,15 @@ export function useTelegramChatChanged(onChange: () => void) {
 }
 
 /** Saved films and those on their way, kept current. */
-export function useTelegramSaves(): TgSave[] {
+export function useTelegramSaves(enabled = true): TgSave[] {
     const [saves, setSaves] = useState<TgSave[]>([]);
     useEffect(() => {
-        if (!TELEGRAM_AVAILABLE) { return; }
+        if (!TELEGRAM_AVAILABLE || !enabled) { return; }
         let live = true;
         TelegramService.saves().then(s => { if (live) { setSaves(s); } }, () => {});
         const sub = DeviceEventEmitter.addListener('GlideTelegramSaves', (l: Omit<TgSave, 'name' | 'duration'>[]) => setSaves(withMeta(l)));
         return () => { live = false; sub.remove(); };
-    }, []);
+    }, [enabled]);
     return saves;
 }
 

@@ -155,7 +155,8 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare, onEndReach
 }
 
 const Gap = () => <View style={{ width: GAP }} />;
-const DRAW_AHEAD = 400;
+/** TV: how far (dp) a list draws past the screen; every tile drawn is a picture decoded in 1 GB. */
+export const DRAW_AHEAD = 400;
 
 /** Grey tiles while a row loads. */
 export function SkeletonRow({ shape = 'poster', bare }: { shape?: PosterShape; bare?: boolean }) {

@@ -209,8 +209,18 @@ export default function SettingsScreen() {
 
     // Null until Telegram has been used here, so the row stays hidden.
     const [telegramBytes, setTelegramBytes] = React.useState<number | null>(null);
-    useFocusEffect(useCallback(() => { TelegramService.cacheSize().then(setTelegramBytes, () => {}); }, []));
-    const telegramSaves = useTelegramSaves();
+    // Only after the first draw: counting starts TDLib and reads the saves, which held the JS thread
+    // for seconds while the page was opening (TV trace, Settings open 2783 ms).
+    const [drawn, setDrawn] = React.useState(false);
+    React.useEffect(() => {
+        const t = requestIdleCallback(() => setDrawn(true), { timeout: 1000 });
+        return () => cancelIdleCallback(t);
+    }, []);
+    useFocusEffect(useCallback(() => {
+        if (!drawn) { return; }
+        TelegramService.cacheSize().then(setTelegramBytes, () => {});
+    }, [drawn]));
+    const telegramSaves = useTelegramSaves(drawn);
     const savedBytes = telegramSaves.reduce((n, x) => n + x.done, 0);
 
     function handleDeleteSaves() {
