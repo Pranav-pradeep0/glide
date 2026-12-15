@@ -127,6 +127,8 @@ function timed<T>(what: string, p: Promise<T>, n?: (r: T) => string): Promise<T>
     return p;
 }
 
+const chatsInFlight = new Map<string, Promise<TgChat[]>>();
+
 export const TelegramService = {
     /** Starts TDLib; `onAuth` gets each later state. Returns the current one and an unsubscribe. */
     start(onAuth: (a: TgAuth) => void) {
@@ -155,7 +157,18 @@ export const TelegramService = {
 
     folders: () => timed('folders', native!.folders(), r => `${r.length} folders`),
     /** In Telegram's order; `folderId` 0: all chats, Saved Messages first. Page by a bigger `limit`. */
-    chats: (limit: number, folderId = 0) => timed(`chats limit ${limit}`, native!.chats(limit, folderId), r => `${r.length} chats`),
+    // One call in flight per (limit, folder): tabs that share it (All, Groups, Private) ask at once.
+    chats: (limit: number, folderId = 0) => {
+        const key = `${limit}:${folderId}`;
+        let p = chatsInFlight.get(key);
+        if (!p) {
+            p = timed(`chats limit ${limit}`, native!.chats(limit, folderId), r => `${r.length} chats`);
+            chatsInFlight.set(key, p);
+            const done = () => { chatsInFlight.delete(key); };
+            p.then(done, done);
+        }
+        return p;
+    },
     /** `file://` of the chat's small photo, or null. */
     chatPhoto: (chatId: number) => native!.chatPhoto(chatId).catch(() => null),
     /** Chat id → its newest video, from the latest 100 across all chats; {} on an error. */

@@ -40,6 +40,12 @@ export type Preview =
     | { status: 'invalid' | 'legacy' | 'notManifest' | 'unreachable' };
 
 const DAY = 24 * 60 * 60_000;
+
+// A dead addon is not asked again for 10 minutes (in memory); Retry ([AddonService.retryAddon]) skips the wait.
+const FAIL_MS = 10 * 60_000;
+const failed = new Map<string, { at: number; error: AddonError }>();
+const failedAt = new Map<string, number>();
+const recentlyFailed = (id: string, what: string) => Date.now() - (failedAt.get(`${what}:${id}`) ?? 0) < FAIL_MS;
 const MAX_MANIFEST = 1024 * 1024;
 
 // Catalogue pages and metas, in memory (5.6). Streams are never cached: debrid links expire.
@@ -114,11 +120,18 @@ export const AddonService = {
         await store.unlock();
         const { addons, urls } = useAddonStore.getState();
         await Promise.all(addons
-            .filter(a => urls[a.id] && (force || Date.now() - a.fetchedAt > DAY))
+            .filter(a => urls[a.id] && (force || (Date.now() - a.fetchedAt > DAY && !recentlyFailed(a.id, 'manifest'))))
             .map(async a => {
                 const m = await fetchManifest(urls[a.id]).catch(() => null);
                 if (m && typeof m !== 'string' && m.id === a.id) { store.updateManifest(a.id, m); }
+                else { failedAt.set(`manifest:${a.id}`, Date.now()); }
             }));
+    },
+
+    /** The user asked again (Retry): forget that this addon failed, so it is tried at once. */
+    retryAddon(id: string): void {
+        failedAt.delete(`manifest:${id}`);
+        failed.delete(id);
     },
 
     async rows(): Promise<Row[]> {
@@ -129,7 +142,14 @@ export const AddonService = {
         const addon = await addonById(row.addonId);
         if (!addon) { return []; }
         const url = resourceUrl(addon.base, 'catalog', row.catalog.type, row.catalog.id, { ...extra });
-        return parseMetas(await cachedJson(url, addon.base, TIMEOUTS.catalog, signal));
+        const bad = failed.get(addon.id);
+        if (bad && Date.now() - bad.at < FAIL_MS) { throw bad.error; }
+        try {
+            return parseMetas(await cachedJson(url, addon.base, TIMEOUTS.catalog, signal));
+        } catch (e) {
+            if (e instanceof AddonError) { failed.set(addon.id, { at: Date.now(), error: e }); }
+            throw e;
+        }
     },
 
     /** Endless paging for a row or See all (5.4); `genre` picks one of the catalogue's genres. */

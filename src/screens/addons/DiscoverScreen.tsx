@@ -164,6 +164,7 @@ export default function DiscoverScreen() {
     }, [rows, load]);
 
     const retry = useCallback((row: Row) => {
+        AddonService.retryAddon(row.addonId);
         setLoaded(l => {
             const next = { ...l };
             delete next[rowId(row)];

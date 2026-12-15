@@ -92,7 +92,7 @@ export function useAlbumVideos(albumTitle: string | null, bucketId?: string, sor
         }
 
         try {
-            const result = await MediaService.getVideosByAlbum(albumTitle || '', refresh, bucketId);
+            const result = await MediaService.getVideosByAlbum(albumTitle || '', false, bucketId);
             setVideos(result);
             if (cacheKey) {
                 albumVideosCache.set(cacheKey, result);
