@@ -261,6 +261,7 @@ describe('a failed play (owner, 2026-12-08): skipped for 2 minutes, then tested 
         const now = Date.now();
         jest.useFakeTimers({ doNotFake: ['Date'] });
         markFailed('https://lim/f/B', 'home', 'lim');
+        jest.advanceTimersByTime(2000); // the throttled notification fires under the fake clock too
         jest.clearAllTimers();
         jest.useRealTimers();
         expect(checkedLinks('home', now + 1000).get('https://lim/f/A')).toMatchObject({ ok: false, refused: true });

@@ -66,25 +66,6 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
     @ReactMethod
     fun traceMem(label: String) = Trace.mem(reactApplicationContext, label)
 
-    /** Test build only: JS sampling profile of a film's start (Hermes .cpuprofile in the app's files). */
-    @ReactMethod
-    fun jsProfile(start: Boolean) {
-        if (!Trace.on) return
-        try {
-            if (start) {
-                com.facebook.hermes.instrumentation.HermesSamplingProfiler.enable()
-                Trace.log("play", "js profile on")
-            } else {
-                val file = java.io.File(reactApplicationContext.getExternalFilesDir(null), "film-" + System.currentTimeMillis() + ".cpuprofile")
-                com.facebook.hermes.instrumentation.HermesSamplingProfiler.dumpSampledTraceToFile(file.path)
-                com.facebook.hermes.instrumentation.HermesSamplingProfiler.disable()
-                Trace.log("play", "js profile saved " + file.path)
-            }
-        } catch (t: Throwable) {
-            Trace.log("play", "js profile error " + t)
-        }
-    }
-
     /** What this device plays well ([VideoCaps]); synchronous: cached by a start-up thread. */
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun videoCaps(): com.facebook.react.bridge.WritableMap = Arguments.makeNativeMap(VideoCaps.get(reactApplicationContext))

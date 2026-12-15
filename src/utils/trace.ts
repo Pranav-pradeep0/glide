@@ -4,7 +4,7 @@ import { AppState, NativeModules } from 'react-native';
  * Test-build diagnostics (Trace.kt): one timeline with the player's lines, in logcat (GlideTrace)
  * and a file on the phone. Nothing in the Play build. `area`: links, speed, rank, play, player…
  */
-const native = NativeModules.GlideNative as { tracing?: boolean; trace?: (area: string, msg: string) => void; jsProfile?: (start: boolean) => void; traceMem?: (name: string) => void } | undefined;
+const native = NativeModules.GlideNative as { tracing?: boolean; trace?: (area: string, msg: string) => void; traceMem?: (name: string) => void } | undefined;
 export const tracing = !!native?.tracing || (__DEV__ && !(typeof process !== 'undefined' && process.env?.JEST_WORKER_ID));
 
 export function trace(area: string, msg: string | (() => string)) {
@@ -14,7 +14,6 @@ export function trace(area: string, msg: string | (() => string)) {
 }
 
 /** Hermes sampling profile of a film's start; saved by the native side on stop. */
-export function jsProfile(start: boolean) { if (tracing) { native?.jsProfile?.(start); } }
 
 /** Four characters from the whole link (FNV-1a, as Trace.kt's): tells apart links that share a host and name. */
 export function tag(url: string): string {

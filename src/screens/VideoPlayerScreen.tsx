@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
-import { jsProfile, mbps, playMark, short, trace } from '@/utils/trace';
+import { mbps, playMark, short, trace } from '@/utils/trace';
 import { joinMeta, prettyTitle } from '@/components/VideoRow';
 import {
     StyleSheet,
@@ -182,25 +182,11 @@ const fileKey = (a: AddonPlayContext) => `${a.addonId}|${a.type}/${a.videoId}|${
 /** Buffering this soon after a seek is the seek's own wait. */
 const SEEK_GRACE_MS = 2_000;
 
-// Temporary diagnostics: when each part of the screen rendered and committed.
-const renderMarks: Array<[string, number]> = [];
-const commitMarks: Array<[string, number]> = [];
-function DrawMark({ n }: { n: string }) {
-    renderMarks.push([n, Date.now()]);
-    React.useLayoutEffect(() => { commitMarks.push([n, Date.now()]); });
-    return null;
-}
-
 // ============================================================================
 // COMPONENT
 // ============================================================================
 
 export default function VideoPlayerScreen({ route }: Props) {
-    // Diagnostics (TV start lag): when this render began; logged below when a draw is slow.
-    const drawAt = useRef(0);
-    drawAt.current = Date.now(); // eslint-disable-line react-hooks/refs
-    renderMarks.length = 0; commitMarks.length = 0;
-    const bodyEndAt = useRef(0);
     const {
         videoPath,
         videoName = 'Video',
@@ -1355,15 +1341,6 @@ export default function VideoPlayerScreen({ route }: Props) {
         const stop = started ? setTimeout(() => clearInterval(id), 10_000) : undefined;
         return () => { clearInterval(id); clearTimeout(stop); };
     }, [started]);
-    // Sampling profile of the start: on at mount, saved 12 s after it started (or on leaving).
-    const profiling = useRef(true);
-    const stopProfile = useCallback(() => { if (profiling.current) { profiling.current = false; jsProfile(false); } }, []);
-    useEffect(() => { jsProfile(true); return stopProfile; }, [stopProfile]);
-    useEffect(() => {
-        if (!started) { return; }
-        const id = setTimeout(stopProfile, 12_000);
-        return () => clearTimeout(id);
-    }, [started, stopProfile]);
     useEffect(() => {
         if (started) {
             trace('play', `STARTED${short(videoPath)} at ${Math.round(player.currentTimeRef.current)}s after ${Math.round((Date.now() - openedAt.current) / 100) / 10}s`);
@@ -1982,51 +1959,9 @@ export default function VideoPlayerScreen({ route }: Props) {
     // RENDER
     // ========================================================================
 
-    // A slow draw holds the JS thread (the loading screen and controls wait): how long the render
-    // took (to layout effects), and to the end of this screen's effects.
-    React.useLayoutEffect(() => {
-        const ms = Date.now() - drawAt.current;
-        if (ms > 100) {
-            trace('play', `player drew in ${ms}ms`);
-            const now = Date.now();
-            const parts: string[] = [`body ${bodyEndAt.current - drawAt.current}`];
-            const add = (k: string, d: number) => { if (d >= 15) { parts.push(`${k} ${d}`); } };
-            const r = renderMarks, c = commitMarks;
-            if (r.length) {
-                add('gap', r[0][1] - bodyEndAt.current);
-                for (let i = 0; i + 1 < r.length; i++) { add(r[i][0], r[i + 1][1] - r[i][1]); }
-                if (c.length) { add('commit', c[0][1] - r[r.length - 1][1]); }
-            }
-            for (let i = 0; i + 1 < c.length; i++) { add(c[i][0] + 'c', c[i + 1][1] - c[i][1]); }
-            if (c.length) { add('tail', now - c[c.length - 1][1]); }
-            trace('play', 'player parts: ' + parts.join(' | '));
-            const was = whyPrev.current, changed: string[] = [];
-            for (const k in whyNow) { if (!was || !Object.is(was[k], whyNow[k])) { changed.push(k); } }
-            trace('play', 'player why: ' + (was ? (changed.join(' ') || '(none of the tracked)') : '(first render)'));
-        }
-        whyPrev.current = whyNow;
-    });
-    useEffect(() => {
-        const ms = Date.now() - drawAt.current;
-        if (ms > 150) { trace('play', `player draw + effects ${ms}ms`); }
-    });
-    const whyPrev = useRef<Record<string, unknown> | null>(null);
-    const whyNow: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(ui.state)) { whyNow['ui.' + k] = v; }
-    for (const [k, v] of Object.entries(player.state)) { whyNow['player.' + k] = v; }
-    for (const [k, v] of Object.entries(settingsHook.settings)) { whyNow['settings.' + k] = v; }
-    Object.entries({
-        orientationLocked, scrubbing, openedFromPlayback, syncPanelType, basePlaybackRate, temporaryHoldRate, nightMode, hapticsEnabled,
-        promptPosition, creditsAt, chapters, picture, cutoutRects, answersSeen, asking, left, stoppedAt, bufferAsk, smoother, upNext,
-        inCredits, skipIndex, skipEarly, skipClosed, upNextEndsAt, controlsShown, loading, started, switching, askNext, waitShown,
-        upNextShown, displayPaused, shouldShowBuffer, streamWaiting, bookmarkTimes, infoLine, displayTitle, effectiveInsets, download, tgSave,
-        hop, refreshing, errorText,
-    }).forEach(([k, v]) => { whyNow['local.' + k] = v; });
-    bodyEndAt.current = Date.now(); // eslint-disable-line react-hooks/refs
     return (
         <PanelBackContext.Provider value={panelBack}>
         <View ref={screenRef} collapsable={false} style={styles.container}>
-            <DrawMark n="Video" />
             {/* Video with gestures */}
             <GestureDetector gesture={loading ? noGesture : gestures.composedGesture}>
                 <View style={styles.video}>
@@ -2082,7 +2017,6 @@ export default function VideoPlayerScreen({ route }: Props) {
 
 
 
-            <DrawMark n="Shake" />
             {shakeEnabled && !IS_TV && (
                 <ShakeDetector
                     onShake={handleShakeAction}
@@ -2094,7 +2028,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="SyncPanel" />
             {/* Floating Sync Panel */}
             {!pipPresentationActive && syncPanelType && (
                 <FloatingSyncPanel
@@ -2113,12 +2046,10 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Bars" />
             {/* Bars follow the controls. A stack entry, so leaving restores the app's own (RootNavigator).
                 None in PiP: the bars are then the library's, which React follows (GlideBaseActivity). */}
             {!isInPipMode && <SystemBars style="light" hidden={!ui.state.controlsVisible} />}
 
-            <DrawMark n="Night" />
             {/* Night Mode Overlay - Sits between video and controls/HUD */}
             {!pipPresentationActive && nightMode && (
                 <View
@@ -2127,7 +2058,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Waiting" />
             {/* Loading: the picture and what is loading, under the controls (board page 2) */}
             {!pipPresentationActive && (waitShown || !!askNext) && !switching && (
                 <WaitingScreen
@@ -2151,7 +2081,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="HUD" />
             {/* HUD indicators: none over the loading screen (it has no controls) */}
             {!pipPresentationActive && !loading && !askNext && (
                 <VideoHUD
@@ -2173,7 +2102,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Controls" />
             {/* Controls - hide in PIP mode. Mounted while hidden so they can fade out. */}
             {!pipPresentationActive && (
                 <PlayerControls
@@ -2242,13 +2170,11 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Haptic" />
             {/* Haptics marks for testers, over the video at all times while haptics play; dev builds only */}
             {__DEV__ && !pipPresentationActive && !ui.state.locked && !IS_TV && playMode === 'with-haptics' && hapticsEnabled && (
                 <HapticMarkButtons onMark={handleHapticMark} right={12 + effectiveInsets.right} />
             )}
 
-            <DrawMark n="Lock" />
             {/* Locked: a tap on the video shows this chip; only the chip unlocks */}
             {!pipPresentationActive && (
                 <LockButton
@@ -2261,7 +2187,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Skip" />
             {!pipPresentationActive && skipIndex >= 0 && skipIndex !== skipClosed && !ui.state.locked && !upNextShown && (controlsShown || skipEarly) && (
                 <SkipChapterButton
                     kind={skips[skipIndex].kind}
@@ -2272,7 +2197,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="UpNext" />
             {/* Under the panels, which close themselves when the next video opens */}
             {!pipPresentationActive && upNextShown && (
                 <UpNextCard
@@ -2288,7 +2212,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Quick" />
             {/* Quick settings panel */}
             {!pipPresentationActive && (
                 <QuickSettingsPanel
@@ -2333,7 +2256,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Playlist" />
             {/* Playlist panel */}
             {!pipPresentationActive && (!isNetworkStream || !!externalVideos) && (
                 <PlaylistPanel
@@ -2349,10 +2271,8 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Portal" />
             {/* Track selectors */}
             <View style={styles.modalPortalWrapper} pointerEvents="box-none">
-                <DrawMark n="TrackA" />
                 {!pipPresentationActive && (
                     <TrackSelector
                         visible={ui.state.audioSelectorOpen}
@@ -2374,7 +2294,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                         onOpenSyncPanel={handleOpenSyncPanel}
                     />
                 )}
-                <DrawMark n="TrackB" />
                 {!pipPresentationActive && (
                     <TrackSelector
                         visible={ui.state.subtitleSelectorOpen}
@@ -2395,13 +2314,11 @@ export default function VideoPlayerScreen({ route }: Props) {
                 )}
             </View>
 
-            <DrawMark n="Subs" />
             {/* Subtitle overlay */}
             {!pipPresentationActive && (
                 <PlayerSubtitleOverlay isLandscape={isLandscape} />
             )}
 
-            <DrawMark n="Bookmarks" />
             {/* Bookmark panel */}
             {!pipPresentationActive && !isNetworkStream && (
                 <BookmarkPanel
@@ -2417,7 +2334,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Chapters" />
             {/* Chapter panel */}
             {!pipPresentationActive && chapters.length > 0 && (
                 <ChapterPanel
@@ -2433,7 +2349,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Recap" />
             {/* AI Recap: mounted throughout, so it fades out */}
             {!pipPresentationActive && !isNetworkStream && (
                 <View style={styles.overlayWrapper} pointerEvents="box-none">
@@ -2453,7 +2368,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 </View>
             )}
 
-            <DrawMark n="Resumed" />
             {/* Resumed: it plays at once; Start over and Recap for a few seconds (board page 2). Under an open panel it hides. */}
             {!pipPresentationActive && !noResume && !recapAsked && resumeModalVisible && started && !upNextShown && !recapVisible && !anyPanelOpen(ui.state) && resumeModalData && (
                 <ResumedCard
@@ -2468,7 +2382,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Switching" />
             {!pipPresentationActive && !!switching && hop && (
                 <SwitchingScreen
                     picture={addon?.background}
@@ -2481,7 +2394,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                     onAllSources={switchSource}
                 />
             )}
-            <DrawMark n="Buffering" />
             {/* Not over the "trying another source" screen: that one is already switching. */}
             {!pipPresentationActive && bufferAsk === 'ask' && !hop && (
                 <BufferingCard
@@ -2494,7 +2406,6 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Error" />
             {!pipPresentationActive && !!player.state.errorText && !hop && !giveUp && !refreshing && (
                 <PlayerErrorCard
                     code={player.state.errorText}
@@ -2512,10 +2423,8 @@ export default function VideoPlayerScreen({ route }: Props) {
                 />
             )}
 
-            <DrawMark n="Snackbar" />
             {/* Above everything, clear of the seek bar and tools row when they show */}
             {!pipPresentationActive && <SnackbarHost bottomOffset={controlsShown ? 96 : 0} />}
-            <DrawMark n="end" />
         </View>
         </PanelBackContext.Provider>
     );

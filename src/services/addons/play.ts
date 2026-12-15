@@ -514,7 +514,10 @@ function headsFirst(ranked: Source[], screen?: number): Source[] {
     return [...heads, ...ranked.filter(s => !heads.includes(s))];
 }
 
-/** §4: every link to try, each quality's best first, not tried yet ([checkLinks]); not-ready ones never (a request could start their download). */
+/** At most this many links tested per title: on the 1 GB TV 80 tests froze the app for seconds. */
+const MAX_CHECKS = 8;
+
+/** §4: up to [MAX_CHECKS] links to try in all, each quality's best first, not tried yet ([checkLinks]); not-ready ones never (a request could start their download). */
 export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string; headers?: Record<string, string> }[] {
     // Unknown sizes count as fitting here: a check is what learns their size. Otherwise a later
     // addon's sources without sizes rank below the first one's, are never checked, and stay there.
@@ -530,7 +533,10 @@ export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string
         .map(q => order.filter(s => s.quality === q));
     const first: Source[] = [];
     for (let i = 0; lanes.some(l => i < l.length); i++) { for (const l of lanes) { if (l[i]) { first.push(l[i]); } } }
-    return [...first, ...order.filter(s => !first.includes(s))].map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
+    // Already tested ones count: each finished test must not make room for another.
+    const done = ranked.filter(s => ctx.checked?.has(s.stream.url!) && !ctx.checked.get(s.stream.url!)!.stale).length;
+    return [...first, ...order.filter(s => !first.includes(s))].slice(0, Math.max(0, MAX_CHECKS - done))
+        .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 
 /**

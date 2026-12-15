@@ -44,6 +44,19 @@ const listeners = new Set<() => void>();
 /** Links whose server the player found can't skip: like a file with no index, for the session. */
 const noSeek = new Set<string>();
 let version = 0;
+/** Listeners (each re-ranks a whole title) hear changes at most this often; the last change always lands. */
+const NOTIFY_MS = 1500;
+let notified = 0;
+let notifyTimer: ReturnType<typeof setTimeout> | undefined;
+function notify() {
+    if (notifyTimer) { return; }
+    notifyTimer = setTimeout(() => {
+        notifyTimer = undefined;
+        notified = Date.now();
+        version += 1;
+        listeners.forEach(l => l());
+    }, Math.max(0, notified + NOTIFY_MS - Date.now()));
+}
 
 export const hostOf = (url: string) => /^[a-z]+:\/\/([^/?#]+)/i.exec(url)?.[1] ?? '';
 /** A playlist's line as a full link (RN's URL can't resolve relative links). */
@@ -117,11 +130,14 @@ async function ask(url: string, headers: Record<string, string> | undefined, sig
     // and often of no stated length, is read).
     // Of no stated length: read only if it names itself text (a playlist or an error page); anything else
     // could be the film, read whole for 15 s (an HLS playlist named otherwise: the player opens it as one).
-    const whole = r.status === 200 && !PLAYLIST.test(type) && (bytes ? bytes > READ_BYTES : !/text|json|xml/i.test(type));
+    // RN's fetch can't stream, so a body over READ_BYTES (a 1 MB playlist froze the TV's JS for 4 s)
+    // is never read: the request is dropped by checkLink's abort, and the link stays unknown.
+    const whole = r.status === 200 && (bytes ? bytes > READ_BYTES : !PLAYLIST.test(type) && !/text|json|xml/i.test(type));
     const read = (r.status === 200 || r.status === 206) && !whole;
     const head = read ? new Uint8Array(await r.arrayBuffer()) : new Uint8Array(0);
     // A refusal's reason (short: a JSON or XML error).
-    const note = r.status === 403 ? (await r.text().catch(() => '')).slice(0, 200) : undefined;
+    const small = Number(r.headers.get('content-length') ?? 0) <= READ_BYTES;
+    const note = r.status === 403 && small ? (await r.text().catch(() => '')).slice(0, 200) : undefined;
     trace('links', () => `  http ${r.status} ${type || '-'} size=${bytes ? `${(bytes / 1e9).toFixed(2)}GB` : '?'} read=${head.length}B in ${Date.now() - t0}ms ${short(url)}${r.url && r.url !== url ? ` -> ${short(r.url)}` : ''}${note ? ` said: ${note.replace(/\s+/g, ' ')}` : ''}`);
     return { status: r.status, type, bytes, head, url: r.url || url, note };
 }
@@ -140,6 +156,7 @@ export async function checkLink(url: string, headers?: Record<string, string>, r
         // A stream: its playlists down to the first piece of video, which is when the picture can start.
         if (a.status < 300 && isDash(a.type, a.head)) { return { ok: true, startMs: Date.now() - t0, stream: 'dash' }; }
         for (let hops = 0; a.status < 300 && isHls(a.type, a.head) && hops < 3; hops++) {
+            if (!a.head.length) { return {}; } // too big to read: not judged
             const next = nextInPlaylist(asText(a.head), a.url);
             if (!next) { return { ok: false }; }
             facts = { quality: next.quality ?? facts.quality, codec: next.codec ?? facts.codec, bitrate: next.bw || facts.bitrate };
@@ -239,8 +256,7 @@ export function markFailed(url: string, net: string, host?: string) {
     const nets = new Set([net, ...[...results.keys()].map(k => k.slice(0, k.indexOf(' ')))]);
     for (const n of nets) { results.set(keyOf(n, url), { ok: false, refused: true, at: now }); }
     if (host) { blockHost(host); }
-    version += 1;
-    listeners.forEach(l => l());
+    notify();
 }
 
 /** Forgets these links' results on every connection: the user asked for them to be tested again. */
@@ -248,16 +264,14 @@ export function forgetLinks(urls: string[]) {
     trace('links', `forget ${urls.map(short).join(', ')}`);
     const drop = new Set(urls);
     for (const key of [...results.keys()]) { if (drop.has(key.slice(key.indexOf(' ') + 1))) { results.delete(key); } }
-    version += 1;
-    listeners.forEach(l => l());
+    notify();
 }
 
 /** The player found this link's server sends the whole file when asked to start partway. */
 export function markNoSeek(url: string) {
     trace('links', `can't skip: ${short(url)}`);
     noSeek.add(url);
-    version += 1;
-    listeners.forEach(l => l());
+    notify();
 }
 
 /** Tries these links on this connection (each once, in this order) in the background; listeners hear each result. */
@@ -299,11 +313,18 @@ function next() {
             trace('links', () => `CHECK ${short(url)}: ${c.ok === undefined ? 'unknown' : c.ok ? `ok first video ${c.startMs}ms ${c.quality ?? ''} ${c.codec ?? ''}${c.hdr ? ' HDR' : ''} ${c.bytes ? `${(c.bytes / 1e9).toFixed(2)}GB` : ''} audio=${c.audio?.join(',') ?? '?'}${c.minutes ? ` ${Math.round(c.minutes)}min` : ''}${c.noIndex ? ' NO INDEX' : ''}${c.bitrate ? ` bitrate=${mbps(c.bitrate / 8)}` : ''}` : c.refused ? 'REFUSED (tested again in 2 min)' : 'DEAD'}`);
             // A new result, a new time: a re-test after a refusal starts its own wait.
             results.set(key, { ...c, at: Date.now() });
-            version += 1;
-            listeners.forEach(l => l());
+            notify();
             next();
         });
     }
+}
+
+/** The page that asked is gone: its tests still waiting are dropped (running ones finish). */
+export function cancelWaiting() {
+    if (!queue.length) { return; }
+    trace('links', `dropped ${queue.length} waiting checks`);
+    for (const j of queue) { pending.delete(j.key); }
+    queue.length = 0;
 }
 
 export const LinkChecks = {

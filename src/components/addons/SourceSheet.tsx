@@ -12,7 +12,7 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { checkedLinks, checkLinks, forgetLinks } from '@/services/addons/linkCheck';
+import { cancelWaiting, checkedLinks, checkLinks, forgetLinks } from '@/services/addons/linkCheck';
 import { useIsFocused } from '@react-navigation/native';
 import { useAddonStore } from '@/store/addonStore';
 import {
@@ -99,14 +99,16 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
 
     // Every link gets tried, best first, so dead ones and wrong labels show before a tap; each once.
     // Data saver too: testing only 3 left a quality on one slow copy, and 80 tests read ~5 MB.
+    const focused = useIsFocused();
     useEffect(() => {
-        if (answers && ranking && !isChannel(meta)) {
+        if (focused && answers && ranking && !isChannel(meta)) {
             checkLinks(linksToCheck(answers, ranking), ranking.network ?? '');
         }
-    }, [answers, ranking, meta]);
+    }, [focused, answers, ranking, meta]);
+    // Left (the player, another page) or closed: tests still waiting are dropped; back, the effect above asks again.
+    useEffect(() => cancelWaiting, [focused]);
     // Left open: results past their keep time are tested again, checked each minute while the page
     // shows (owner, 2026-12-08: a page left open showed links that may have stopped working).
-    const focused = useIsFocused();
     useEffect(() => {
         if (!focused || !answers || !ranking || isChannel(meta)) { return; }
         const t = setInterval(() => {
