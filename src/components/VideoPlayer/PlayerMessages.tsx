@@ -88,8 +88,11 @@ interface WaitingProps {
  */
 export function WaitingScreen({ picture, title, source, resuming, slow, onAllSources, onCancel, instant, ask, hidden }: WaitingProps) {
     const ref = useRef<HostInstance>(null);
+    const cancelRef = useRef<HostInstance>(null);
     // TV: the remote goes to its buttons while it shows (Back is the screen's); asking, the X too.
-    useTvFocusScope(ref, IS_TV && (!!onCancel || (slow && !!onAllSources) || !!ask));
+    // Focus starts on Cancel, not the whole screen: the screen as start once ping-ponged focus
+    // between Cancel and a line of text until Android closed the app (2026-12-15).
+    useTvFocusScope(ref, IS_TV && (!!onCancel || (slow && !!onAllSources) || !!ask), cancelRef);
     useEffect(() => { if (ask) { AccessibilityInfo.announceForAccessibility(`Previously selected source doesn't work. Switch to ${ask.next}?`); } }, [ask?.next]); // eslint-disable-line react-hooks/exhaustive-deps
     // Loading and Resuming are the same screen with a different first word, so one turns into the
     // other without anything moving. Phone: the title sits at the centre and the rest hangs off it.
@@ -114,7 +117,7 @@ export function WaitingScreen({ picture, title, source, resuming, slow, onAllSou
             ) : (
                 <View style={[styles.row, styles.rowGap]} pointerEvents="box-none">
                     <ActivityIndicator size="small" color={colors.text} />
-                    {onCancel && <Button label="Cancel" onPress={onCancel} onPlayer />}
+                    {onCancel && <View ref={cancelRef} collapsable={false}><Button label="Cancel" onPress={onCancel} onPlayer /></View>}
                 </View>
             )}
             {!ask && slow && onAllSources && (

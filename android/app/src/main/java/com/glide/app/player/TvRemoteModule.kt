@@ -75,6 +75,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private const val FOCUS_RETRY_MS = 40L
         /** Focus within this long of a direction key going down is the viewer's choice. */
         private const val CHOSEN_MS = 150L
+        /** More focus moves than a held D-pad key makes (~20 a second) is a loop: see the focus listener. */
+        private const val LOOP_MS = 500L
+        private const val LOOP_MAX = 30
         /** A new page can take a while to draw on a 1 GB TV: 2 s. */
         private const val PAGE_TRIES = 50
         /** How long (x FOCUS_RETRY_MS) a page entry waits for the page's start before its top: 0.4 s. */
@@ -219,6 +222,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private val pageStarts = ArrayList<WeakReference<View>>()
         /** When a D-pad direction key last went down, and the view focus moved to because of it: the viewer's choice. */
         private var keyAt = 0L
+        private var loopFrom = 0L
+        private var loopMoves = 0
         private var chosen: WeakReference<View>? = null
 
         /** The newest page start still on screen (not in [exclude]: an old tab's), else null. */
@@ -694,6 +699,23 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
          */
         fun watch(decor: View) {
             decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
+                // JS hears where focus ended, whatever happens below (posted: once per burst).
+                if (!syncPosted) {
+                    syncPosted = true
+                    decor.post {
+                        syncPosted = false
+                        emitId(FOCUS_EVENT, decor.findFocus()?.id ?: View.NO_ID)
+                    }
+                }
+                // Two pulls fighting over focus froze the TV until Android closed the app (2026-12-15:
+                // the loading screen's Cancel <-> a text, ~7000 moves in 10 s). Past LOOP_MAX moves in
+                // LOOP_MS, nothing here steers until the window ends; the first time, who moved it.
+                val t = SystemClock.uptimeMillis()
+                if (t - loopFrom > LOOP_MS) { loopFrom = t; loopMoves = 0 }
+                if (++loopMoves > LOOP_MAX) {
+                    if (loopMoves == LOOP_MAX + 1) Log.w(NAME, "focus loop: not steering for ${LOOP_MS} ms", Throwable())
+                    return@addOnGlobalFocusChangeListener
+                }
                 // Posters only: See all is reached by Up, never the place a row is entered at.
                 now?.let { v -> rowOf(v)?.let { if (scrollerOf(v, it) != null) lastInRow[it.id] = WeakReference(v) } }
                 val rail = railView(decor)
@@ -761,13 +783,6 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     if (!own(page)) decor.restoreDefaultFocus()
                 } else if (redirect != null) {
                     decor.post { if (decor.findFocus() === now) own(redirect) }
-                }
-                if (!syncPosted) {
-                    syncPosted = true
-                    decor.post {
-                        syncPosted = false
-                        emitId(FOCUS_EVENT, decor.findFocus()?.id ?: View.NO_ID)
-                    }
                 }
             }
         }
