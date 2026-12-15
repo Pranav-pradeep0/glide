@@ -517,11 +517,15 @@ function ChatsPage({ tab, recent, version, onScreen, focusFirst }: {
         if (chats && !counting && more && shown.length < ENOUGH) { setLimit(n => n + CHATS_PAGE); }
     }, [chats, counting, more, shown.length]);
     const resuming = tab === ALL && resume.length > 0;
-    const cards = useMemo(() => resume.map((e): ContinueItem => ({
-        key: e.videoPath, name: prettyTitle(e.videoName).title,
-        line: joinMeta(prettyTitle(e.videoName).detail, timeLabel(e.duration, e.lastPausedPosition)),
-        progress: progressOf(e.duration, e.lastPausedPosition), videoPath: e.videoPath, frameMs: e.stopFrameMs,
-    })), [resume]);
+    const cards = useMemo(() => resume.map((e): ContinueItem => {
+        const { title, detail } = prettyTitle(e.videoName);
+        return {
+            // The pill says the episode and time left ("S1 E2 · 6 min left"), never a film's year.
+            key: e.videoPath, name: title,
+            line: joinMeta(detail && !/^\d+$/.test(detail) ? detail : undefined, timeLabel(e.duration, e.lastPausedPosition)),
+            progress: progressOf(e.duration, e.lastPausedPosition), videoPath: e.videoPath, frameMs: e.stopFrameMs,
+        };
+    }), [resume]);
     const openResume = useCallback((key: string) => {
         const e = resume.find(x => x.videoPath === key);
         if (e) { NavigationService.handleVideoNavigation(navigation, e.videoPath, replayParams(e)); }
