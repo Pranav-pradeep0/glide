@@ -1,7 +1,7 @@
 // The play record and measured speed (docs/ux-overhaul.md §5, §4.2 check 4). Local only.
 import { mbps, trace, traceChange } from '@/utils/trace';
 import { createMMKV } from 'react-native-mmkv';
-import { network, videoCaps, type Network } from '@/native/GlideNative';
+import { LOW_MEMORY, network, videoCaps, type Network } from '@/native/GlideNative';
 import { useAddonStore } from '@/store/addonStore';
 import { IS_TV } from '@/utils/tv';
 import { checkedLinks } from './linkCheck';
@@ -99,7 +99,7 @@ export function rankContext(meta: { type: string; id: string; runtime?: string }
         // so a film's own copies (most of its sources) come first. Not the phone's language: that put
         // English copies of a Hindi film first (owner, 2026-12-05).
         language: useAddonStore.getState().recommendLanguage ?? undefined,
-        deviceProblem: s => deviceProblem(caps, s),
+        deviceProblem: s => deviceProblem(caps, s, LOW_MEMORY),
         hdr: caps?.hdr,
         // Unknown length: a typical one, so size still says what the connection can carry.
         runtimeMin: runtimeMinutes(meta.runtime) ?? (meta.type === 'movie' ? 120 : 45),

@@ -277,7 +277,9 @@ describe('what the file really is beats its label (Dune: Part Two, 2026-12-05)',
 
     it('a dub in another language goes after the user\'s language, even at a lower quality', () => {
         const a = answer(['1080p dub', 'Film 1080p Hindi dub audio 💾 1.4 GB'], ['720p english', 'Film 720p English 💾 1 GB']);
-        expect(bestSource([a], { language: 'en' })!.stream.name).toBe('720p english');
+        // Both tested and working: the ranking decides (untested, Play takes addon order).
+        const checked = new Map(urls(a).map(u => [u, { ok: true, startMs: 500 }]));
+        expect(bestSource([a], { language: 'en', checked })!.stream.name).toBe('720p english');
     });
 
     it("none in the user's language (an Indian film): quality first, an unlabeled copy only wins ties", () => {

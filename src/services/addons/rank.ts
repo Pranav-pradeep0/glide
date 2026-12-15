@@ -190,14 +190,16 @@ const HEIGHT: Record<string, number> = { '4K': 2160, '1440p': 1440, '1080p': 108
 /**
  * §4.1 "device can't play it well", from what the device reports ([VideoCaps]); undefined when it
  * can or the label doesn't say. Unknown codec: the better of HEVC and H.264. AV1 also has Glide's
- * own software decoder, fine up to 1080p, never at 4K. The words are the board's (§12.8 page 5).
+ * own software decoder, fine up to 1080p, never at 4K, and not on a low-memory device without AV1 hardware. The words are the board's (§12.8 page 5).
  */
-export function deviceProblem(caps: VideoCaps | null, s: Source): string | undefined {
+export function deviceProblem(caps: VideoCaps | null, s: Source, lowMemory = false): string | undefined {
     if (!caps) { return undefined; }
     if (s.tags.includes('DV') && !s.tags.includes('HDR') && !caps.dv) { return 'Dolby Vision not supported'; }
     const need = HEIGHT[s.quality];
     if (!need) { return undefined; }
     const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
+    // No AV1 hardware on a low-memory device: the software decoder failed even at 1080p (1 GB TV, 10-bit).
+    if (codec === 'AV1' && caps.av1 === 0 && lowMemory) { return `${s.quality} AV1 not supported`; }
     const has = codec === 'AV1' ? Math.max(caps.av1, 1080) : codec === 'HEVC' ? caps.hevc : codec === 'H.264' ? caps.avc : Math.max(caps.hevc, caps.avc);
     if (has < need) { return `${s.quality}${codec ? ` ${codec}` : ''} not supported`; }
     // 10-bit (labelled, or HDR, which is 10-bit): only decoders listing that profile. Unknown codec:

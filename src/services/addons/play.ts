@@ -514,16 +514,25 @@ function headsFirst(ranked: Source[], screen?: number): Source[] {
     return [...heads, ...ranked.filter(s => !heads.includes(s))];
 }
 
-/** At most this many links tested per title: on the 1 GB TV 80 tests froze the app for seconds. */
-const MAX_CHECKS = 8;
+/**
+ * Play's pick before any test: the first source in addon order (the user's addon order, then the
+ * addon's own) the device can play: not ruled out ([rankSources]), not above the screen, not dead.
+ * Known index-less ones are ruled out already.
+ */
+function firstPlayable(play: Source[], ranked: Source[], ctx: RankContext): Source | undefined {
+    const ok = new Set(ranked);
+    return play.find(s => ok.has(s) && !aboveScreen(s, ctx.screen) && !untrusted(s, ctx));
+}
 
-/** §4: up to [MAX_CHECKS] links to try in all, each quality's best first, not tried yet ([checkLinks]); not-ready ones never (a request could start their download). */
+/** §4: every link the device can play, not tried yet ([checkLinks]): Play's pick first, then each quality's best first; the rest never (not ready: a request could start their download). */
 export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string; headers?: Record<string, string> }[] {
     // Unknown sizes count as fitting here: a check is what learns their size. Otherwise a later
     // addon's sources without sizes rank below the first one's, are never checked, and stay there.
-    const { ranked } = rankSources(playable(answers, ctx).play, { ...ctx, unknownFits: true });
+    const { play } = playable(answers, ctx);
+    const { ranked } = rankSources(play, { ...ctx, unknownFits: true });
     // Past its own expiry: no request needed to know.
-    const order = headsFirst(ranked.filter(s => !dead(s, ctx)), ctx.screen)
+    const pick = firstPlayable(play, ranked, ctx);
+    const order = headsFirst(ranked.filter(s => !dead(s, ctx) && !aboveScreen(s, ctx.screen)), ctx.screen)
         .filter(s => s.ready !== false && (!ctx.checked?.has(s.stream.url!) || ctx.checked.get(s.stream.url!)!.stale));
     // Recommended's rows still without a copy that works and fits go first, one copy per row in turn,
     // so each row fills in within a few tests, not after a slow server's whole list (Love Actually's
@@ -531,18 +540,23 @@ export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string
     const works = (s: Source) => startsInTime(ctx.checked?.get(s.stream.url!)) && fitOf(s, ctx) < 2;
     const lanes = (ctx.rows ?? PHONE_ROWS).filter(q => !ranked.some(s => s.quality === q && works(s)))
         .map(q => order.filter(s => s.quality === q));
-    const first: Source[] = [];
-    for (let i = 0; lanes.some(l => i < l.length); i++) { for (const l of lanes) { if (l[i]) { first.push(l[i]); } } }
-    // Already tested ones count: each finished test must not make room for another.
-    const done = ranked.filter(s => ctx.checked?.has(s.stream.url!) && !ctx.checked.get(s.stream.url!)!.stale).length;
-    return [...first, ...order.filter(s => !first.includes(s))].slice(0, Math.max(0, MAX_CHECKS - done))
+    const first: Source[] = order.filter(s => s === pick);
+    for (let i = 0; lanes.some(l => i < l.length); i++) { for (const l of lanes) { if (l[i] && !first.includes(l[i])) { first.push(l[i]); } } }
+    return [...first, ...order.filter(s => !first.includes(s))]
         .map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
+}
+
+/** Test progress for the list's status line: of the sources [linksToCheck] would ever test, how many have a result. */
+export function checkProgress(answers: Answer[], ctx: RankContext): { done: number; total: number } {
+    const { play } = playable(answers, ctx);
+    const all = rankSources(play, { ...ctx, unknownFits: true }).ranked.filter(s => !aboveScreen(s, ctx.screen) && s.ready !== false);
+    return { done: all.filter(s => dead(s, ctx) || ctx.checked?.has(s.stream.url!)).length, total: all.length };
 }
 
 /**
  * A film's Play (S5), once one addon has answered: what the list shows first ([picks]): last time's
  * link while it can play, else Recommended's first row (tested, held while it stays good). Until
- * one is tested: the top-ranked, as the user pressed Play. Every source ruled out (all not ready,
+ * one is tested: the first in addon order the device can play ([firstPlayable]). Every source ruled out (all not ready,
  * all too heavy): the addons' first one. `held`: the list's, shared ([useSources]).
  */
 export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: LastUsed, held?: Map<string, string>): Source | null {
@@ -552,15 +566,15 @@ export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: Last
     const { play, ranked, usable, trusted, recommended, beat } = picks(answers, last, ctx, held);
     // The first row that works and fits (owner, 2026-12-08); none fits: the first that works. No row
     // has one (still testing, or the working copies are at other qualities): a copy that started in
-    // time, one that fits first; else the top-ranked.
+    // time, one that fits first; else [firstPlayable].
     const works = (s: Source) => startsInTime(ctx.checked?.get(s.stream.url!));
     const tested = trusted.find(s => works(s) && fitOf(s, ctx) < 2) ?? trusted.find(works);
-    const best = usable ?? recommended.find(p => fitOf(p, ctx) < 2) ?? recommended[0] ?? tested ?? ranked[0];
+    const best = usable ?? recommended.find(p => fitOf(p, ctx) < 2) ?? recommended[0] ?? tested ?? firstPlayable(play, ranked, ctx) ?? ranked[0];
     const out = best ?? play.find(s => !noIndex(s, ctx)) ?? play[0] ?? null;
-    traceChange('play', 'best', () => `Play picks ${out ? traceSource(out, ctx) : 'nothing'} (${usable ? 'last played' : recommended[0] ? 'Recommended' : tested ? 'tested, outside the rows' : best ? 'nothing tested yet: top ranked' : 'every source ruled out: the first listed'})`);
+    traceChange('play', 'best', () => `Play picks ${out ? traceSource(out, ctx) : 'nothing'} (${usable ? 'last played' : recommended[0] ? 'Recommended' : tested ? 'tested, outside the rows' : best ? 'nothing tested yet: addon order' : 'every source ruled out: the first listed'})`);
     traceChange('rank', 'pick', () => `pick ${out ? short(out.stream.url) : 'none'} of ${play.length}: top 3 ranked`
         + ranked.slice(0, 3).map((x, i) => `\n  ${i + 1}. ${traceSource(x, ctx)}${beat[i] ? ` (ahead on ${beat[i]})` : ''}`).join('')
-        + (out && out !== ranked[0] ? `\n  not the top ranked: ${usable ? 'last played' : 'tested / held pick'}` : ''));
+        + (out && out !== ranked[0] ? `\n  not the top ranked: ${usable ? 'last played' : recommended[0] || tested ? 'tested / held pick' : 'addon order, untested'}` : ''));
     return out;
 }
 

@@ -2,7 +2,7 @@
 // asked at once, Recommended, quality tabs, every source by addon in one row layout, Stop and Retry,
 // "Open in another app". Inline under a film's Play on phones, a sheet for an episode; on TV the
 // sheet is the "Choose a source" panel at the right, for films too.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -16,7 +16,7 @@ import { cancelWaiting, checkedLinks, checkLinks, forgetLinks } from '@/services
 import { useIsFocused } from '@react-navigation/native';
 import { useAddonStore } from '@/store/addonStore';
 import {
-    autoPick, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
+    autoPick, checkProgress, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
 } from '@/services/addons/play';
 import { allExpired, type RankContext } from '@/services/addons/rank';
 import { trace } from '@/utils/trace';
@@ -206,6 +206,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
+    const progress = useMemo(() => (answers && ranking && !live && !waiting ? checkProgress(answers, ranking) : undefined), [answers, ranking, live, waiting]);
     // Recommended v2 (board, 2026-12-08): a fixed row per quality from the start, so people see it
     // while addons answer (owner); a row waits while addons answer or a copy at its quality is still
     // untried (every untried one is queued for its test: [linksToCheck]), else "No working source found".
@@ -260,6 +261,12 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                         {answers ? `${view.answered} of ${view.asked} addons answered` : 'Finding sources…'}
                     </Text>
                     {!!answers && <Button label="Stop" onPress={onStop} />}
+                </View>
+            )}
+            {!!progress && progress.done < progress.total && (
+                <View style={styles.status}>
+                    <ActivityIndicator size="small" color={colors.text} />
+                    <Text style={[type.body, styles.flex, { color: colors.textSecondary }]}>{`${progress.done} of ${progress.total} sources checked`}</Text>
                 </View>
             )}
             {!live && view.lastPlayed && (

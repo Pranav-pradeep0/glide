@@ -10,8 +10,8 @@ import {
     features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
-import { UHD_TV_ROWS } from '../../src/services/addons/rank';
-import { describe as describeSource } from '../../src/services/addons/streams';
+import { deviceProblem, UHD_TV_ROWS } from '../../src/services/addons/rank';
+import { describe as describeSource, type Source } from '../../src/services/addons/streams';
 
 /** These links were tried and brought video in a second. */
 const quick = (...urls: string[]) => ({ checked: new Map(urls.map(u => [u, { ok: true, startMs: 1000 }])) });
@@ -322,11 +322,27 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(bestSource(all, noSeek, { addonId: 'a', url: 'https://1' } as never)?.stream.url).toBe('https://5');
     });
 
+    it('Play before any test: skips AV1 on a low-memory device without AV1 hardware, and a source known index-less; takes the next in addon order', () => {
+        const caps = { avc: 1080, hevc: 1080, vp9: 1080, av1: 0, dv: false, hdr: false };
+        const answers = [done('a', [
+            stream('https://a/av1', { name: '1080p AV1' }),
+            stream('https://a/noidx', { name: '1080p' }),
+            stream('https://a/ok', { name: '720p' }),
+        ])];
+        const rank = { deviceProblem: (x: Source) => deviceProblem(caps, x, true), checked: new Map<string, object>([['https://a/noidx', { ok: true, startMs: 500, noIndex: true }]]) };
+        expect(bestSource(answers, rank as never)?.stream.url).toBe('https://a/ok');
+        // Phones with enough memory keep the software decoder.
+        expect(bestSource(answers, { deviceProblem: (x: Source) => deviceProblem(caps, x, false) })?.stream.url).toBe('https://a/av1');
+        // Every playable one is tested, not just 8.
+        const many = [done('a', Array.from({ length: 12 }, (_, i) => stream('https://m/' + i, { name: '720p' })))];
+        expect(linksToCheck(many, {}).length).toBe(12);
+    });
+
     it('tests: rows still empty first, one copy per row in turn; a row that works waits behind them', () => {
         const a720 = src('https://6', '720p', 'Film.720p.WEB 💾 700 MB');
         const list = [done('a', [best.stream, big.stream, small.stream, a720.stream, sd.stream].map(st => ({ ...st })))];
-        // Nothing tested: 1080p, 720p, SD heads, then each row's next copy.
-        expect(linksToCheck(list, {}).map(l => l.url)).toEqual(['https://2', 'https://3', 'https://4', 'https://1', 'https://6']);
+        // Nothing tested: Play's pick (first in addon order) first, then the heads, then the rest.
+        expect(linksToCheck(list, {}).map(l => l.url)).toEqual(['https://1', 'https://2', 'https://3', 'https://4', 'https://6']);
         // 1080p works: 720p's copies come before 1080p's spare one.
         expect(linksToCheck(list, tried({ 'https://1': 900, 'https://4': 900 })).map(l => l.url)).toEqual(['https://3', 'https://6', 'https://2']);
     });
@@ -506,9 +522,11 @@ describe('Continue watching (8.4)', () => {
 });
 
 describe("a film's page (S5 with its sources inline)", () => {
-    it('Play uses the top-ranked source, else the first when every one is ruled out, once any answered', () => {
+    it('Play uses the first source in addon order the device can play before any test, else the first when every one is ruled out, once any answered', () => {
         const answers = [done('a', [stream('https://a/1', { name: '720p' }), stream('https://a/2', { name: '1080p' })]), loading('b')];
-        expect(bestSource(answers)?.stream.url).toBe('https://a/2');
+        expect(bestSource(answers)?.stream.url).toBe('https://a/1');
+        // Tested and working: the best of those.
+        expect(bestSource(answers, { checked: new Map([['https://a/2', { ok: true, startMs: 500 }]]) })?.stream.url).toBe('https://a/2');
         expect(bestSource(answers, { deviceProblem: s => (s.quality === '1080p' ? 'Too heavy' : undefined) })?.stream.url).toBe('https://a/1');
         expect(bestSource(answers, { deviceProblem: () => 'Too heavy' })?.stream.url).toBe('https://a/1');
         expect(bestSource([loading('a')])).toBeNull();
