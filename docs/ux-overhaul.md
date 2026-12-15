@@ -1153,6 +1153,39 @@ choice); still to do with the owner present.
   - Not done this session (moved): owner's TV checks of the 2026-12-14 fixes, removing the temp
     diagnostics, code-review high 3725dd1..HEAD, TV start logo choice. Owner: next session profiles
     every page on the TV (lags badly) and fixes everything found.
+
+- **Session 2026-12-15 (later), diagnostics + first lag fixes (commits ffe6700..4b34127; owner walked the TV twice):**
+  - Permanent test-build logs (ffe6700), one tag per area in trace.log / logcat GlideTrace: `start`
+    (milestones + summary), `screen` (route open to 2nd frame, slow > 300 ms, + `mem`), `keys` (D-pad
+    to next frame, only > 100 ms), `jank` (JS stall > 200 ms with screen; main thread > 250 ms),
+    `mem` (per screen, onTrimMemory), `addons` (every request: host#tag kind ms bytes status), `img`
+    (RN OkHttp slow/failed, includes link-check requests), `thumbs`, `tg`, `smb`, `home`, `rank`
+    (pick: top 3 + deciding check; switch from/to), `player` (open timeline, slow panels/controls),
+    `focus` (loop, Android's rail pick, text took focus). JS CPU profile from adb, any screen:
+    `am broadcast -a com.glide.PROFILE -p com.glide.player.test --ez start true|false` -> files dir
+    `profile-*.cpuprofile`. Temp diagnostics removed (player DrawMark/parts/why, per-film jsProfile,
+    tv-key/tv-focus lines); TvRemoteModule no longer needs strip-tv-logs.py.
+  - Fixed: link tests stop when the title is left (cancelWaiting), oversized playlists not read,
+    re-rank notify throttled 1.5 s (dbb9515); film open no longer rescans the library, Telegram chat
+    list asked once, failed addons skipped 10 min (5930964); owner's test model (f1eebd6: Play's
+    pre-test pick = addons' first the device can play, every playable source tested while the title
+    shows, AV1 ruled out on low-memory no-AV1 devices, "N of M sources checked" line); View all draws
+    400 dp ahead on TV, Discover first pages 3 at a time, Settings Telegram cache counted after draw
+    (1cd4491); TV focus: View all chips -> posters, Home list -> search, online subtitle keeps its tab,
+    wheel view gets Search/type chips (2b09872, second Opus review); focus-loop ANR root: a plain
+    ReactTextView took focus and its ExploreByTouchHelper re-requested focus recursively -> now made
+    unfocusable in the focus listener (4b34127, NOT yet reviewed/installed).
+  - Owner's second walk (build 2b09872) still bad: Title page froze ~3.8 s every ~4.3 s (63 stalls,
+    179 s blocked): each throttled re-rank of 117 sources costs ~4 s on the TV (describe/buildSources
+    regex per source, several consumers each re-rank; checkProgress added another). Dolby Vision+HDR
+    (HdHub 29 GB, needs 26 Mbps) auto-picked: owner says the TV supports neither DV nor HDR (VideoCaps
+    says HDR yes: wrong for this TV), and the pre-test pick ignores the connection (fit). Index-less
+    files still played (Media3 `seekable=false` at first frame, 3 times; the 64 KB check said fine;
+    the player marks no-seek only on source_no_ranges). Progress line misplaced: owner wants the top
+    "N of M addons answered" kept and a per-quality "N of M checked" on each Recommended row. Wheel
+    chips too high, no top padding. Discover once 3.1 s open; one key 10 s (during a freeze).
+  - Owner (end of session): considering removing Recommended entirely or refactoring the whole
+    recommendation system; it has been a pain. Decide that first next session.
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
