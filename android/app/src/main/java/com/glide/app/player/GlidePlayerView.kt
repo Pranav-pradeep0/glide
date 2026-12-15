@@ -52,7 +52,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import com.glide.app.net.FallbackDns
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
@@ -1201,17 +1202,22 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
         val wakeMode = if (isLocalUri(uri)) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK
 
-        // Cross-protocol redirects are off by default, so an http link answered with a
-        // redirect to https failed to open.
-        val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+        // Cross-protocol redirects (http to https) are followed, or such a link failed to open.
+        // A live channel has no debrid link to wait for: a dead feed should fail in seconds.
+        val timeout = if (liveSource) LIVE_TIMEOUT_MS else AddonSource.TIMEOUT_MS
+        val client = if (addonSource) {
+            FallbackDns.playerClient.newBuilder()
+                .connectTimeout(timeout.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                .readTimeout(timeout.toLong(), java.util.concurrent.TimeUnit.MILLISECONDS).build()
+        } else FallbackDns.playerClient
+        val http = OkHttpDataSource.Factory(client)
+            // The name HttpURLConnection sent before (Dalvik/...), not OkHttp's; addons set their own below.
+            .setUserAgent(System.getProperty("http.agent"))
             .setDefaultRequestProperties(requestHeaders)
             .setTransferListener(byteCounter)
         // Every web link: a server that can't skip is stopped at its first jump, not downloaded to it.
         val guarded = DataSource.Factory { AddonSource.RangeGuard(http.createDataSource()) }
         val httpSource: DataSource.Factory = if (addonSource) {
-            // A live channel has no debrid link to wait for: a dead feed should fail in seconds.
-            val timeout = if (liveSource) LIVE_TIMEOUT_MS else AddonSource.TIMEOUT_MS
-            http.setConnectTimeoutMs(timeout).setReadTimeoutMs(timeout)
             // The link test's name (src/services/addons/http.ts USER_AGENT): a host that let the test
             // in must let the player in. An addon's own User-Agent header still wins.
             if (requestHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {

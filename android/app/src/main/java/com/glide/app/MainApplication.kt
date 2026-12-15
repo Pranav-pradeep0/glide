@@ -49,6 +49,14 @@ class MainApplication : Application(), ReactApplication {
     super.onCreate()
     // ACRA's crash dialog and sender run in their own ":acra" process, which needs no React Native.
     if (org.acra.ACRA.isACRASenderServiceProcess()) return
+    // fetch, images and the player all go through this client; see FallbackDns.
+    com.facebook.react.modules.network.OkHttpClientProvider.setOkHttpClientFactory(
+      object : com.facebook.react.modules.network.OkHttpClientFactory {
+        override fun createNewNetworkModuleClient() =
+          com.facebook.react.modules.network.OkHttpClientProvider.createClientBuilder(this@MainApplication)
+            .dns(com.glide.app.net.FallbackDns).build()
+      },
+    )
     LowMemory.init(this)
     Trace.init(this)
     VideoCaps.warm(this)
