@@ -43,6 +43,8 @@ const chatTitle = (c: TgChat) => (c.saved ? 'Saved Messages' : c.title);
 
 
 export default function TelegramScreen() {
+    'use no memo';
+    // React Compiler drops dependencies the callback doesn't read: `attempt` (Retry did nothing).
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
     const navigation = useNavigation<Nav>();
@@ -280,6 +282,8 @@ const KINDS: Tab[] = [{ key: 'group', label: 'Groups', only: 'group' }, { key: '
 
 /** The Telegram videos left part-way, newest first (at most 10). */
 function useTelegramResume(): VideoHistoryEntry[] {
+    'use no memo';
+    // React Compiler drops dependencies the callback doesn't read: `history` (the row never updated).
     const history = useVideoHistoryStore(s => s.history);
     const getAllHistory = useVideoHistoryStore(s => s.getAllHistory);
     return useMemo(() => getAllHistory().filter(e =>
