@@ -13,6 +13,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
 import com.glide.app.player.BackgroundWork
@@ -69,6 +70,18 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
     /** What this device plays well ([VideoCaps]); synchronous: cached by a start-up thread. */
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun videoCaps(): com.facebook.react.bridge.WritableMap = Arguments.makeNativeMap(VideoCaps.get(reactApplicationContext))
+
+    /** Test build: the player's own reader on a link ([com.glide.app.player.LinkProbe]); resolves its findings. */
+    @ReactMethod
+    fun probeLink(url: String, headers: ReadableMap?, kind: String?, promise: Promise) {
+        val h = headers?.toHashMap()?.mapValues { it.value.toString() } ?: emptyMap()
+        com.glide.app.player.LinkProbe.probe(reactApplicationContext, url, h, kind) { r ->
+            promise.resolve(Arguments.makeNativeMap(r.filterValues { it != null }))
+        }
+    }
+
+    @ReactMethod
+    fun cancelProbes() = com.glide.app.player.LinkProbe.cancelAll()
 
     @ReactMethod
     fun setCrashReportsEnabled(enabled: Boolean) = CrashReports.setEnabled(reactApplicationContext, enabled)

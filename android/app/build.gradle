@@ -157,6 +157,8 @@ dependencies {
     // on a real build.
     // media3-session/common are already used by the player module at the same version.
     implementation "androidx.media3:media3-exoplayer:1.11.1"
+    // Test builds: LinkProbe reads a link's tracks with the player's own reader.
+    implementation "androidx.media3:media3-inspector:1.11.1"
     // Player HTTP over OkHttp so it can use FallbackDns; same version as the rest of media3.
     implementation "androidx.media3:media3-datasource-okhttp:1.11.1"
     // Colour enhancement as GPU shaders. setVideoEffects throws IllegalStateException if

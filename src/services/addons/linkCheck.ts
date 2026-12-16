@@ -7,6 +7,7 @@
 import { mbps, short, trace } from '@/utils/trace';
 import { USER_AGENT } from './http';
 import { qualityOfSize, readFacts, readMp4At, type Mp4Facts } from './mkv';
+import { cancelProbes, probesDry, probeLink, probeWanted } from './linkProbe';
 import { FAIL_MS, type LinkCheck } from './rank';
 
 /** A link with no video in 15 s: unknown, never recommended (the player itself waits while data comes). */
@@ -314,6 +315,17 @@ function next() {
             // A new result, a new time: a re-test after a refusal starts its own wait.
             results.set(key, { ...c, at: Date.now() });
             notify();
+            // Measuring trial (linkProbe.ts): holds this slot until the reader is done; never stored or shown.
+            if (!holds && !c.limited && probeWanted(key)) {
+                running += 1;
+                busy.set(host, busy.get(host)! + 1);
+                probeLink(key, url, headers, c).finally(() => {
+                    running -= 1;
+                    busy.set(host, busy.get(host)! - 1);
+                    next();
+                    if (!queue.length && !running) { probesDry(); }
+                });
+            }
             next();
         });
     }
@@ -321,6 +333,7 @@ function next() {
 
 /** The page that asked is gone: its tests still waiting are dropped (running ones finish). */
 export function cancelWaiting() {
+    cancelProbes();
     if (!queue.length) { return; }
     trace('links', `dropped ${queue.length} waiting checks`);
     for (const j of queue) { pending.delete(j.key); }
@@ -337,7 +350,7 @@ export const LinkChecks = {
     hold() {
         holds += 1;
         if (holds === 1) { trace('links', `held for a video (running ${running}, waiting ${queue.length})`); }
-        if (holds === 1) { stop.abort(); stop = new AbortController(); }
+        if (holds === 1) { stop.abort(); stop = new AbortController(); cancelProbes(); }
         return () => { holds -= 1; if (!holds) { trace('links', `released (waiting ${queue.length})`); next(); } };
     },
     /** Tests still running or waiting. */
