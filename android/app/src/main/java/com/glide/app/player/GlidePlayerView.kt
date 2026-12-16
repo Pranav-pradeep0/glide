@@ -134,6 +134,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     private val landed = java.util.concurrent.ConcurrentHashMap<android.net.Uri, android.net.Uri>()
     /** This film's ends, fetched alongside its start ([AddonSource.Tail]). */
     private val tails = java.util.concurrent.ConcurrentHashMap<android.net.Uri, AddonSource.TailBytes>()
+    /** Where each MKV's second table of contents was found ([MkvIndexSource]). */
+    private val mkvIndex = java.util.concurrent.ConcurrentHashMap<android.net.Uri, Pair<Long, ByteArray>>()
     private var videoTitle: String? = null
     private var videoArtist: String? = null
     private var equalizerBands: FloatArray? = null
@@ -1223,7 +1225,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             if (requestHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
                 http.setUserAgent("Glide/${com.glide.app.BuildConfig.VERSION_NAME} (Android)")
             }
-            if (uri != playedUri) { landed.clear(); tails.clear() }
+            if (uri != playedUri) { landed.clear(); tails.clear(); mkvIndex.clear() }
             val checked = { AddonSource.Checked(guarded.createDataSource(), landed) }
             DataSource.Factory { AddonSource.Tail(checked(), checked, tails) }
         } else {
@@ -1237,9 +1239,12 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         subtitleCapture = capture
         val extractors = DefaultExtractorsFactory().let { capture?.wrap(it) ?: it }
 
+        // Outside everything, so the index lookup is served from the fetched end ([AddonSource.Tail]) and local, SMB and Telegram files get it too.
+        val base = SmbAwareDataSource.Factory(DefaultDataSource.Factory(context, httpSource))
+        val withIndex = DataSource.Factory { MkvIndexSource(base.createDataSource(), { base.createDataSource() }, mkvIndex) }
         val p = ExoPlayer.Builder(context, renderers)
             // smb:// to the network-share reader, tg:// to Telegram, everything else as before.
-            .setMediaSourceFactory(DefaultMediaSourceFactory(SmbAwareDataSource.Factory(DefaultDataSource.Factory(context, httpSource)), extractors)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(withIndex, extractors)
                 .setLoadErrorHandlingPolicy(PlayerErrorPolicy.loadPolicy))
             // The entire audio-focus subsystem of the VLC view is this one argument. With
             // handleAudioFocus = true the app must not request or respond to focus itself;
