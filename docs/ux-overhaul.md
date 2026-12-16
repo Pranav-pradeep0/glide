@@ -1186,6 +1186,39 @@ choice); still to do with the owner present.
     chips too high, no top padding. Discover once 3.1 s open; one key 10 s (during a freeze).
   - Owner (end of session): considering removing Recommended entirely or refactoring the whole
     recommendation system; it has been a pain. Decide that first next session.
+- **Session 2026-12-16, skip fix, link-reader trial, Recommended decided (commits 49f7099, 722cb71, de77c41):**
+  - "Index-less" films were often fine: their first MKV SeekHead holds one entry pointing to a second SeekHead at
+    the file's end, and only that one lists the Cues; Media3 reads just the first. `MkvIndexSource.kt` rewrites that
+    entry in the first 4 KB (49f7099). TV log: Dune Part Two x2 and 22 Jump Street x2 now `seekable=true`
+    (false before), seeks and resume landed. Still false: The Odyssey on Telegram (tg 108542296064), cause unknown.
+  - Trial (722cb71, test builds, log only): `LinkProbe.kt` + `linkProbe.ts` open up to 20 links a title page with
+    Media3's `MetadataRetriever` (media3-inspector), after the old test. 35 links on the TV: working 20 (median
+    3.8 s, p90 9.2 s, median 140 KB, max 5 MB), failed 15 (median 0.7 s), 10 MB in all; agreed with the old test on 28
+    of the 30 it had judged. Gap: an HLS link not named so fails ("None of the available extractors"); the
+    player retries as HLS, the reader must too.
+  - Title page still freezes (34 stalls, 57 s, max 7.9 s). PC timing with 117 made-up sources: ~80% of one
+    bestSource call is `buildSources`/`describe` (label regex), ~5% `rankSources`. Not profiled on the TV yet.
+  - The ANR of 2026-12-15 14:09 was not the focus loop (that had stopped ~35 s before): JS blocked 10 s and
+    main thread 5.5 s on the Title page. 4b34127 was reviewed (second Opus) and installed.
+  - Telegram Continue watching never updated: React Compiler drops useMemo/useCallback deps the callback doesn't
+    read (`history`), so it was computed once; Retry (`attempt`) had the same fault. `'use no memo'` in both
+    (de77c41). A scan of src found no other compiled case. TitleScreen is skipped by the compiler (an eslint-disable).
+  - Seen, not fixed: Telegram's chat list reloads every few seconds behind the player; 4 s JS freeze as
+    Thunderbolts started; addon subtitle requests time out at 10 s.
+  - **Recommended: owner's decision (2026-12-16), phone and TV; build this, replacing the scoring and the old link test:**
+    1. Read each source's label once (cache by stream); one ranking per change, shared by every consumer.
+    2. One row per quality the device supports and the film has: 4K, 2K, 1080p, 720p, SD (this TV: 1080p, 720p, SD).
+    3. The reader checks all those qualities in parallel, about one link each, 4 at once in all, 2 per server, in
+       addon order. Each row shows its own progress ("3 of 12 checked"); the top keeps "N of M addons answered".
+       A wrong label moves the link to its real quality's row.
+    4. A quality stops at one working source plus one tested backup. A filled row stays unless its link dies.
+    5. Passes = opens, can skip, the TV can play it, fits the connection. Never DV/HDR/AV1 on this TV (VideoCaps
+       says HDR yes: wrong here).
+    6. Play = the best row; pressed before any row is ready = first suitable source in addon order, fit included.
+    7. Checks stop while a video plays. A source that fails: its tested backup at once, then only that quality is
+       checked again (untried links only); none left: the next quality down.
+    8. Results over 10 min old: re-check only the row's source. The old 64 KB test (linkCheck.ts) goes.
+
 ### Phase 0 — low-memory TV (before Phase 1)
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
