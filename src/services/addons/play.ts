@@ -385,6 +385,35 @@ function playable(answers: Answer[], ctx: RankContext) {
     return { play: play.map(s => withFacts(s, ctx.checked?.get(s.stream.url!))), external };
 }
 
+type Ranked = { play: Source[]; external: Source[] } & ReturnType<typeof rankSources> & { fits?: Source[] };
+const ranks = new WeakMap<Answer[], WeakMap<RankContext, Ranked>>();
+
+/** One ranking per (answers, context) pair, by identity: the page's readers share it instead of each ranking again. */
+function rankedFor(answers: Answer[], ctx: RankContext): Ranked {
+    let byCtx = ranks.get(answers);
+    if (!byCtx) { ranks.set(answers, byCtx = new WeakMap()); }
+    let r = byCtx.get(ctx);
+    if (!r) {
+        const t0 = performance.now();
+        const { play, external } = playable(answers, ctx);
+        r = { play, external, ...rankSources(play, ctx) };
+        byCtx.set(ctx, r);
+        trace('rank', () => `ranked ${play.length} sources in ${Math.round(performance.now() - t0)} ms`);
+    }
+    return r;
+}
+
+/** Ranked with unknown sizes counted as fitting: what the tests go by. */
+function fitsFor(answers: Answer[], ctx: RankContext): { play: Source[]; fits: Source[] } {
+    const r = rankedFor(answers, ctx);
+    if (!r.fits) {
+        const t0 = performance.now();
+        r.fits = rankSources(r.play, { ...ctx, unknownFits: true }).ranked;
+        trace('rank', () => `ranked ${r.play.length} sources for tests in ${Math.round(performance.now() - t0)} ms`);
+    }
+    return { play: r.play, fits: r.fits };
+}
+
 /** One source for the diagnostics log: what it is and what its link test said. */
 export function traceSource(s: Source, ctx: RankContext): string {
     const c = ctx.checked?.get(s.stream.url!);
@@ -401,8 +430,7 @@ export function traceSource(s: Source, ctx: RankContext): string {
  * can play (its own section), then Recommended's picks, held while they stay good ([holdPicks]).
  */
 function picks(answers: Answer[], last: LastUsed | undefined, ctx: RankContext, held?: Map<string, string>) {
-    const { play, external } = playable(answers, ctx);
-    const { ranked, excluded, beat } = rankSources(play, ctx);
+    const { play, external, ranked, excluded, beat } = rankedFor(answers, ctx);
     const i = lastUsedIndex(play, last);
     const lastPlayed = i >= 0 ? play[i] : undefined;
     // Last time's link plays again only while it can: not dead, and not ruled out (not ready, can't
@@ -528,8 +556,7 @@ function firstPlayable(play: Source[], ranked: Source[], ctx: RankContext): Sour
 export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string; headers?: Record<string, string> }[] {
     // Unknown sizes count as fitting here: a check is what learns their size. Otherwise a later
     // addon's sources without sizes rank below the first one's, are never checked, and stay there.
-    const { play } = playable(answers, ctx);
-    const { ranked } = rankSources(play, { ...ctx, unknownFits: true });
+    const { play, fits: ranked } = fitsFor(answers, ctx);
     // Past its own expiry: no request needed to know.
     const pick = firstPlayable(play, ranked, ctx);
     const order = headsFirst(ranked.filter(s => !dead(s, ctx) && !aboveScreen(s, ctx.screen)), ctx.screen)
@@ -548,8 +575,7 @@ export function linksToCheck(answers: Answer[], ctx: RankContext): { url: string
 
 /** Test progress for the list's status line: of the sources [linksToCheck] would ever test, how many have a result. */
 export function checkProgress(answers: Answer[], ctx: RankContext): { done: number; total: number } {
-    const { play } = playable(answers, ctx);
-    const all = rankSources(play, { ...ctx, unknownFits: true }).ranked.filter(s => !aboveScreen(s, ctx.screen) && s.ready !== false);
+    const all = fitsFor(answers, ctx).fits.filter(s => !aboveScreen(s, ctx.screen) && s.ready !== false);
     return { done: all.filter(s => dead(s, ctx) || ctx.checked?.has(s.stream.url!)).length, total: all.length };
 }
 

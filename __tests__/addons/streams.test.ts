@@ -21,6 +21,11 @@ describe('sources list (5.5)', () => {
         { name: 'B', url: 'http://lan.example/film.mkv' },
     ]);
 
+    it('reads each stream once: the same results give the same Source objects', () => {
+        const r = [{ addonId: 'a', addonName: 'A', streams: a }];
+        expect(buildSources(r).play[0]).toBe(buildSources(r).play[0]);
+    });
+
     it('keeps web links only, drops the rest silently, dedupes, keeps user and addon order', () => {
         const { play, external } = buildSources([{ addonId: 'a', addonName: 'A', streams: a }, { addonId: 'b', addonName: 'B', streams: b }]);
         expect(play.map(s => s.stream.url)).toEqual(['https://a/1', 'https://a/2', 'http://lan.example/film.mkv']);

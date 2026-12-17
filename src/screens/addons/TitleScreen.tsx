@@ -3,7 +3,7 @@
 // Watch live, its feeds and more channels. TV (S9): the backdrop at the right, the details in a
 // column at the left, episodes under them, and the sheet as a panel at the right edge.
 import { playMark, trace } from '@/utils/trace';
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -26,12 +26,10 @@ import {
     savedKey, seasonEpisodes, seasonLabel, seasonOf, seasons,
 } from '@/services/addons/play';
 import { rankContext } from '@/services/addons/playRecord';
-import { LinkChecks } from '@/services/addons/linkCheck';
-import { useNetwork } from '@/hooks/useNetwork';
 import { discoverRows, targets } from '@/services/addons/route';
 import type { Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Row, Video } from '@/services/addons/types';
-import { useActiveAddons, useAddonStore } from '@/store/addonStore';
+import { useActiveAddons } from '@/store/addonStore';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
@@ -69,13 +67,13 @@ export default function TitleScreen({ navigation, route }: Props) {
     const [picked, setPicked] = useState<number | null>(null);
     const active = useActiveAddons();
     // Under the player this page isn't frozen (the screen below the top one never is, on the new
-    // architecture) and re-rendered about once a second, re-ranking unseen. What ranking reads is
-    // held as it was until the page shows again.
+    // architecture) and re-rendered about once a second. The history is held as it was until the
+    // page shows again; the ranking is held in [useSources].
     const focused = useIsFocused();
     // Put under a resumed player, the page waits to be seen before asking for sources: the
     // resume already asked (each addon was asked twice), and links asked later are fresher.
     const [seen, setSeen] = React.useState(focused);
-    useEffect(() => { if (focused) { setSeen(true); } }, [focused]);
+    if (focused && !seen) { setSeen(true); }
     const history = useHeld(useVideoHistoryStore(s => s.history), focused);
     const setSaved = useVideoHistoryStore(s => s.setSaved);
 
@@ -114,12 +112,6 @@ export default function TitleScreen({ navigation, route }: Props) {
     const closeSheet = useCallback(() => navigation.setParams({ sheet: undefined }), [navigation]);
     // A film's sources sit under Play (S5): asked once the details are in, and again when the
     // player sends us back for another source (`sheet.at`: fresh links).
-    // Re-ranked after each play (`history`: the record and speed may have moved), when Data saver
-    // is switched, when the connection changes, and as links are tried.
-    const dataSaver = useAddonStore(s => s.dataSaver);
-    const net = useHeld(useNetwork(), focused);
-    const checks = useHeld(useSyncExternalStore(LinkChecks.subscribe, LinkChecks.version), focused);
-    const ranking = useMemo(() => (meta ? rankContext(meta, net) : {}), [meta, history, dataSaver, net, checks]);
     // A film's sources, or a series' next episode's: Play plays the best of them in both (owner,
     // 2026-12-07: a series' Play no longer opens the list).
     const mainVideoId = !meta ? '' : film ? filmVideoId(meta) : main?.videoId ?? '';
@@ -128,7 +120,9 @@ export default function TitleScreen({ navigation, route }: Props) {
     const [round, setRound] = useState<number>();
     if (sheet && !sheet.page && sheet.at !== round && (film || sheet.videoId === mainVideoId)) { setRound(sheet.at); }
     const filmSources = useSources(meta ?? NO_META, mainVideoId, details?.addonId,
-        !!mainVideoId && details?.loading === false && seen, round, ranking);
+        !!mainVideoId && details?.loading === false && seen, round);
+    // Re-ranked after each play, when Data saver is switched, when the connection changes, and as links are tried.
+    const ranking = filmSources.ranking;
     const channel = !!meta && isChannel(meta);
     // The player also gets the next sources, tried when this one fails to start (docs/ux-overhaul.md §6):
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.
@@ -150,10 +144,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         [channel, active, channelAddon],
     );
     const addonName = channel ? active?.find(a => a.id === channelAddon)?.manifest.name : undefined;
-    // `last` is a new object each render: its fields decide.
-    const best = useMemo(() => bestSource(filmSources.answers ?? [], ranking, last, filmSources.held),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [filmSources.answers, ranking, last?.url, last?.addonId, last?.bingeGroup, last?.quality, filmSources.held]);
+    const best = bestSource(filmSources.answers ?? [], ranking, last, filmSources.held);
     // Resume from Recents or Continue watching (and a channel): a "Resuming" screen, then last
     // time's source as soon as its addon answers, like Stremio; no title page or source list flashing
     // by. No such source any more: the list, so the user chooses.
@@ -169,7 +160,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         if (!meta || !resuming || !sheet || details?.loading) { return; }
         const video = 'videos' in meta ? meta.videos.find(v => v.id === sheet.videoId) : undefined;
         const abort = new AbortController();
-        AddonService.pick(meta, video, lastRef.current, details?.addonId, abort.signal, ranking).then(r => {
+        AddonService.pick(meta, video, lastRef.current, details?.addonId, abort.signal, rankContext(meta)).then(r => {
             if (abort.signal.aborted) { return; }
             setResumed(sheet.at);
             if (r) {
@@ -323,7 +314,6 @@ export default function TitleScreen({ navigation, route }: Props) {
                     meta={meta}
                     metaAddonId={details.addonId}
                     last={last}
-                    ranking={ranking}
                     sources={filmSources}
                     onClose={() => setPanel(false)}
                     onPlay={playFromPanel}
@@ -362,7 +352,6 @@ export default function TitleScreen({ navigation, route }: Props) {
                     sources={sheet?.videoId === mainVideoId ? filmSources : undefined}
                     metaAddonId={details.addonId}
                     last={last}
-                    ranking={ranking}
                     onClose={closeSheet}
                     onPlay={playFromSheet}
                     onManage={manage}
@@ -574,7 +563,6 @@ export default function TitleScreen({ navigation, route }: Props) {
                 sources={sheet?.videoId === mainVideoId ? filmSources : undefined}
                 metaAddonId={details.addonId}
                 last={last}
-                ranking={ranking}
                 onClose={closeSheet}
                 onPlay={playFromSheet}
                 onManage={manage}

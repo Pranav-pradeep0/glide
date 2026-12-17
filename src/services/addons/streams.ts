@@ -1,5 +1,6 @@
 // The sources list (docs/addons.md 5.5): what's playable, grouped by addon, with labels. Pure.
 import { formatFileSize } from '@/utils/formatUtils';
+import { trace } from '@/utils/trace';
 import type { Stream } from './types';
 
 export interface AddonStreams {
@@ -33,12 +34,18 @@ export interface Source {
 
 const isWeb = (u?: string) => !!u && /^https?:\/\//i.test(u);
 
+/** Labels are read once per stream object: a Source is never changed, and answers keep their streams. */
+const described = new WeakMap<Stream, Source>();
+
 /**
  * Playable sources in user order (the `results` order), each addon's own order kept, then
  * "Open in another app" ones. Torrents, Usenet, archives, YouTube and duplicates are dropped
  * silently (decision 2).
  */
 export function buildSources(results: AddonStreams[]): { play: Source[]; external: Source[] } {
+    const t0 = performance.now();
+    let read = 0;
+    let total = 0;
     const seen = new Set<string>();
     const play: Source[] = [];
     const external: Source[] = [];
@@ -50,9 +57,13 @@ export function buildSources(results: AddonStreams[]): { play: Source[]; externa
             const key = stream.url ?? stream.externalUrl!;
             if (!list || seen.has(key)) { continue; }
             seen.add(key);
-            list.push(describe(addonId, addonName, stream));
+            let source = described.get(stream);
+            if (!source) { source = describe(addonId, addonName, stream); described.set(stream, source); read++; }
+            total++;
+            list.push(source);
         }
     }
+    if (read) { trace('rank', () => `labels: read ${read} new of ${total} in ${Math.round(performance.now() - t0)} ms`); }
     return { play, external };
 }
 
@@ -174,6 +185,7 @@ const UNITS: Record<string, number> = { KB: 1e3, KIB: 2 ** 10, MB: 1e6, MIB: 2 *
 
 const SIZE_RE = '(\\d+(?:[.,]\\d+)?)\\s?([KMGT]i?B)\\b';
 // Torrentio's 💾 is the file's own size; a pack's title can name another ("[... - 3GB]").
+const SIZE_ANY = new RegExp(SIZE_RE, 'gi');
 const SIZES = [new RegExp(`💾\\s*${SIZE_RE}`, 'iu'), new RegExp(`\\b${SIZE_RE}`, 'i')];
 
 // Not release groups: the tail of "WEB-DL", "Dual-Lat", "ESub" and the like.
@@ -195,7 +207,7 @@ export function cleanLine(line: string): string {
     return line
         .replace(/\[[^\]]*\]/g, ' ')
         .replace(/\p{Extended_Pictographic}️?/gu, ' ')
-        .replace(new RegExp(SIZE_RE, 'gi'), ' ')
+        .replace(SIZE_ANY, ' ')
         .replace(/\s*[|·•]\s*(?=[|·•]|$)/g, ' ')
         .replace(/^\s*[|·•,-]\s*/, '')
         .replace(/\s+/g, ' ')
