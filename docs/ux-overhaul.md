@@ -1231,6 +1231,12 @@ choice); still to do with the owner present.
   page shows). TitleScreen and SourceList are compiled again (no eslint-disable, no manual useMemo).
   Trace lines `labels: read N new of M in X ms` and `ranked N sources in X ms` (area rank). Not yet
   measured on the TV: part 7. The ">50 ms" follow-ups wait for that measurement.
+  Same day, after the owner's TV try (still laggy, Choose a source slow to open): the trace showed
+  ranking 50-110 ms per change but 0.5-1 s blocked (all 138 rows redrawn) and 2.7 s + 6.7 s blocked
+  opening the panel (all rows mounted). Fixed in 34abedf: a source keeps its object while its link
+  result is unchanged, rows are memoized with one stable press handler, and on TV the list mounts 20
+  rows and 20 more as focus nears the end. New trace line `[player] choose a source open N ms slow`.
+  Labels cost ~7 ms per source on the TV (once each). Not yet re-measured.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
