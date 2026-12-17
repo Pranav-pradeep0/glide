@@ -23,7 +23,7 @@ import {
     autoPick, checkProgress, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
 } from '@/services/addons/play';
 import { allExpired, type RankContext } from '@/services/addons/rank';
-import { trace } from '@/utils/trace';
+import { trace, traceDrawn } from '@/utils/trace';
 import type { LastUsed, Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Video } from '@/services/addons/types';
 import { metrics, TV_SCALE, type } from '@/theme/theme';
@@ -265,6 +265,15 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
         : view.list[0] ? `list ${view.list[0].stream.url}` : undefined;
     if (!firstFocus && focusNow) { setFirstFocus(focusNow); }
     const focusKey = firstFocus ?? focusNow;
+    // One handler for every row, so a new ranking doesn't draw rows that didn't change.
+    const playRef = useRef(onPlay);
+    useEffect(() => { playRef.current = onPlay; });
+    const press = useCallback((s: Source) => playRef.current(s), []);
+    // TV (1 GB boxes): rows mount as the D-pad nears the end; phones draw the whole list.
+    const [shown, setShown] = useState(20);
+    const more = useCallback((i: number) => setShown(n => (i >= n - 3 ? n + 20 : n)), []);
+    const limit = !IS_TV ? view.list.length
+        : Math.max(shown, view.list.findIndex(s => `list ${s.stream.url}` === focusKey) + 6);
     const openOutside = (s: Source) => {
         const link = externalLink(s.stream, IS_TV);
         if (link) { Linking.openURL(link).catch(() => showSnackbar({ text: "Couldn't open the app", tone: 'reject' })); }
@@ -322,7 +331,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                         right={view.lastPlayed.size}
                         dim={view.dim.has(view.lastPlayed.stream.url!)}
                         preferFocus={`last ${view.lastPlayed.stream.url}` === focusKey}
-                        onPress={() => onPlay(view.lastPlayed!)}
+                        onPress={press}
                     />
                 </View>
             )}
@@ -338,7 +347,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                                     right={s.size}
                                     divider={i > 0}
                                     preferFocus={`rec ${s.stream.url}` === focusKey}
-                                    onPress={() => onPlay(s)}
+                                    onPress={press}
                                 />
                             ) : waiting || open ? <WaitingRow quality={quality} divider={i > 0} /> : <NoneRow quality={quality} divider={i > 0} />}
                         </View>
@@ -349,7 +358,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                 <FilterRow view={view} onTab={setTab} onAddon={setAddon} onRetry={onRetry} />
             )}
             {/* One block, so the rows touch like Recommended's (the list's gap is between sections). */}
-            {view.list.length > 0 && <View>{view.list.map((s, i) => {
+            {view.list.length > 0 && <View>{view.list.slice(0, limit).map((s, i) => {
                 const dim = view.dim.get(s.stream.url!);
                 return (
                     <SourceRow
@@ -361,7 +370,9 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                         dim={dim !== undefined}
                         divider={i > 0}
                         preferFocus={`list ${s.stream.url}` === focusKey}
-                        onPress={() => onPlay(s)}
+                        index={i}
+                        onFocusIndex={IS_TV ? more : undefined}
+                        onPress={press}
                     />
                 );
             })}</View>}
@@ -495,17 +506,21 @@ interface RowProps {
     /** The thin line above it, between rows. */
     divider?: boolean;
     preferFocus?: boolean;
-    onPress: () => void;
+    /** TV list rows: tells the list which row got focus (stable, so memo holds). */
+    index?: number;
+    onFocusIndex?: (index: number) => void;
+    onPress: (source: Source) => void;
 }
 
 /** One source: quality in a fixed left column, features over `second`, the reason or size at the right. Flat, no box. */
-export function SourceRow({ source, second, right, icon, dim, divider, preferFocus, onPress }: RowProps) {
+export const SourceRow = React.memo(function Row({ source, second, right, icon, dim, divider, preferFocus, index, onFocusIndex, onPress }: RowProps) {
     const { colors } = useTheme();
     const feats = features(source);
     const quality = qualityLabel(source.quality);
     return (
         <Touchable
-            onPress={onPress}
+            onPress={() => onPress(source)}
+            onFocus={onFocusIndex && index !== undefined ? () => onFocusIndex(index) : undefined}
             scaleTo={1}
             stateLayer
             preferFocus={preferFocus}
@@ -535,7 +550,7 @@ export function SourceRow({ source, second, right, icon, dim, divider, preferFoc
             }}
         </Touchable>
     );
-}
+});
 
 /**
  * One filter row (board page 7, approved 2026-12-09): "All addons ▾" first, a thin line, then the
@@ -661,6 +676,8 @@ function SheetBody({ request, meta, metaAddonId, last, sources, onPlay, onManage
     const own = useSources(meta, request.videoId, metaAddonId, !sources, undefined);
     const { answers, ranking, video, retry, tryAgain, refresh, stop, held } = sources ?? own;
     const played = useRef(false);
+    // From before the first draw to the second frame after: what opening the panel costs.
+    useState(() => traceDrawn('choose a source open'));
 
     // Plays without asking: the only source, or last time's on resume / next episode.
     useEffect(() => {

@@ -4,7 +4,7 @@ import { mbps, short, trace, traceChange } from '@/utils/trace';
 import type { VideoHistoryEntry } from '@/types';
 import { clockTime, formatFileSize } from '@/utils/formatUtils';
 import { getResumablePosition, isFinished, minutesLeft, resumeProgress } from '@/utils/playbackResume';
-import { aboveScreen, ASSUMED_SPEED, dead, expiresAt, fitOf, LEVELS, NO_INDEX, PHONE_ROWS, rankSources, startsInTime, withFacts, type RankContext } from './rank';
+import { aboveScreen, ASSUMED_SPEED, dead, expiresAt, fitOf, LEVELS, NO_INDEX, PHONE_ROWS, rankSources, startsInTime, withFacts, type LinkCheck, type RankContext } from './rank';
 import { imdbIdOf } from './route';
 import { buildSources, lastUsedIndex, type LastUsed, type Source } from './streams';
 import type { AddonPlayContext, FailReason, FallbackSource, Meta, MetaPreview, SourceFields, Stream, Video } from './types';
@@ -382,8 +382,17 @@ const noIndex = (s: Source, ctx: RankContext) => !!ctx.checked?.get(s.stream.url
 /** Playable sources, each as its file says it is once its link was tried ([withFacts]). */
 function playable(answers: Answer[], ctx: RankContext) {
     const { play, external } = buildSources(done(answers));
-    return { play: play.map(s => withFacts(s, ctx.checked?.get(s.stream.url!))), external };
+    return { play: play.map(s => {
+        const c = ctx.checked?.get(s.stream.url!);
+        const was = facts.get(s);
+        if (was && was.c === c) { return was.out; }
+        const out = withFacts(s, c);
+        facts.set(s, { c, out });
+        return out;
+    }), external };
 }
+/** The same source with the same link check gives the same object, so rows that didn't change don't draw again. */
+const facts = new WeakMap<Source, { c: LinkCheck | undefined; out: Source }>();
 
 type Ranked = { play: Source[]; external: Source[] } & ReturnType<typeof rankSources> & { fits?: Source[] };
 const ranks = new WeakMap<Answer[], WeakMap<RankContext, Ranked>>();
