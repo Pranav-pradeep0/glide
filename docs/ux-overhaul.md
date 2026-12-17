@@ -1218,6 +1218,11 @@ choice); still to do with the owner present.
     7. Checks stop while a video plays. A source that fails: its tested backup at once, then only that quality is
        checked again (untried links only); none left: the next quality down.
     8. Results over 10 min old: re-check only the row's source. The old 64 KB test (linkCheck.ts) goes.
+- **Session 2026-12-17, plan re-checked against current sources (no app code changed):** owner asked for
+  every decision to be re-validated. Result and the approved order: `reports/plan-2026-12-17.md`. It
+  changes the Recommended decision above (ranking order, fewer checks, 2 at once on low memory, length
+  and bitrate checks), moves TV focus to react-native-tvos (full refactor approved), and lists the
+  Title page, link reader, device check, Telegram and MKV changes. That plan wins where they differ.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
