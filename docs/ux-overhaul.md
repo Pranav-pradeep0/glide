@@ -1223,6 +1223,14 @@ choice); still to do with the owner present.
   changes the Recommended decision above (ranking order, fewer checks, 2 at once on low memory, length
   and bitrate checks), moves TV focus to react-native-tvos (full refactor approved), and lists the
   Title page, link reader, device check, Telegram and MKV changes. That plan wins where they differ.
+- **Session 2026-12-17 (later), plan part 1 built: Title page freezes (commit 0ed2837):** labels read
+  once per stream (WeakMap in `buildSources`), `cleanLine`'s size RegExp made once, one ranking per
+  (answers, context) shared by Play, the list, link tests and progress (`rankedFor` in play.ts), and a
+  small store per `useSources` (answers + ranking context, updates at most every 250 ms, first at once;
+  re-ranks on link results, connection, Data saver, Recommended language, play record, only while the
+  page shows). TitleScreen and SourceList are compiled again (no eslint-disable, no manual useMemo).
+  Trace lines `labels: read N new of M in X ms` and `ranked N sources in X ms` (area rank). Not yet
+  measured on the TV: part 7. The ">50 ms" follow-ups wait for that measurement.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
