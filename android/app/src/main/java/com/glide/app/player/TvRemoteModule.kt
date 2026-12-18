@@ -155,7 +155,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private var defaultView: WeakReference<View>? = null
         /** The latest [markDefault]: an earlier one still waiting for its view gives way. */
         private var wantedDefault = View.NO_ID
-        private var syncPosted = false
+        /** A direction key went down and its move hasn't drawn a frame yet: a held key's repeat is dropped. */
+        private var moving = false
         /**
          * A key has reached the player since it opened. Before that, what has focus is only
          * Android's first pick (the back arrow), not something the viewer chose to come back to.
@@ -401,6 +402,12 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
         /** From the Activity's dispatchKeyEvent. True: the key was the player's, stop there. */
         fun dispatch(activity: Activity, event: KeyEvent): Boolean {
+            // TV only (watched is empty on phones). Held key: a repeat that can't keep up is dropped, so the focus never queues behind the screen.
+            if (watched.isNotEmpty() && mode == OFF && event.action == KeyEvent.ACTION_DOWN && DIRECTIONS.containsKey(event.keyCode)) {
+                if (event.repeatCount > 0 && moving) return true
+                moving = true
+                android.view.Choreographer.getInstance().postFrameCallback { moving = false }
+            }
             if (com.glide.app.Trace.on && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && KEYS.containsKey(event.keyCode)) timeKey(activity, event.keyCode)
             if (event.keyCode in OK_KEYS && hold(activity, event)) return true
             if (event.keyCode == KeyEvent.KEYCODE_BACK && mode == OFF && overlays.isEmpty()) {
@@ -708,18 +715,20 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             return false
         }
 
+        /** Windows already watched by [watchFocus] (the activity's, and each Modal's via KeyboardInsetView). */
+        private val watched = java.util.WeakHashMap<View, Unit>()
+
         /**
-         * TV, every window (GlideBaseActivity). Keys alone can't keep focus where it belongs:
-         *  - In an overlay, focus that lands outside it (its focused view removed or re-created
-         *    under it) goes back to where the overlay starts.
-         *  - In the player, focus cleared outright (old is null: the focused view went away) went
-         *    to the window's first focusable view, the back arrow, where OK leaves the video. It
-         *    goes to the default instead: Play, or the overlay's start.
-         *  - JS hears which view ended up focused. Focus and blur events of one burst reach it
-         *    grouped by type, so a quick bounce (A, B, A) left B's ring on (Touchable).
+         * TV, every window: JS hears which view ended up focused (Touchable's ring). Focus and blur events of
+         * one burst reach JS grouped by type, so a quick bounce (A, B, A) left B's ring on. Only the window
+         * that has window focus speaks, so the activity behind an open Modal can't overwrite the ring; a
+         * window gaining focus (a Modal closing) says it again, so the ring returns to the opener.
          */
-        fun watch(decor: View) {
-            decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
+        fun watchFocus(decor: View) {
+            if (watched.put(decor, Unit) != null) return
+            var posted = false
+            fun sync() { if (decor.hasWindowFocus()) emitId(FOCUS_EVENT, decor.findFocus()?.id ?: View.NO_ID) }
+            decor.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
                 // A plain text never holds focus. One that took it (a 0-width text by the loading screen's
                 // Cancel, 2026-12-15) runs its accessibility helper, which asks for focus again inside
                 // the same focus change, endlessly: the app froze until Android closed it. Unfocusable,
@@ -729,14 +738,29 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     now.isFocusable = false
                     return@addOnGlobalFocusChangeListener
                 }
-                // JS hears where focus ended, whatever happens below (posted: once per burst).
-                if (!syncPosted) {
-                    syncPosted = true
-                    decor.post {
-                        syncPosted = false
-                        emitId(FOCUS_EVENT, decor.findFocus()?.id ?: View.NO_ID)
-                    }
+                // Posted: once per burst.
+                if (!posted) {
+                    posted = true
+                    decor.post { posted = false; sync() }
                 }
+            }
+            decor.viewTreeObserver.addOnWindowFocusChangeListener { has -> if (has) sync() }
+        }
+
+        /**
+         * TV, every window (GlideBaseActivity). Keys alone can't keep focus where it belongs:
+         *  - In an overlay, focus that lands outside it (its focused view removed or re-created
+         *    under it) goes back to where the overlay starts.
+         *  - In the player, focus cleared outright (old is null: the focused view went away) went
+         *    to the window's first focusable view, the back arrow, where OK leaves the video. It
+         *    goes to the default instead: Play, or the overlay's start.
+         *  - JS hears which view ended up focused ([watchFocus]).
+         */
+        fun watch(decor: View) {
+            watchFocus(decor)
+            decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
+                // Made unfocusable by watchFocus (which ran first): nothing to steer.
+                if (now is com.facebook.react.views.text.ReactTextView && !now.isClickable) return@addOnGlobalFocusChangeListener
                 // Two pulls fighting over focus froze the TV until Android closed the app (2026-12-15:
                 // the loading screen's Cancel <-> a text, ~7000 moves in 10 s). Past LOOP_MAX moves in
                 // LOOP_MS, nothing here steers until the window ends; the first time, who moved it.

@@ -40,6 +40,8 @@ class KeyboardInsetView(context: ThemedReactContext) : View(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (!isTv) viewTreeObserver.addOnGlobalFocusChangeListener(showOnFocus)
+        // TV: a Modal is its own window, so this view, inside every one, gets its focus watched for JS.
+        else com.glide.app.player.TvRemoteModule.watchFocus(rootView)
     }
 
     // A sheet opening with an autoFocus field: the field had focus before its window did.

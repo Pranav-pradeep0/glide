@@ -10,7 +10,7 @@
  *
  * `onPlayer` switches to the always-dark player palette for overlays on video.
  */
-import React, { useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLessMotion } from '@/hooks/useLessMotion';
 import {
     ActivityIndicator,
@@ -19,6 +19,7 @@ import {
     Modal,
     NativeModules,
     Pressable,
+    findNodeHandle,
     PressableProps,
     StyleProp,
     StyleSheet,
@@ -103,6 +104,44 @@ function onPictureFocus(listener: () => void) {
     return () => { pictureListeners.delete(listener); };
 }
 
+/**
+ * TV: the native view that has focus, set only by native's settled `onTvFocus` (every window, TvRemoteModule.watchFocus).
+ * A move wakes just the old and the new tag's listeners: 2 re-renders, not one per touchable.
+ */
+let focusedTag = -1;
+const tagListeners = new Map<number, Set<() => void>>();
+function wake(tag: number) { tagListeners.get(tag)?.forEach(l => l()); }
+if (IS_TV) {
+    DeviceEventEmitter.addListener('onTvFocus', (id: number) => {
+        if (id === focusedTag) { return; }
+        const old = focusedTag;
+        focusedTag = id;
+        wake(old);
+        wake(id);
+    });
+}
+
+/**
+ * Whether the view in `ref` has the TV focus (false on phones), and its native tag. The tag is read at mount
+ * (before the store subscribes), so a view focused at mount still shows it.
+ */
+export function useTvFocused(ref: React.RefObject<React.ComponentRef<typeof View> | null>) {
+    const tagRef = useRef<number | null>(null);
+    useLayoutEffect(() => {
+        if (IS_TV) { tagRef.current = findNodeHandle(ref.current) ?? null; }
+    }, [ref]);
+    const subscribe = useCallback((listener: () => void) => {
+        const tag = tagRef.current;
+        if (tag === null) { return () => {}; }
+        let set = tagListeners.get(tag);
+        if (!set) { set = new Set(); tagListeners.set(tag, set); }
+        set.add(listener);
+        return () => { set.delete(listener); if (!set.size) { tagListeners.delete(tag); } };
+    }, []);
+    const focused = useSyncExternalStore(subscribe, () => tagRef.current !== null && focusedTag === tagRef.current);
+    return { focused, tagRef };
+}
+
 /** Wrap a row of `tvFocus="picture"` touchables so they darken while another picture has focus. */
 export function PictureRow({ children }: { children: React.ReactNode }) {
     return <PictureRowContext.Provider value>{children}</PictureRowContext.Provider>;
@@ -128,41 +167,15 @@ export function Touchable({
     const pictureId = useId();
     const pressed = useSharedValue(0);
     const focus = useSharedValue(0);
-    // React state, not only the shared value: the ring is a style that only exists while focused,
-    // so unfocused touchables (all of them, on a phone) carry no outline at all.
-    const [focused, setFocused] = useState(false);
+    // Phones: React state from onFocus/onBlur (keyboard focus); the ring is a style that only exists
+    // while focused, so unfocused touchables carry no outline at all.
+    const [padFocused, setPadFocused] = useState(false);
     // Spent on the first blur. FlashList reuses a cell's view for other rows, and the first row
     // scrolling back into a reused cell must not pull focus to itself again.
     const [wantsFocus, setWantsFocus] = useState(true);
-    // TV: the native view's id, from its first focus. Focus and blur events of one burst reach JS
-    // grouped by type, so a bounce (A, B, A) left B ringed; native says who really has focus
-    // once the frame settles (TvRemoteModule.watch), and the ring follows that.
-    const tagRef = useRef<number | null>(null);
-    const focusedRef = useRef(false);
     const lessMotion = useLessMotion();
     const lessMotionRef = useRef(lessMotion);
     lessMotionRef.current = lessMotion;
-    const showFocus = useCallback((on: boolean) => {
-        focusedRef.current = on;
-        setFocused(on);
-        // Less motion: a picture still grows, at once.
-        focus.value = lessMotionRef.current ? (on ? 1 : 0) : withTiming(on ? 1 : 0, { duration: motion.fadeIn });
-        if (mode === 'picture') {
-            if (on) { setFocusedPicture(pictureId); } else if (focusedPicture === pictureId) { setFocusedPicture(''); }
-        }
-    }, [focus, mode, pictureId]);
-    useEffect(() => {
-        if (!IS_TV) { return; }
-        const sub = DeviceEventEmitter.addListener('onTvFocus', (id: number) => {
-            const on = id === tagRef.current;
-            if (tagRef.current === null) { return; }
-            if (on !== focusedRef.current) { showFocus(on); }
-            // The settled focus is the truth for the darkening too: on fast keys a stale focus event
-            // can clear it after this picture already showed its focus.
-            else if (on && mode === 'picture') { setFocusedPicture(pictureId); }
-        });
-        return () => sub.remove();
-    }, [showFocus, mode, pictureId]);
     // TV: a marked item is its page's start. Native decides whether it takes focus (a loading page's
     // late item must not pull focus from where the viewer moved); not hasTVPreferredFocus.
     const startRef = useRef<React.ComponentRef<typeof View> | null>(null);
@@ -171,6 +184,18 @@ export function Touchable({
         startRef.current = node;
         if (typeof ref === 'function') { ref(node); } else if (ref) { (ref as React.RefObject<unknown>).current = node; }
     }, [ref]);
+    // TV: the one focus store says who has focus (native's settled answer); onFocus/onBlur arrive
+    // grouped by type and, inside a Modal's window, out of order, so they set no ring there.
+    const { focused: storeFocused, tagRef } = useTvFocused(startRef);
+    const focused = IS_TV ? storeFocused : padFocused;
+    useEffect(() => {
+        const to = focused ? 1 : 0;
+        // Less motion: a picture still grows, at once.
+        if (focus.value !== to) { focus.value = lessMotionRef.current ? to : withTiming(to, { duration: motion.fadeIn }); }
+        if (mode === 'picture') {
+            if (focused) { setFocusedPicture(pictureId); } else if (focusedPicture === pictureId) { setFocusedPicture(''); }
+        }
+    }, [focused, focus, mode, pictureId]);
     useEffect(() => {
         if (startsPage && wantsFocus) { tvPrefer(startRef); }
     }, [startsPage, wantsFocus]);
@@ -207,21 +232,20 @@ export function Touchable({
     return (
         <AnimatedPressable
             {...rest}
-            ref={startsPage ? setRef : ref}
+            ref={setRef}
             // Foreground, so it draws over the row's own fill and art. Its mask is a rectangle;
             // overflow hidden clips it (and the content) to the borderRadius.
             android_ripple={ripple ? { color: colors.pressed, foreground: true } : undefined}
             accessibilityRole={accessibilityRole}
             disabled={disabled}
             onFocus={e => {
-                tagRef.current = e.nativeEvent.target;
-                if (holds) { NativeModules.TvRemoteModule?.setHoldTarget(tagRef.current, -1); }
-                showFocus(true);
+                if (holds && tagRef.current !== null) { NativeModules.TvRemoteModule?.setHoldTarget(tagRef.current, -1); }
+                if (!IS_TV) { setPadFocused(true); }
                 onFocus?.(e);
             }}
             onBlur={e => {
                 if (holds && tagRef.current !== null) { NativeModules.TvRemoteModule?.setHoldTarget(-1, tagRef.current); }
-                showFocus(false);
+                if (!IS_TV) { setPadFocused(false); }
                 setWantsFocus(false);
                 onBlur?.(e);
             }}
@@ -1421,6 +1445,8 @@ export function DialogHost() {
     return (
         <Modal transparent visible onRequestClose={close} statusBarTranslucent navigationBarTranslucent animationType="none">
             <View style={[styles.dialogScrim, { backgroundColor: colors.scrim }]}>
+                {/* TV: its presence gets this window's focus watched (KeyboardInsetView.kt). */}
+                {IS_TV && <KeyboardInset style={styles.keyboardInset} onKeyboard={() => {}} />}
                 {!IS_TV && <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel="Close" />}
                 <Animated.View
                     entering={FadeIn.duration(motion.fadeIn)}

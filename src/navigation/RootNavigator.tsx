@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import { LOW_MEMORY } from '@/native/GlideNative';
 import { BaseNavigationContainer, DefaultTheme, NavigationContainerRef, useNavigation } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -9,7 +9,7 @@ import { Feather } from '@react-native-vector-icons/feather';
 import { DeepLinkService } from '../services/DeepLinkService';
 import { StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native';
 import Animated, { Easing, interpolateColor, ReducedMotionConfig, ReduceMotion, SharedValue, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { Button, DialogHost, Touchable, SnackbarHost, useSnackbarClearance } from '@/components/ui';
+import { Button, DialogHost, Touchable, SnackbarHost, useSnackbarClearance, useTvFocused } from '@/components/ui';
 import { ErrorBoundary } from '../../ErrorBoundary';
 import { SystemBars } from 'react-native-edge-to-edge';
 import { metrics, motion, type } from '@/theme/theme';
@@ -171,15 +171,18 @@ function RailItem({ label, icon, current, expanded, onPress, onFocusChange }: {
 }) {
     // Dark whatever the theme: the rail always sits on a black fade.
     const colors = darkColors;
-    const [hasFocus, setHasFocus] = useState(false);
+    // The rail only exists on TV: the same focus store as the Touchable.
+    const itemRef = useRef<React.ComponentRef<typeof View>>(null);
+    const { focused: hasFocus } = useTvFocused(itemRef);
     const color = hasFocus ? colors.onPrimary : current ? colors.text : colors.textSecondary;
     const openStyle = useAnimatedStyle(() => ({ opacity: expanded.value }));
     const closedStyle = useAnimatedStyle(() => ({ opacity: 1 - expanded.value }));
     return (
         <Touchable
             onPress={onPress}
-            onFocus={() => { setHasFocus(true); onFocusChange(1); }}
-            onBlur={() => { setHasFocus(false); onFocusChange(-1); }}
+            ref={itemRef}
+            onFocus={() => onFocusChange(1)}
+            onBlur={() => onFocusChange(-1)}
             scaleTo={1}
             // The rail draws its own focused look: the item turns white, without a grow.
             tvFocus="none"
