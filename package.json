@@ -65,5 +65,8 @@
     "staticFeatureFlags": {
       "ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS": true
     }
+  },
+  "overrides": {
+    "react-native": "$react-native"
   }
 }
