@@ -1248,6 +1248,13 @@ choice); still to do with the owner present.
   assembleBench pass; not run on a device yet. Focus map for part 8: `reports/focus-map-2026-12-18.md`
   (12 steps, 7 owner questions in its §5). Owner changed the order: tvos trial walk on the TV, then
   part 8, then parts 3-6.
+  Later the same day: the first trial crashed at start (`RCTView` view config missing): npm had put a
+  second, plain react-native under the tvos package (peer of `@react-native-tvos/virtualized-lists`);
+  fixed with `"overrides": { "react-native": "$react-native" }` (fbffc46). Telegram was missing in the
+  worktree build because the untracked `.env` (Telegram keys) wasn't there. The ACRA "Glide stopped"
+  dialog repeats until "Don't send" is pressed (Back keeps the report). Owner's TV walk passed; merged
+  into main by fast-forward; phone check skipped for now. Owner's focus answers are in
+  `reports/focus-map-2026-12-18.md` (end).
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
