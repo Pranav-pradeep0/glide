@@ -68,6 +68,9 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
         fetchNext();
     }, [fetchNext]);
 
+    // Retry asks the addon at once, not after its 10-minute wait (2026-12-18).
+    const retry = useCallback(() => { AddonService.retryAddon(row.addonId); more(); }, [row.addonId, more]);
+
     // A new pager per genre; `paged` was reset to loading when the genre was picked.
     useEffect(() => {
         abort.current = new AbortController();
@@ -122,7 +125,7 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
                 </View>
             )}
             {first && paged.loading ? <GridSkeleton shape={shape} />
-                : first && paged.error ? <EmptyState icon="alert-circle" text="Not responding" action="Retry" onAction={more} />
+                : first && paged.error ? <EmptyState icon="alert-circle" text="Not responding" action="Retry" onAction={retry} />
                 : first && paged.ended ? <EmptyState text={genre ? `Nothing in ${genre}` : 'Nothing here right now'}
                     // Back to every genre. TV: Down from the chips reaches it; it doesn't take the remote
                     // from the chips, which choose as the remote moves.
@@ -145,7 +148,7 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
                         )}
                         onEndReached={paged.loading || paged.ended || paged.error ? undefined : more}
                         onEndReachedThreshold={1}
-                        ListFooterComponent={paged.error ? <RowError onRetry={more} />
+                        ListFooterComponent={paged.error ? <RowError onRetry={retry} />
                             : paged.loading ? <Loader fullScreen={false} /> : null}
                         contentContainerStyle={[styles.grid, { paddingBottom: metrics.space.xxl + insets.bottom + metrics.overscanY }]}
                         showsVerticalScrollIndicator={false}

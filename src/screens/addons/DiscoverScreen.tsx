@@ -304,6 +304,7 @@ export default function DiscoverScreen() {
                 {nothing ? <View style={styles.flex}>{chipLine}{empty}</View> : wheel ? (
                     <TvDiscoverWheel
                         rows={shown}
+                        type={shownType}
                         itemsOf={row => { const l = loaded[rowId(row)]; return l && 'items' in l ? l.items : NO_ITEMS; }}
                         nameOf={row => joinMeta(row.catalog.name, sharedNames.has(row.catalog.name) && typeLabel(row.catalog.type))}
                         onOpen={openTitle}

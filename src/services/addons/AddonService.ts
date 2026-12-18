@@ -147,7 +147,8 @@ export const AddonService = {
         try {
             return parseMetas(await cachedJson(url, addon.base, TIMEOUTS.catalog, signal));
         } catch (e) {
-            if (e instanceof AddonError) { failed.set(addon.id, { at: Date.now(), error: e }); }
+            // Only a dead host is remembered; one catalogue's bad answer is that catalogue's problem (2026-12-18).
+            if (e instanceof AddonError && (e.kind === 'network' || e.kind === 'timeout')) { failed.set(addon.id, { at: Date.now(), error: e }); }
             throw e;
         }
     },

@@ -120,8 +120,12 @@ export default function TitleScreen({ navigation, route }: Props) {
     const [round, setRound] = useState<number>();
     // Not when the player sent no notice and the answers are under 10 minutes old: 41 rows dropped to 0 and
     // every link was checked again, 1.7 s blocked on the TV (2026-12-18).
-    if (sheet && !sheet.page && sheet.at !== round && (film || sheet.videoId === mainVideoId)
-        && (!!sheet.notice || !meta || !answersFresh(meta.type, mainVideoId))) { setRound(sheet.at); }
+    // Decided once per `sheet.at`: a skipped one is not asked again 10 minutes later on a re-render (2026-12-18).
+    const [decided, setDecided] = useState<number>();
+    if (sheet && !sheet.page && sheet.at !== decided && (film || sheet.videoId === mainVideoId)) {
+        setDecided(sheet.at);
+        if (!!sheet.notice || !meta || !answersFresh(meta.type, mainVideoId)) { setRound(sheet.at); }
+    }
     const filmSources = useSources(meta ?? NO_META, mainVideoId, details?.addonId,
         !!mainVideoId && details?.loading === false && seen, round);
     // Re-ranked after each play, when Data saver is switched, when the connection changes, and as links are tried.

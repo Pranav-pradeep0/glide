@@ -47,8 +47,10 @@ const WheelCard = React.memo(function WheelCard({ item, index, pos }: { item: Me
 
 const Top = React.memo(TvSelectedTop);
 
-export function TvDiscoverWheel({ rows, itemsOf, nameOf, onOpen, onEnd, chips }: {
+export function TvDiscoverWheel({ rows, type, itemsOf, nameOf, onOpen, onEnd, chips }: {
     rows: Row[];
+    /** The type chip: a change restarts the wheel (not the first row, which a late empty answer can drop). */
+    type: string | null;
     /** Search and the type chips, as the other views have; Up from the first row reaches them. */
     chips?: React.ReactNode;
     /** A row's loaded titles (empty while loading or failed). */
@@ -91,8 +93,7 @@ export function TvDiscoverWheel({ rows, itemsOf, nameOf, onOpen, onEnd, chips }:
     }, [pos, lessMotion]);
 
     // A type chip changed the rows: start the new first row from its first title.
-    const firstRow = rows[0] && rowId(rows[0]);
-    useEffect(() => { cancelAnimation(pos); pos.value = 0; setNav({ row: 0, col: 0 }); }, [firstRow, pos]);
+    useEffect(() => { cancelAnimation(pos); pos.value = 0; setNav({ row: 0, col: 0 }); }, [type, pos]);
 
     const here = useRef<React.ComponentRef<typeof View>>(null);
     // A target took focus: turn, and give focus back to the card.

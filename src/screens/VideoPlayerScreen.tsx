@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
-import { mbps, playMark, short, trace } from '@/utils/trace';
+import { mbps, playMark, short, trace, tracing } from '@/utils/trace';
 import { joinMeta, prettyTitle } from '@/components/VideoRow';
 import {
     StyleSheet,
@@ -761,7 +761,8 @@ export default function VideoPlayerScreen({ route }: Props) {
     const handleLoad = useCallback((data: PlayerLoadData) => {
         timeline.current.ready ||= performance.now();
         if (data.sentAt) { trace('play', `ready reached JS ${Date.now() - data.sentAt}ms after native sent it`); }
-        if (IS_TV && !refreshingRef.current) { coverHidden.value = true; }
+        // Not for a junk load the core ignores: the cover stays with its Cancel (2026-12-18).
+        if (IS_TV && !refreshingRef.current && ((data.duration ?? 0) > 1000 || data.isLive)) { coverHidden.value = true; }
         setPicture({ quality: data.videoSize && qualityOfSize(data.videoSize.width, data.videoSize.height), hdr: data.hdr });
         const list = data.chapters ?? [];
         setChapters(list.length > 1
@@ -1331,7 +1332,9 @@ export default function VideoPlayerScreen({ route }: Props) {
     useEffect(() => { if (errorText) { trace('play', `player error shown: ${errorText} (${started ? 'mid-film' : 'before it started'})`); } }, [errorText, started]);
     // The loading screen leaves only when JS hears the start: log each stretch the JS thread was
     // stuck while the video opens (to 10 s after it started), to find what holds it up.
+    // Only when tracing, and not on the error screens (2026-12-18).
     useEffect(() => {
+        if (!tracing || errorText) { return; }
         let last = Date.now();
         const id = setInterval(() => {
             const late = Date.now() - last - 100;
@@ -1340,7 +1343,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         }, 100);
         const stop = started ? setTimeout(() => clearInterval(id), 10_000) : undefined;
         return () => { clearInterval(id); clearTimeout(stop); };
-    }, [started]);
+    }, [started, errorText]);
     useEffect(() => {
         if (started) {
             trace('play', `STARTED${short(videoPath)} at ${Math.round(player.currentTimeRef.current)}s after ${Math.round((Date.now() - openedAt.current) / 100) / 10}s`);

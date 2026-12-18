@@ -152,7 +152,8 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         }
     }, [focused, answers, ranking, meta]);
     // Left (the player, another page) or closed: tests still waiting are dropped; back, the effect above asks again.
-    useEffect(() => cancelWaiting, [focused]);
+    // Only the instance that asks (`enabled`) drops them: a sheet handed `sources` must not empty the page's queue (2026-12-18).
+    useEffect(() => (enabled ? cancelWaiting : undefined), [focused, enabled]);
     // Left open: results past their keep time are tested again, checked each minute while the page
     // shows (owner, 2026-12-08: a page left open showed links that may have stopped working).
     useEffect(() => {
