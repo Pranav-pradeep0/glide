@@ -14,7 +14,7 @@ import { Button, focusColors, Gradient, IconButton, ListGroup, ListRow, MenuChip
 import { Loader } from '@/components/Loader';
 import { EmptyState, ProgressLine, joinMeta, progressOf } from '@/components/VideoRow';
 import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
-import { SourceList, SourceSheet, useSources } from '@/components/addons/SourceSheet';
+import { SourceList, SourceSheet, answersFresh, useSources } from '@/components/addons/SourceSheet';
 import { runtimeOf, TvSeries } from '@/components/addons/TvSeries';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
 import { Bones } from '@/components/Skeleton';
@@ -118,7 +118,10 @@ export default function TitleScreen({ navigation, route }: Props) {
     // A new round only when the player (or Resume) sends us back for fresh links: not when this page
     // opens or closes a list (closing a series' list asked every addon again, 2026-12-08).
     const [round, setRound] = useState<number>();
-    if (sheet && !sheet.page && sheet.at !== round && (film || sheet.videoId === mainVideoId)) { setRound(sheet.at); }
+    // Not when the player sent no notice and the answers are under 10 minutes old: 41 rows dropped to 0 and
+    // every link was checked again, 1.7 s blocked on the TV (2026-12-18).
+    if (sheet && !sheet.page && sheet.at !== round && (film || sheet.videoId === mainVideoId)
+        && (!!sheet.notice || !meta || !answersFresh(meta.type, mainVideoId))) { setRound(sheet.at); }
     const filmSources = useSources(meta ?? NO_META, mainVideoId, details?.addonId,
         !!mainVideoId && details?.loading === false && seen, round);
     // Re-ranked after each play, when Data saver is switched, when the connection changes, and as links are tried.

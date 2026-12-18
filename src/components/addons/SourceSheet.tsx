@@ -50,6 +50,8 @@ const keptAnswers = (key: string) => {
     const k = kept.get(key);
     return k && Date.now() - k.at <= KEEP_ANSWERS_MS ? k.answers : undefined;
 };
+/** Kept answers for this video are still fresh: the player coming back needs no new round (2026-12-18). */
+export const answersFresh = (type: string, videoId: string) => !!keptAnswers(`${type}/${videoId}`);
 
 /** One title's answers and ranking context, outside drawing (§12.10): lists re-render at most every 250 ms, the first change at once. */
 function sourcesStore(meta: Meta | MetaPreview, initial: Answer[] | null) {
