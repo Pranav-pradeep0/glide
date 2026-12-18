@@ -14,7 +14,7 @@ import { Button, focusColors, Gradient, IconButton, ListGroup, ListRow, MenuChip
 import { Loader } from '@/components/Loader';
 import { EmptyState, ProgressLine, joinMeta, progressOf } from '@/components/VideoRow';
 import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
-import { SourceList, SourceSheet, answersFresh, useSources } from '@/components/addons/SourceSheet';
+import { SourceList, SourceSheet, answersFresh, useSourceState, useSources, type Sources } from '@/components/addons/SourceSheet';
 import { runtimeOf, TvSeries } from '@/components/addons/TvSeries';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
 import { Bones } from '@/components/Skeleton';
@@ -27,7 +27,7 @@ import {
 } from '@/services/addons/play';
 import { rankContext } from '@/services/addons/playRecord';
 import { discoverRows, targets } from '@/services/addons/route';
-import type { Source } from '@/services/addons/streams';
+import type { LastUsed, Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Row, Video } from '@/services/addons/types';
 import { useActiveAddons } from '@/store/addonStore';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
@@ -128,30 +128,35 @@ export default function TitleScreen({ navigation, route }: Props) {
     }
     const filmSources = useSources(meta ?? NO_META, mainVideoId, details?.addonId,
         !!mainVideoId && details?.loading === false && seen, round);
-    // Re-ranked after each play, when Data saver is switched, when the connection changes, and as links are tried.
-    const ranking = filmSources.ranking;
     const channel = !!meta && isChannel(meta);
+    // Re-ranked after each play, when Data saver is switched, when the connection changes, and as links are tried.
+    // Each result redrew this whole page (300-500 ms on the TV): the TV film and series pages don't
+    // listen; their Play line and the panel do (§12.10). Phones and channels draw as before.
+    const { answers: sourceAnswers, ranking } = useSourceState(filmSources.store, !IS_TV || channel);
     // The player also gets the next sources, tried when this one fails to start (docs/ux-overhaul.md §6):
     // the ranked rest, or a channel's other feeds (8.6). `answers`: an episode's, from its sheet.
-    const play = useCallback((source: Source, video?: Video, answers: Answer[] | null | undefined = filmSources.answers, startOver?: boolean) => {
+    const play = useCallback((source: Source, video?: Video, answers: Answer[] | null | undefined = filmSources.store.get().answers, startOver?: boolean) => {
         if (!meta) { return; }
+        const { ranking } = filmSources.store.get();
         playMark.tap = performance.now();
         trace('play', `PLAY ${meta.name}${video ? ` S${video.season}E${video.episode}` : ''}: ${traceSource(source, ranking)}`);
         const fallback = isChannel(meta) ? nextFeed(answers ?? [], source) : nextSources(answers ?? [], source, ranking);
         navigation.navigate('VideoPlayer', { ...playerParams(meta, video, source, fallback), startOver });
-    }, [navigation, meta, filmSources.answers, ranking]);
+    }, [navigation, meta, filmSources.store]);
     const playFromSheet = useCallback((source: Source, video?: Video, answers?: Answer[] | null) => {
         closeSheet();
         play(source, video, answers);
     }, [closeSheet, play]);
     // S5b: the channel's addon (the one with its details, else the first with feeds) and its first channel row.
-    const channelAddon = details?.addonId ?? filmSources.answers?.find(a => a.state === 'done' && a.streams.length)?.addonId;
+    const channelAddon = details?.addonId ?? sourceAnswers?.find(a => a.state === 'done' && a.streams.length)?.addonId;
     const moreRow = useMemo(
         () => (channel && active ? discoverRows(active).find(r => r.addonId === channelAddon && r.catalog.type === 'tv') : undefined),
         [channel, active, channelAddon],
     );
     const addonName = channel ? active?.find(a => a.id === channelAddon)?.manifest.name : undefined;
-    const best = bestSource(filmSources.answers ?? [], ranking, last, filmSources.held);
+    const best = bestSource(sourceAnswers ?? [], ranking, last, filmSources.held);
+    // At a tap: the page doesn't redraw with the answers on the TV.
+    const bestNow = () => bestSource(filmSources.store.get().answers ?? [], filmSources.store.get().ranking, last, filmSources.held);
     // Resume from Recents or Continue watching (and a channel): a "Resuming" screen, then last
     // time's source as soon as its addon answers, like Stremio; no title page or source list flashing
     // by. No such source any more: the list, so the user chooses.
@@ -217,7 +222,8 @@ export default function TitleScreen({ navigation, route }: Props) {
     const hasMore = !!moreEntry && (moreEntry.viewCount > 0 || moreEntry.lastPausedPosition > 0);
     const startOver = () => {
         if (!meta || !main) { return; }
-        if (best) { play(best, filmSources.video, undefined, true); return; }
+        const b = bestNow();
+        if (b) { play(b, filmSources.video, undefined, true); return; }
         // Sources not in yet: the player finds last time's, as Resume from Continue watching does.
         navigation.navigate('VideoPlayer', { videoPath: '', videoName: meta.name, startOver: true, find: { type: meta.type, id: meta.id, videoId: main.videoId, preview: preview ?? meta } });
     };
@@ -249,7 +255,7 @@ export default function TitleScreen({ navigation, route }: Props) {
     const picture = meta.background ?? entries.find(e => e.addon?.metaId === meta.id && e.addon.background)?.addon?.background;
     const logo = meta.poster ?? meta.logo;
     const cast = credits(meta);
-    const filmLoading = !filmSources.answers || filmSources.answers.some(a => a.state === 'loading');
+    const filmLoading = !sourceAnswers || sourceAnswers.some(a => a.state === 'loading');
     const count = 'videos' in meta ? meta.videos.length : 0;
     // Board: a film "2012 · 12 min · Sci-fi · ★ 6.7", a series "2006–2015 · Series · 2 seasons · ★ 7.4".
     // The star keeps its number on a wrap (no-break space).
@@ -266,7 +272,6 @@ export default function TitleScreen({ navigation, route }: Props) {
     // bottom; title, details, plot, then Play / Sources / Save and what Play plays. Its sources are
     // in the panel.
     if (IS_TV && film && !channel) {
-        const busy = details.loading || (!best && filmLoading);
         // Board 6: Resume with its ring and time left, as the phone page and the series page.
         const tvButton = mainButton(meta, entries);
         return (
@@ -283,37 +288,42 @@ export default function TitleScreen({ navigation, route }: Props) {
                     {/* As much of the story as fits above the buttons (owner, 2026-12-10). */}
                     {meta.description ? <Text style={[type.body, { color: colors.textSecondary }]} numberOfLines={6}>{meta.description}</Text>
                         : details.loading && <DescriptionBones color={colors.fillStrong} />}
-                    <View style={styles.tvButtons}>
-                        {noSources ? (
-                            <Text style={[type.body, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
-                        ) : (<>
-                            {tvButton?.progress !== undefined ? (
-                                <ResumeButton label={tvButton.label} sub={tvButton.sub} progress={tvButton.progress} loading={busy} disabled={!best} preferFocus onPress={() => best && play(best, filmSources.video)} />
-                            ) : (
-                                <Button
-                                    label={busy && !details.loading ? 'Finding sources…' : main?.label ?? 'Play'}
-                                    icon="play"
-                                    variant="primary"
-                                    size="lg"
-                                    loading={busy}
-                                    disabled={!best}
-                                    preferFocus
-                                    onPress={() => best && play(best, filmSources.video)}
-                                />
-                            )}
-                            {hasMore && <IconButton icon="rotate-ccw" variant="filled" onPress={startOver} accessibilityLabel="Start over" size={60} iconSize={24} />}
-                            <Button label="Sources" icon="list" size="lg" disabled={details.loading} onPress={() => setPanel(true)} />
-                        </>)}
-                        <IconButton
-                            icon="bookmark"
-                            variant="filled"
-                            active={saved}
-                            onPress={toggleSaved}
-                            accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
-                        />
-                        {hasMore && <IconButton icon="more-horizontal" variant="filled" onPress={() => setMoreOpen(true)} accessibilityLabel="More" />}
-                    </View>
-                    {!!best && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{playLine(best)}</Text>}
+                    <TvPlay sources={filmSources} last={last}>{(best, loading) => {
+                        const busy = details.loading || (!best && loading);
+                        return (<>
+                        <View style={styles.tvButtons}>
+                            {noSources ? (
+                                <Text style={[type.body, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
+                            ) : (<>
+                                {tvButton?.progress !== undefined ? (
+                                    <ResumeButton label={tvButton.label} sub={tvButton.sub} progress={tvButton.progress} loading={busy} disabled={!best} preferFocus onPress={() => best && play(best, filmSources.video)} />
+                                ) : (
+                                    <Button
+                                        label={busy && !details.loading ? 'Finding sources…' : main?.label ?? 'Play'}
+                                        icon="play"
+                                        variant="primary"
+                                        size="lg"
+                                        loading={busy}
+                                        disabled={!best}
+                                        preferFocus
+                                        onPress={() => best && play(best, filmSources.video)}
+                                    />
+                                )}
+                                {hasMore && <IconButton icon="rotate-ccw" variant="filled" onPress={startOver} accessibilityLabel="Start over" size={60} iconSize={24} />}
+                                <Button label="Sources" icon="list" size="lg" disabled={details.loading} onPress={() => setPanel(true)} />
+                            </>)}
+                            <IconButton
+                                icon="bookmark"
+                                variant="filled"
+                                active={saved}
+                                onPress={toggleSaved}
+                                accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
+                            />
+                            {hasMore && <IconButton icon="more-horizontal" variant="filled" onPress={() => setMoreOpen(true)} accessibilityLabel="More" />}
+                        </View>
+                        {!!best && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{playLine(best)}</Text>}
+                        </>);
+                    }}</TvPlay>
                 </View>
                 {moreSheet}
                 <SourceSheet
@@ -341,7 +351,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                     picture={picture}
                     button={mainButton(meta, entries)}
                     loading={details.loading}
-                    onMain={() => (best ? play(best, filmSources.video) : main && openSheet(main.videoId))}
+                    onMain={() => { const b = bestNow(); return b ? play(b, filmSources.video) : main && openSheet(main.videoId); }}
                     saved={saved}
                     onToggleSaved={toggleSaved}
                     onMore={hasMore ? () => setMoreOpen(true) : undefined}
@@ -376,7 +386,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         <View style={styles.sources}>
             <SourceList
                 meta={meta}
-                answers={filmSources.answers}
+                answers={sourceAnswers}
                 held={filmSources.held}
                 last={last}
                 ranking={ranking}
@@ -724,4 +734,10 @@ function Resuming({ title, channel, onCancel }: { title?: string; channel: boole
             <Button label="Cancel" onPress={onCancel} preferFocus />
         </View>
     );
+}
+
+/** The TV film page's buttons and what Play plays: redrawn with each link result, the rest of the page not. */
+function TvPlay({ sources, last, children }: { sources: Sources; last?: LastUsed; children: (best: Source | null, loading: boolean) => React.ReactNode }) {
+    const { answers, ranking } = useSourceState(sources.store);
+    return <>{children(bestSource(answers ?? [], ranking, last, sources.held), !answers || answers.some(a => a.state === 'loading'))}</>;
 }

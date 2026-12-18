@@ -85,9 +85,10 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     // second time, 300 ms after the first (2026-12-07).
     const metaRef = useRef(meta);
     const [store] = useState(() => sourcesStore(meta, keptAnswers(key) ?? null));
-    const { answers, ranking } = useSyncExternalStore(store.subscribe, store.get);
+    // Not subscribed here: a link result re-rendered the page that called this (300-500 ms on the TV).
+    // What shows answers reads them with [useSourceState]; the effects below listen to the store.
     // Shown from what was kept: the first ask is skipped (a new round still asks).
-    const fromKept = useRef(answers ? key : undefined);
+    const fromKept = useRef(store.get().answers ? key : undefined);
     const firstRound = useRef(round);
     const abort = useRef<AbortController | null>(null);
     // What the list shows on top and Play plays, per quality: kept while it stays good ([holdPicks]);
@@ -122,10 +123,15 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         return () => abort.current?.abort();
     }, [ask, enabled, round, key]);
     useEffect(() => {
-        if (answers?.length && answers.every(a => a.state === 'done') && !kept.get(key)?.answers.includes(answers[0])) {
-            kept.set(key, { at: Date.now(), answers });
-        }
-    }, [answers, key]);
+        const keep = () => {
+            const { answers } = store.get();
+            if (answers?.length && answers.every(a => a.state === 'done') && !kept.get(key)?.answers.includes(answers[0])) {
+                kept.set(key, { at: Date.now(), answers });
+            }
+        };
+        keep();
+        return store.subscribe(keep);
+    }, [store, key]);
 
     // Every link gets tried, best first, so dead ones and wrong labels show before a tap; each once.
     // Data saver too: testing only 3 left a quality on one slow copy, and 80 tests read ~5 MB.
@@ -147,25 +153,31 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         return () => off.forEach(f => f());
     }, [store, focused]);
     useEffect(() => {
-        if (focused && answers && !isChannel(meta)) {
-            checkLinks(linksToCheck(answers, ranking), ranking.network ?? '');
-        }
-    }, [focused, answers, ranking, meta]);
+        if (!focused) { return; }
+        const run = () => {
+            const { answers, ranking } = store.get();
+            if (answers && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking), ranking.network ?? ''); }
+        };
+        run();
+        return store.subscribe(run);
+    }, [focused, meta, store]);
     // Left (the player, another page) or closed: tests still waiting are dropped; back, the effect above asks again.
     // Only the instance that asks (`enabled`) drops them: a sheet handed `sources` must not empty the page's queue (2026-12-18).
     useEffect(() => (enabled ? cancelWaiting : undefined), [focused, enabled]);
     // Left open: results past their keep time are tested again, checked each minute while the page
     // shows (owner, 2026-12-08: a page left open showed links that may have stopped working).
     useEffect(() => {
-        if (!focused || !answers || isChannel(meta)) { return; }
+        if (!focused || isChannel(meta)) { return; }
         const t = setInterval(() => {
+            const { answers, ranking } = store.get();
+            if (!answers) { return; }
             const checked = checkedLinks(ranking.network ?? '');
             if ([...checked.values()].some(c => c.stale)) {
                 checkLinks(linksToCheck(answers, { ...ranking, checked }), ranking.network ?? '');
             }
         }, 60_000);
         return () => clearInterval(t);
-    }, [focused, answers, ranking, meta]);
+    }, [focused, meta, store]);
 
     // After Stop the controller is spent: a Retry gets a new one.
     const fresh = () => {
@@ -180,8 +192,10 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     // handing out old links); at most every 5 minutes per title, so one that only has old links
     // isn't asked in a loop. Checked as answers come and each minute (a test finds where a link leads).
     useEffect(() => {
-        if (!answers || !enabled || isChannel(meta)) { return; }
+        if (!enabled || isChannel(meta)) { return; }
         const look = () => {
+            const { answers, ranking } = store.get();
+            if (!answers) { return; }
             const checked = checkedLinks(ranking.network ?? '');
             for (const a of answers) {
                 if (a.state !== 'done' || !allExpired(a.streams.flatMap(s => (s.url ? [s.url] : [])), checked)) { continue; }
@@ -193,9 +207,10 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
             }
         };
         look();
+        const off = store.subscribe(look);
         const t = setInterval(look, 60_000);
-        return () => clearInterval(t);
-    }, [answers, enabled, meta, ranking, key, retry]);
+        return () => { off(); clearInterval(t); };
+    }, [enabled, meta, key, retry, store]);
     const tryAgain = useCallback(() => {
         fresh();
         store.setAnswers(list => list?.map(x => ({ addonId: x.addonId, addonName: x.addonName, state: 'loading' })) ?? null);
@@ -204,17 +219,23 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     // Refresh: link and speed tests are kept 10 minutes; the user wants them now, so this title's
     // are forgotten and its addons asked again (fresh links) and tested again.
     const refresh = useCallback(() => {
-        forgetLinks((answers ?? []).flatMap(a => (a.state === 'done' ? a.streams.flatMap(s => (s.url ? [s.url] : [])) : [])));
+        forgetLinks((store.get().answers ?? []).flatMap(a => (a.state === 'done' ? a.streams.flatMap(s => (s.url ? [s.url] : [])) : [])));
         tryAgain();
-    }, [answers, tryAgain]);
+    }, [store, tryAgain]);
     // Stop keeps what arrived; the addons still asked show "Not responding · Retry".
     const stop = useCallback(() => {
         abort.current?.abort();
         store.setAnswers(list => list?.map(x => (x.state === 'loading' ? { addonId: x.addonId, addonName: x.addonName, state: 'error' } : x)) ?? null);
     }, [store]);
 
-    return { answers, ranking, video, retry, tryAgain, refresh, stop, held };
+    return { store, video, retry, tryAgain, refresh, stop, held };
 }
+
+/** The answers and ranking, redrawn at most every 250 ms: for the small parts that show them. */
+export function useSourceState(store: Sources['store'], on = true) {
+    return useSyncExternalStore(on ? store.subscribe : noSubscribe, store.get);
+}
+const noSubscribe = () => () => {};
 
 export type Sources = ReturnType<typeof useSources>;
 
@@ -677,7 +698,8 @@ export function SourceSheet({ request, ...rest }: SheetProps) {
 
 function SheetBody({ request, meta, metaAddonId, last, sources, onPlay, onManage }: Omit<SheetProps, 'request' | 'onClose'> & { request: SheetRequest }) {
     const own = useSources(meta, request.videoId, metaAddonId, !sources, undefined);
-    const { answers, ranking, video, retry, tryAgain, refresh, stop, held } = sources ?? own;
+    const { store, video, retry, tryAgain, refresh, stop, held } = sources ?? own;
+    const { answers, ranking } = useSourceState(store);
     const played = useRef(false);
     // From before the first draw to the second frame after: what opening the panel costs.
     useState(() => traceDrawn('choose a source open'));
