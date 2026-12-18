@@ -93,6 +93,8 @@ interface TouchableProps extends Omit<PressableProps, 'style' | 'children'> {
 const PictureRowContext = React.createContext(false);
 /** The `tvFocus="picture"` touchable that has the TV focus, page-wide; '' for none. */
 let focusedPicture = '';
+/** TV: native tag -> picture id, for the mounted `tvFocus="picture"` touchables. */
+const pictureTags = new Map<number, string>();
 const pictureListeners = new Set<() => void>();
 function setFocusedPicture(id: string) {
     if (id === focusedPicture) { return; }
@@ -113,11 +115,16 @@ const tagListeners = new Map<number, Set<() => void>>();
 function wake(tag: number) { tagListeners.get(tag)?.forEach(l => l()); }
 if (IS_TV) {
     DeviceEventEmitter.addListener('onTvFocus', (id: number) => {
-        if (id === focusedTag) { return; }
+        // Native drops held-key repeats until told the move is drawn: the wake renders in a microtask, ours runs after it.
+        const drawn = () => queueMicrotask(() => NativeModules.TvRemoteModule?.focusDrawn?.());
+        if (id === focusedTag) { drawn(); return; }
         const old = focusedTag;
         focusedTag = id;
         wake(old);
         wake(id);
+        // Same tick as the ring: one commit, and only the two shades that change re-render.
+        setFocusedPicture(pictureTags.get(id) ?? '');
+        drawn();
     });
 }
 
@@ -192,15 +199,23 @@ export function Touchable({
         const to = focused ? 1 : 0;
         // Less motion: a picture still grows, at once.
         if (focus.value !== to) { focus.value = lessMotionRef.current ? to : withTiming(to, { duration: motion.fadeIn }); }
-        if (mode === 'picture') {
-            if (focused) { setFocusedPicture(pictureId); } else if (focusedPicture === pictureId) { setFocusedPicture(''); }
-        }
-    }, [focused, focus, mode, pictureId]);
+        // Phones have no pictures shade (mode is TV-only); on TV the focus listener sets it.
+    }, [focused, focus]);
     useEffect(() => {
         if (startsPage && wantsFocus) { tvPrefer(startRef); }
     }, [startsPage, wantsFocus]);
     // A focused picture that goes away (a list re-rendered) must not leave the others dark.
-    useEffect(() => () => { if (focusedPicture === pictureId) { setFocusedPicture(''); } }, [pictureId]);
+    const isPicture = mode === 'picture';
+    useLayoutEffect(() => {
+        const tag = tagRef.current;
+        if (!isPicture || tag === null) { return; }
+        pictureTags.set(tag, pictureId);
+        if (focusedTag === tag) { setFocusedPicture(pictureId); }
+        return () => {
+            pictureTags.delete(tag);
+            if (focusedPicture === pictureId) { setFocusedPicture(''); }
+        };
+    }, [isPicture, pictureId, tagRef]);
     // TV: React Native has no D-pad long press. While focused, this view names itself to the
     // native remote, which sends OK held on it here (and drops the click its release would make).
     const holdRef = useRef(onLongPress);

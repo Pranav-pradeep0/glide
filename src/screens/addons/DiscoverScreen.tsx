@@ -167,9 +167,9 @@ export default function DiscoverScreen() {
         pump();
     }, [pump]);
     const more = useCallback((row: Row) => {
-        const l = loaded[rowId(row)];
+        const l = loadedNow.current[rowId(row)];
         if (l && 'items' in l && !l.ended) { fetchPage(row); }
-    }, [loaded, fetchPage]);
+    }, [fetchPage]);
 
     // Every row's first page, a few at a time (cached by the engine, 5.6); the list draws only the rows near
     // the screen, so posters are loaded for about as many rows as fit (7.5).
@@ -230,22 +230,20 @@ export default function DiscoverScreen() {
         const names = (rows ?? []).map(r => r.catalog.name);
         return new Set(names.filter((n, i) => names.indexOf(n) !== i));
     }, [rows]);
-    const renderRow = useCallback(({ item: row }: { item: Row }) => {
-        const l = loaded[rowId(row)];
-        const items = l && 'items' in l ? l.items : [];
-        return (
-            <TvRowBox posters={`${rowId(row)}:${items.length > 0}`}>
-                <RowHeader
-                    title={row.catalog.name}
-                    addon={joinMeta(sharedNames.has(row.catalog.name) && typeLabel(row.catalog.type), !oneAddon && row.addonName) || undefined}
-                    onSeeAll={items.length > 0 ? () => navigation.navigate('Catalog', { row }) : undefined}
-                />
-                {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} bare />
-                    : 'error' in l ? <RowError onRetry={() => retry(row)} />
-                    : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onEndReached={() => more(row)} onFocusItem={onFocusItem} bare />}
-            </TvRowBox>
-        );
-    }, [loaded, navigation, retry, openTitle, onFocusItem, oneAddon, sharedNames, more]);
+    // A load re-renders only the row whose entry changed (the others get equal props and bail out).
+    const renderRow = useCallback(({ item: row }: { item: Row }) => (
+        <DiscoverRow
+            row={row}
+            l={loaded[rowId(row)]}
+            sharedNames={sharedNames}
+            oneAddon={oneAddon}
+            navigation={navigation}
+            retry={retry}
+            openTitle={openTitle}
+            onFocusItem={onFocusItem}
+            more={more}
+        />
+    ), [loaded, navigation, retry, openTitle, onFocusItem, oneAddon, sharedNames, more]);
 
     // TV: the page is scrolled by the remote's row moves (TvRemoteModule.place); the top scrolls back here.
     const toTop = () => tvList.current?.scrollToOffset({ offset: 0, animated: true });
@@ -382,6 +380,32 @@ export default function DiscoverScreen() {
         </View>
     );
 }
+
+const DiscoverRow = React.memo(function DiscoverRow({ row, l, sharedNames, oneAddon, navigation, retry, openTitle, onFocusItem, more }: {
+    row: Row;
+    l: Loaded | undefined;
+    sharedNames: Set<string>;
+    oneAddon: boolean;
+    navigation: Nav;
+    retry: (row: Row) => void;
+    openTitle: ReturnType<typeof useOpenTitle>;
+    onFocusItem: ((item: MetaPreview) => void) | undefined;
+    more: (row: Row) => void;
+}) {
+    const items = l && 'items' in l ? l.items : NO_ITEMS;
+    return (
+        <TvRowBox posters={`${rowId(row)}:${items.length > 0}`}>
+            <RowHeader
+                title={row.catalog.name}
+                addon={joinMeta(sharedNames.has(row.catalog.name) && typeLabel(row.catalog.type), !oneAddon && row.addonName) || undefined}
+                onSeeAll={items.length > 0 ? () => navigation.navigate('Catalog', { row }) : undefined}
+            />
+            {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} bare />
+                : 'error' in l ? <RowError onRetry={() => retry(row)} />
+                : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onEndReached={() => more(row)} onFocusItem={onFocusItem} bare />}
+        </TvRowBox>
+    );
+});
 
 /**
  * TV (board 3, Discover B, Search option 1, owner 2026-12-09): a round search button at the start of

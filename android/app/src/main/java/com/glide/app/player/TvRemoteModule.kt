@@ -157,6 +157,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private var wantedDefault = View.NO_ID
         /** A direction key went down and its move hasn't drawn a frame yet: a held key's repeat is dropped. */
         private var moving = false
+        /** When the last focus event went to JS, 0 once JS drew it ([focusDrawn]): repeats are dropped meanwhile. */
+        @Volatile private var jsBehindSince = 0L
         /**
          * A key has reached the player since it opened. Before that, what has focus is only
          * Android's first pick (the back arrow), not something the viewer chose to come back to.
@@ -404,7 +406,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         fun dispatch(activity: Activity, event: KeyEvent): Boolean {
             // TV only (watched is empty on phones). Held key: a repeat that can't keep up is dropped, so the focus never queues behind the screen.
             if (watched.isNotEmpty() && mode == OFF && event.action == KeyEvent.ACTION_DOWN && DIRECTIONS.containsKey(event.keyCode)) {
-                if (event.repeatCount > 0 && moving) return true
+                if (event.repeatCount > 0 && (moving || (jsBehindSince != 0L && SystemClock.uptimeMillis() - jsBehindSince < 400))) return true
                 moving = true
                 android.view.Choreographer.getInstance().postFrameCallback { moving = false }
             }
@@ -727,7 +729,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         fun watchFocus(decor: View) {
             if (watched.put(decor, Unit) != null) return
             var posted = false
-            fun sync() { if (decor.hasWindowFocus()) emitId(FOCUS_EVENT, decor.findFocus()?.id ?: View.NO_ID) }
+            fun sync() { if (decor.hasWindowFocus() && emitId(FOCUS_EVENT, decor.findFocus()?.id ?: View.NO_ID)) jsBehindSince = SystemClock.uptimeMillis() }
             decor.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
                 // A plain text never holds focus. One that took it (a 0-width text by the loading screen's
                 // Cancel, 2026-12-15) runs its accessibility helper, which asks for focus again inside
@@ -841,10 +843,11 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             }
         }
 
-        private fun emitId(event: String, id: Int) {
-            val context = module?.get()?.reactApplicationContext ?: return
-            if (!context.hasActiveReactInstance()) return
+        private fun emitId(event: String, id: Int): Boolean {
+            val context = module?.get()?.reactApplicationContext ?: return false
+            if (!context.hasActiveReactInstance()) return false
             context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)?.emit(event, id)
+            return true
         }
 
         private fun emit(key: String, event: KeyEvent, consumed: Boolean) {
@@ -870,6 +873,10 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
     }
 
     override fun getName(): String = NAME
+
+    /** JS drew the last focus move: held-key repeats flow again. */
+    @ReactMethod
+    fun focusDrawn() { jsBehindSince = 0L }
 
     /** Required by RN's built-in NativeEventEmitter. */
     @ReactMethod
