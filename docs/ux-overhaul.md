@@ -1237,6 +1237,17 @@ choice); still to do with the owner present.
   result is unchanged, rows are memoized with one stable press handler, and on TV the list mounts 20
   rows and 20 more as focus nears the end. New trace line `[player] choose a source open N ms slow`.
   Labels cost ~7 ms per source on the TV (once each). Not yet re-measured.
+- **Session 2026-12-18, part 1 follow-up + plan part 2 (commits dd8e86c, 9ebd8a7; trial 119b000 on
+  branch `tvos-trial`, worktree c:/glide-tvos):** TV trace after 34abedf: Choose a source opens in
+  1.1-1.7 s (was 2.7/6.7 s), ranking 13 ms, labels read once; still 0.3-0.7 s blocked per link result
+  (page redraw: profile in the TV session). "Choose another source" from the player asked every addon
+  again and rebuilt the list from 0 (1.7 s blocked): now a new round only with a notice or answers over
+  10 min old, decided once per `sheet.at`. Code review (3725dd1..dd8e86c): six fixed in 9ebd8a7, four
+  left for parts 4-6 (plan, "Code review 2026-12-18"). tvos trial: react-native-tvos 0.88.2-0,
+  `@react-native/*` 0.88.2, the UIManager patch dropped (tvos ships the same fix); tsc, jest and
+  assembleBench pass; not run on a device yet. Focus map for part 8: `reports/focus-map-2026-12-18.md`
+  (12 steps, 7 owner questions in its §5). Owner changed the order: tvos trial walk on the TV, then
+  part 8, then parts 3-6.
 
 ### Phase 0 — low-memory TV (before Phase 1)
 
