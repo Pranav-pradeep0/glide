@@ -726,6 +726,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))
         }
         /** A focused row's backing, drawn under its content (DST_OVER) inside the inverted layer. */
+        private val invertFilter = com.facebook.react.bridge.JavaOnlyArray.of(com.facebook.react.bridge.JavaOnlyMap.of("invert", 1.0))
         private val backings = java.util.WeakHashMap<View, android.graphics.drawable.ShapeDrawable>()
 
         /**
@@ -736,6 +737,12 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             when (v?.getTag(com.facebook.react.R.id.view_tag_native_id)) {
                 "tv-pic" -> { val s = if (on) 1.12f else 1f; v.animate().cancel(); v.animate().scaleX(s).scaleY(s).setDuration(120).start() }
                 "tv-row" -> {
+                    // Settings ("tv-light" above it): the ripple's focus tint plus a small grow. Coloured switches
+                    // would flip colour inverted.
+                    if (generateSequence(v.parent) { it.parent }.any { (it as? View)?.getTag(com.facebook.react.R.id.view_tag_native_id) == "tv-light" }) {
+                        val s = if (on) 1.02f else 1f; v.animate().cancel(); v.animate().scaleX(s).scaleY(s).setDuration(120).start()
+                        return
+                    }
                     if (on) {
                         val r = 12 * v.resources.displayMetrics.density
                         val d = backings.getOrPut(v) {
@@ -746,11 +753,11 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                         }
                         d.setBounds(0, 0, v.width, v.height)
                         v.overlay.add(d)
-                        v.setLayerType(View.LAYER_TYPE_HARDWARE, invert)
-                    } else {
-                        backings[v]?.let { v.overlay.remove(it) }
-                        v.setLayerType(View.LAYER_TYPE_NONE, null)
-                    }
+                    } else backings[v]?.let { v.overlay.remove(it) }
+                    // In React Native's filter slot: it re-applies the layer after every prop update, so a
+                    // layer set here alone was reset by the row's next re-render (white for a split second).
+                    v.setTag(com.facebook.react.R.id.filter, if (on) invertFilter else null)
+                    if (on) v.setLayerType(View.LAYER_TYPE_HARDWARE, invert) else v.setLayerType(View.LAYER_TYPE_NONE, null)
                 }
             }
         }
@@ -843,7 +850,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     !requesting && !ownEntry && SystemClock.uptimeMillis() - keyAt > CHOSEN_MS && now !is android.widget.EditText &&
                     (old == null || isScroller(old) || isScroller(now))
                 val redirect = if (pick && rail != null && now != null)
-                    (rememberedPage(rail, listOf(now)) ?: pageStart(rail, listOf(now)) ?: fallback(decor, rail))?.takeIf { it !== now }
+                    (rememberedPage(rail) ?: pageStart(rail, listOf(now)) ?: fallback(decor, rail))?.takeIf { it !== now }
                     else null
                 // Focus came into a row, however (a key, a page start, Android's own pick): the page
                 // glides the row under what's above it. Placed only on keys, a card focused otherwise

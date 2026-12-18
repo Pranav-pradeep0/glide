@@ -672,7 +672,8 @@ export default function SettingsScreen() {
         <View style={[styles.flex, { backgroundColor: colors.background }]}>
             {shake}
             {IS_TV ? (
-                <View style={[styles.tvRow, { paddingTop: insets.top + metrics.space.lg + metrics.overscanY }]}>
+                // "tv-light": rows here get the light focus look, not the inverted one (TvRemoteModule.look).
+                <View nativeID="tv-light" style={[styles.tvRow, { paddingTop: insets.top + metrics.space.lg + metrics.overscanY }]}>
                     <View ref={listRef} collapsable={false} style={styles.tvList}>
                         <Text style={[type.title, styles.tvTitle, { color: colors.text }]} accessibilityRole="header">Settings</Text>
                         {sections.map((s, i) => (
