@@ -17,12 +17,6 @@ export function focusColors(colors: ColorScheme, focused: boolean) {
         : { fill: undefined, text: colors.text, textSecondary: colors.textSecondary };
 }
 
-/** How dark the black layer over a picture is: 58% while another picture has focus. `focusedId` is '' for none. */
-export function pictureShade(focusedId: string, id: string): number {
-    'worklet';
-    return focusedId !== '' && focusedId !== id ? 0.58 : 0;
-}
-
 /** How much a focused TV touchable grows. Pictures 12%, buttons 6%. Rows (stateLayer) and `scaleTo` 1 stay put: they span their list and would be clipped. */
 export function tvGrow(style: TvFocusStyle, { stateLayer, scaleTo, lessMotion }: { stateLayer: boolean; scaleTo: number; lessMotion: boolean }): number {
     // Pictures keep their grow with less motion (owner, 2026-12-10): a plain scale, not animated.

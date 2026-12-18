@@ -365,7 +365,7 @@ export function TvSelectedTop({ bind, wheel }: { bind: (set: (s: TvSelected) => 
                 </>
             ) : (
                 <>
-                    <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.82)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0)']} locations={[0, 0.3, 0.62, 0.82]} style={StyleSheet.absoluteFill} />
+                    <View style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(115deg, ${colors.background} 0%, rgba(0,0,0,0.82) 28%, rgba(0,0,0,0.2) 52%, rgba(0,0,0,0) 70%)` }]} />
                     <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)', colors.background]} locations={[0.4, 0.7, 1]} style={StyleSheet.absoluteFill} />
                 </>
             )}

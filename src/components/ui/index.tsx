@@ -10,7 +10,7 @@
  *
  * `onPlayer` switches to the always-dark player palette for overlays on video.
  */
-import React, { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLessMotion } from '@/hooks/useLessMotion';
 import {
     ActivityIndicator,
@@ -55,7 +55,7 @@ import { haptic } from '@/native/HapticModule';
 import { metrics, motion, playerTheme, type, Theme } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
 import { tvPrefer } from '@/hooks/video-player/useTvRemote';
-import { focusColors, pictureShade, tvGrow, type TvFocusStyle } from './focus';
+import { focusColors, tvGrow, type TvFocusStyle } from './focus';
 
 export { focusColors, type TvFocusStyle } from './focus';
 
@@ -89,23 +89,6 @@ interface TouchableProps extends Omit<PressableProps, 'style' | 'children'> {
     ref?: React.Ref<React.ComponentRef<typeof View>>;
 }
 
-/** Pictures in PictureRows darken while another picture has the TV focus (board 3, the darker frame). */
-const PictureRowContext = React.createContext(false);
-/** The `tvFocus="picture"` touchable that has the TV focus, page-wide; '' for none. */
-let focusedPicture = '';
-/** TV: native tag -> picture id, for the mounted `tvFocus="picture"` touchables. */
-const pictureTags = new Map<number, string>();
-const pictureListeners = new Set<() => void>();
-function setFocusedPicture(id: string) {
-    if (id === focusedPicture) { return; }
-    focusedPicture = id;
-    pictureListeners.forEach(l => l());
-}
-function onPictureFocus(listener: () => void) {
-    pictureListeners.add(listener);
-    return () => { pictureListeners.delete(listener); };
-}
-
 /**
  * TV: the native view that has focus, set only by native's settled `onTvFocus` (every window, TvRemoteModule.watchFocus).
  * A move wakes just the old and the new tag's listeners: 2 re-renders, not one per touchable.
@@ -122,8 +105,6 @@ if (IS_TV) {
         focusedTag = id;
         wake(old);
         wake(id);
-        // Same tick as the ring: one commit, and only the two shades that change re-render.
-        setFocusedPicture(pictureTags.get(id) ?? '');
         drawn();
     });
 }
@@ -149,9 +130,9 @@ export function useTvFocused(ref: React.RefObject<React.ComponentRef<typeof View
     return { focused, tagRef };
 }
 
-/** Wrap a row of `tvFocus="picture"` touchables so they darken while another picture has focus. */
+/** Kept for its callers: pictures no longer darken (native draws the focus look), so it just passes children through. */
 export function PictureRow({ children }: { children: React.ReactNode }) {
-    return <PictureRowContext.Provider value>{children}</PictureRowContext.Provider>;
+    return <>{children}</>;
 }
 
 /**
@@ -170,8 +151,6 @@ export function Touchable({
     // The ring as before on phones (keyboard focus). TV, the player included: the white fill.
     const ring = !IS_TV;
     const mode = ring ? undefined : tvFocus;
-    const inRow = useContext(PictureRowContext);
-    const pictureId = useId();
     const pressed = useSharedValue(0);
     const focus = useSharedValue(0);
     // Phones: React state from onFocus/onBlur (keyboard focus); the ring is a style that only exists
@@ -204,18 +183,6 @@ export function Touchable({
     useEffect(() => {
         if (startsPage && wantsFocus) { tvPrefer(startRef); }
     }, [startsPage, wantsFocus]);
-    // A focused picture that goes away (a list re-rendered) must not leave the others dark.
-    const isPicture = mode === 'picture';
-    useLayoutEffect(() => {
-        const tag = tagRef.current;
-        if (!isPicture || tag === null) { return; }
-        pictureTags.set(tag, pictureId);
-        if (focusedTag === tag) { setFocusedPicture(pictureId); }
-        return () => {
-            pictureTags.delete(tag);
-            if (focusedPicture === pictureId) { setFocusedPicture(''); }
-        };
-    }, [isPicture, pictureId, tagRef]);
     // TV: React Native has no D-pad long press. While focused, this view names itself to the
     // native remote, which sends OK held on it here (and drops the click its release would make).
     const holdRef = useRef(onLongPress);
@@ -237,17 +204,20 @@ export function Touchable({
         : IS_TV && scaleTo !== 1 && !stateLayer && !lessMotion ? metrics.focus.tvScale : 1;
     // The player on a TV keeps the ripple's focus tint under its ring; elsewhere it is press feedback for rows.
     const ripple = stateLayer || (IS_TV && ring);
-    const dims = inRow && mode === 'picture';
+    // TV: pictures and list rows get their focus look from native (TvRemoteModule.look, same frame as focus).
+    const tvPic = mode === 'picture';
+    const tvRow = mode === 'fill' && stateLayer;
 
     const animatedStyle = useAnimatedStyle(() => ({
         transform: [{ scale: (1 - (1 - scaleTo) * pressed.value) * (1 + (grow - 1) * focus.value) }],
     }));
-    const tvFocused = focused && !!mode;
+    const tvFocused = focused && !!mode && !tvRow;
 
     return (
         <AnimatedPressable
             {...rest}
             ref={setRef}
+            nativeID={rest.nativeID ?? (tvPic ? 'tv-pic' : tvRow ? 'tv-row' : undefined)}
             // Foreground, so it draws over the row's own fill and art. Its mask is a rectangle;
             // overflow hidden clips it (and the content) to the borderRadius.
             android_ripple={ripple ? { color: colors.pressed, foreground: true } : undefined}
@@ -283,31 +253,15 @@ export function Touchable({
                 focused && ring && [focusRingInside ? styles.ringInside : styles.ringOutside, { outlineColor: colors.primary }],
                 // TV: the focused control turns solid accent (white on dark) and lifts.
                 tvFocused && mode === 'fill' && [styles.lift, { backgroundColor: colors.primary }],
-                // TV: a row's corners are nearly square between rows of a group; the focused row
-                // becomes a rounded tile so it matches the rest of the shapes.
-                focused && IS_TV && stateLayer && mode !== 'picture' && mode !== 'none' && styles.ringRowTv,
-                animatedStyle,
+                // TV pictures: native scales them (TvRemoteModule.look); a JS transform would overwrite it.
+                !tvPic && animatedStyle,
                 disabled && styles.disabled,
             ]}
         >
             {typeof children === 'function' ? children(tvFocused) : children}
-            {dims && <Shade pictureId={pictureId} lessMotion={lessMotion} />}
         </AnimatedPressable>
     );
 }
-
-/**
- * A picture's darkening: a black layer, not opacity (see-through pictures showed what lay behind
- * them). Plain React state, not an animated style: Reanimated handing settled values back to React
- * raced with cards re-rendering on fast keys and left some pictures bright. A focus move re-renders
- * only the two shades that change; the fade is a style transition React owns.
- */
-const Shade = React.memo(function Shade({ pictureId, lessMotion }: { pictureId: string; lessMotion: boolean }) {
-    const shade = useSyncExternalStore(onPictureFocus, () => pictureShade(focusedPicture, pictureId));
-    return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.shade, { opacity: shade }, !lessMotion && SHADE_FADE]} />;
-});
-/** Reanimated's style transition (bigger TVs): the shade fades as the focus moves. */
-const SHADE_FADE = { transitionProperty: 'opacity', transitionDuration: motion.fadeIn } as const;
 
 // ---------------------------------------------------------------------------
 // IconButton
@@ -1493,7 +1447,6 @@ export function DialogHost() {
 // ---------------------------------------------------------------------------
 
 const styles = StyleSheet.create({
-    shade: { backgroundColor: '#000' },
     flex: { flex: 1 },
     dialogScrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: metrics.gutter },
     dialog: {
@@ -1512,12 +1465,6 @@ const styles = StyleSheet.create({
     ringInside: { outlineWidth: metrics.focus.ring, outlineOffset: -metrics.focus.ring },
     // The soft shadow under a focused TV control.
     lift: { elevation: 8, shadowColor: '#000' },
-    ringRowTv: {
-        borderTopLeftRadius: metrics.radius.card,
-        borderTopRightRadius: metrics.radius.card,
-        borderBottomLeftRadius: metrics.radius.card,
-        borderBottomRightRadius: metrics.radius.card,
-    },
     block: { alignSelf: 'stretch' },
 
     iconButtonTarget: {

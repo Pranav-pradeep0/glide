@@ -720,6 +720,41 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         /** Windows already watched by [watchFocus] (the activity's, and each Modal's via KeyboardInsetView). */
         private val watched = java.util.WeakHashMap<View, Unit>()
 
+        /** Inverts what a focused row draws: its dark backing turns white, its white text black (board B). */
+        private val invert = android.graphics.Paint().apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(
+                -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))
+        }
+        /** A focused row's backing, drawn under its content (DST_OVER) inside the inverted layer. */
+        private val backings = java.util.WeakHashMap<View, android.graphics.drawable.ShapeDrawable>()
+
+        /**
+         * Native focus look, drawn in the frame focus moves (JS can be busy for 100s of ms). A view opts in by
+         * nativeID: "tv-pic" grows 12%, "tv-row" turns white with black text (inverted). Only looks, never moves focus.
+         */
+        private fun look(v: View?, on: Boolean) {
+            when (v?.getTag(com.facebook.react.R.id.view_tag_native_id)) {
+                "tv-pic" -> { val s = if (on) 1.12f else 1f; v.animate().cancel(); v.animate().scaleX(s).scaleY(s).setDuration(120).start() }
+                "tv-row" -> {
+                    if (on) {
+                        val r = 12 * v.resources.displayMetrics.density
+                        val d = backings.getOrPut(v) {
+                            android.graphics.drawable.ShapeDrawable(android.graphics.drawable.shapes.RoundRectShape(FloatArray(8) { r }, null, null)).apply {
+                                paint.color = android.graphics.Color.BLACK
+                                paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OVER)
+                            }
+                        }
+                        d.setBounds(0, 0, v.width, v.height)
+                        v.overlay.add(d)
+                        v.setLayerType(View.LAYER_TYPE_HARDWARE, invert)
+                    } else {
+                        backings[v]?.let { v.overlay.remove(it) }
+                        v.setLayerType(View.LAYER_TYPE_NONE, null)
+                    }
+                }
+            }
+        }
+
         /**
          * TV, every window: JS hears which view ended up focused (Touchable's ring). Focus and blur events of
          * one burst reach JS grouped by type, so a quick bounce (A, B, A) left B's ring on. Only the window
@@ -730,7 +765,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             if (watched.put(decor, Unit) != null) return
             var posted = false
             fun sync() { if (decor.hasWindowFocus() && emitId(FOCUS_EVENT, decor.findFocus()?.id ?: View.NO_ID)) jsBehindSince = SystemClock.uptimeMillis() }
-            decor.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
+                look(old, false)
+                look(now, true)
                 // A plain text never holds focus. One that took it (a 0-width text by the loading screen's
                 // Cancel, 2026-12-15) runs its accessibility helper, which asks for focus again inside
                 // the same focus change, endlessly: the app froze until Android closed it. Unfocusable,
@@ -783,7 +820,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 }
                 if (rail != null && now != null) {
                     val back = railReturn?.get()?.takeIf { it.isAttachedToWindow && it.isShown }
-                    if (!isInside(rail, now)) { if (!isScroller(now)) remember(now) }
+                    // Only the viewer's choice or our own move is remembered, not Android's own pick.
+                    if (!isInside(rail, now)) { if (!isScroller(now) && (ownEntry || SystemClock.uptimeMillis() - keyAt <= CHOSEN_MS)) remember(now) }
                     else if ((old == null || !isInside(rail, old)) && !ownEntry && back != null) {
                         // Back from the screen a rail item opened: to that item.
                         railReturn = null

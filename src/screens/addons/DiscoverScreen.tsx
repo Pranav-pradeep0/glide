@@ -63,7 +63,19 @@ export default function DiscoverScreen() {
     // The still top mounts as the remote comes down, after the first focus: it starts from the last one.
     const selected = useRef<TvSelected | null>(null);
     const setTop = useRef<(s: TvSelected) => void>(() => {});
-    const select = useRef((s: TvSelected) => { selected.current = s; setTop.current(s); });
+    // The words follow a moment later: the focus ring redraws first, and a held key updates them at most every 300 ms.
+    const topTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const topAt = useRef(0);
+    const select = useRef((s: TvSelected) => {
+        selected.current = s;
+        if (topTimer.current) { return; }
+        topTimer.current = setTimeout(() => {
+            topTimer.current = undefined;
+            topAt.current = Date.now();
+            if (selected.current) { setTop.current(selected.current); }
+        }, Math.max(60, topAt.current + 300 - Date.now()));
+    });
+    useEffect(() => () => clearTimeout(topTimer.current), []);
     const bindSelect = useCallback((set: (s: TvSelected) => void) => {
         setTop.current = set;
         if (selected.current) { set(selected.current); }

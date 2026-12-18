@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { focusColors, pictureShade, tvGrow } from '../src/components/ui/focus';
+import { focusColors, tvGrow } from '../src/components/ui/focus';
 import { darkColors, lightColors } from '../src/theme/colors';
 
 describe('focusColors', () => {
@@ -15,17 +15,6 @@ describe('focusColors', () => {
 
     it('leaves unfocused things as they were', () => {
         expect(focusColors(darkColors, false)).toEqual({ fill: undefined, text: darkColors.text, textSecondary: darkColors.textSecondary });
-    });
-});
-
-describe('pictureShade', () => {
-    it('darkens the other pictures while one has focus', () => {
-        expect(pictureShade('a', 'a')).toBe(0);
-        expect(pictureShade('a', 'b')).toBe(0.58);
-    });
-
-    it('darkens nothing when no picture has focus', () => {
-        expect(pictureShade('', 'b')).toBe(0);
     });
 });
 
