@@ -10,7 +10,7 @@
  *
  * `onPlayer` switches to the always-dark player palette for overlays on video.
  */
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLessMotion } from '@/hooks/useLessMotion';
 import {
     ActivityIndicator,
@@ -130,9 +130,10 @@ export function useTvFocused(ref: React.RefObject<React.ComponentRef<typeof View
     return { focused, tagRef };
 }
 
-/** Kept for its callers: pictures no longer darken (native draws the focus look), so it just passes children through. */
+/** Pictures in PictureRows darken while another picture has the TV focus (native, TvRemoteModule.dim). */
+const PictureRowContext = React.createContext(false);
 export function PictureRow({ children }: { children: React.ReactNode }) {
-    return <>{children}</>;
+    return <PictureRowContext.Provider value>{children}</PictureRowContext.Provider>;
 }
 
 /**
@@ -206,6 +207,7 @@ export function Touchable({
     const ripple = stateLayer || (IS_TV && ring);
     // TV: pictures and list rows get their focus look from native (TvRemoteModule.look, same frame as focus).
     const tvPic = mode === 'picture';
+    const inRow = useContext(PictureRowContext);
     const tvRow = mode === 'fill' && stateLayer;
 
     const animatedStyle = useAnimatedStyle(() => ({
@@ -217,7 +219,7 @@ export function Touchable({
         <AnimatedPressable
             {...rest}
             ref={setRef}
-            nativeID={rest.nativeID ?? (tvPic ? 'tv-pic' : tvRow ? 'tv-row' : undefined)}
+            nativeID={rest.nativeID ?? (tvPic ? (inRow ? 'tv-pic-dim' : 'tv-pic') : tvRow ? 'tv-row' : undefined)}
             // Foreground, so it draws over the row's own fill and art. Its mask is a rectangle;
             // overflow hidden clips it (and the content) to the borderRadius.
             android_ripple={ripple ? { color: colors.pressed, foreground: true } : undefined}

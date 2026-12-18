@@ -735,7 +735,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
          */
         private fun look(v: View?, on: Boolean) {
             when (v?.getTag(com.facebook.react.R.id.view_tag_native_id)) {
-                "tv-pic" -> { val s = if (on) 1.12f else 1f; v.animate().cancel(); v.animate().scaleX(s).scaleY(s).setDuration(120).start() }
+                "tv-pic", "tv-pic-dim" -> { val s = if (on) 1.12f else 1f; v.animate().cancel(); v.animate().scaleX(s).scaleY(s).setDuration(120).start() }
                 "tv-row" -> {
                     // Settings ("tv-light" above it): the ripple's focus tint plus a small grow. Coloured switches
                     // would flip colour inverted.
@@ -762,6 +762,30 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             }
         }
 
+        /** Black layers over row pictures (alpha 0 when not darkened), drawn in the view's overlay: no extra layer. */
+        private val dims = java.util.WeakHashMap<View, android.graphics.drawable.ColorDrawable>()
+        private fun isPic(v: View?) = v?.getTag(com.facebook.react.R.id.view_tag_native_id).let { it == "tv-pic" || it == "tv-pic-dim" }
+
+        /**
+         * While a picture has focus, the other pictures in picture rows darken (58%), as the JS shade did. Walks the
+         * window's views once per focus move (a few hundred on Discover, well under 1 ms).
+         */
+        private fun dim(decor: View, now: View?) {
+            val on = isPic(now)
+            fun walk(v: View) {
+                if (v.visibility != View.VISIBLE) return
+                if (v.getTag(com.facebook.react.R.id.view_tag_native_id) == "tv-pic-dim") {
+                    val d = dims.getOrPut(v) { android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK).also { it.alpha = 0; v.overlay.add(it) } }
+                    d.setBounds(0, 0, v.width, v.height)
+                    val to = if (on && v !== now) 148 else 0
+                    if (d.alpha != to) android.animation.ObjectAnimator.ofInt(d, "alpha", to).setDuration(150).start()
+                    return
+                }
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(decor)
+        }
+
         /**
          * TV, every window: JS hears which view ended up focused (Touchable's ring). Focus and blur events of
          * one burst reach JS grouped by type, so a quick bounce (A, B, A) left B's ring on. Only the window
@@ -775,6 +799,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
                 look(old, false)
                 look(now, true)
+                if (isPic(old) || isPic(now)) dim(decor, now)
                 // A plain text never holds focus. One that took it (a 0-width text by the loading screen's
                 // Cancel, 2026-12-15) runs its accessibility helper, which asks for focus again inside
                 // the same focus change, endlessly: the app froze until Android closed it. Unfocusable,
