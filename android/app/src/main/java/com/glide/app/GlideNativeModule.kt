@@ -81,24 +81,26 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
     // Link checks ([LinkChecker]) own their queue; these only pass JS's calls on.
     /** `links`: `{ url, headers?, kind? }` in the order to check them. */
     @ReactMethod
-    fun checkLinks(net: String, links: ReadableArray) = LinkChecker.checkLinks(net, (0 until links.size()).mapNotNull { links.getMap(it) }.map { m ->
-        LinkChecker.Link(m.getString("url")!!, m.getMap("headers")?.toHashMap()?.mapValues { it.value.toString() } ?: emptyMap(), m.getString("kind"))
-    })
+    fun checkLinks(net: String, links: ReadableArray) {
+        LinkChecker.checkLinks(net, (0 until links.size()).mapNotNull { links.getMap(it) }.map { m ->
+            LinkChecker.Link(m.getString("url")!!, m.getMap("headers")?.toHashMap()?.mapValues { it.value.toString() } ?: emptyMap(), m.getString("kind"))
+        })
+    }
 
     @ReactMethod
-    fun cancelWaiting() = LinkChecker.cancelWaiting()
+    fun cancelWaiting() { LinkChecker.cancelWaiting() }
 
     @ReactMethod
-    fun forgetLinks(urls: ReadableArray) = LinkChecker.forgetLinks((0 until urls.size()).mapNotNull { urls.getString(it) }.toSet())
+    fun forgetLinks(urls: ReadableArray) { LinkChecker.forgetLinks((0 until urls.size()).mapNotNull { urls.getString(it) }.toSet()) }
 
     @ReactMethod
-    fun markFailed(url: String, net: String, host: String?) = LinkChecker.markFailed(url, net, host)
+    fun markFailed(url: String, net: String, host: String?) { LinkChecker.markFailed(url, net, host) }
 
     @ReactMethod
-    fun holdChecks() = LinkChecker.hold()
+    fun holdChecks() { LinkChecker.hold() }
 
     @ReactMethod
-    fun releaseChecks() = LinkChecker.release()
+    fun releaseChecks() { LinkChecker.release() }
 
     /** Every link result so far, `{ net: { url: fields } }`: JS reads it once on start, then hears [LinkChecker.EVENT]. */
     @ReactMethod(isBlockingSynchronousMethod = true)
