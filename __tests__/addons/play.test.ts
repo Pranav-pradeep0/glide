@@ -338,6 +338,12 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(linksToCheck(many, {}).length).toBe(12);
     });
 
+    it("a checked link the player's own decoders don't handle is never picked by itself, and the card says why", () => {
+        const answers = [done('a', [stream('https://a/hevc', { name: '4K HEVC' }), stream('https://a/ok', { name: '720p' })])];
+        const checked = new Map<string, object>([['https://a/hevc', { ok: true, startMs: 500, plays: false }], ['https://a/ok', { ok: true, startMs: 500, plays: true }]]);
+        expect(bestSource(answers, { checked } as never)?.stream.url).toBe('https://a/ok');
+    });
+
     it('tests: rows still empty first, one copy per row in turn; a row that works waits behind them', () => {
         const a720 = src('https://6', '720p', 'Film.720p.WEB 💾 700 MB');
         const list = [done('a', [best.stream, big.stream, small.stream, a720.stream, sd.stream].map(st => ({ ...st })))];

@@ -164,20 +164,6 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
     // Left (the player, another page) or closed: tests still waiting are dropped; back, the effect above asks again.
     // Only the instance that asks (`enabled`) drops them: a sheet handed `sources` must not empty the page's queue (2026-12-18).
     useEffect(() => (enabled ? cancelWaiting : undefined), [focused, enabled]);
-    // Left open: results past their keep time are tested again, checked each minute while the page
-    // shows (owner, 2026-12-08: a page left open showed links that may have stopped working).
-    useEffect(() => {
-        if (!focused || isChannel(meta)) { return; }
-        const t = setInterval(() => {
-            const { answers, ranking } = store.get();
-            if (!answers) { return; }
-            const checked = checkedLinks(ranking.network ?? '');
-            if ([...checked.values()].some(c => c.stale)) {
-                checkLinks(linksToCheck(answers, { ...ranking, checked }), ranking.network ?? '');
-            }
-        }, 60_000);
-        return () => clearInterval(t);
-    }, [focused, meta, store]);
 
     // After Stop the controller is spent: a Retry gets a new one.
     const fresh = () => {

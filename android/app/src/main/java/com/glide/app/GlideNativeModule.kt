@@ -13,10 +13,11 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
-import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
 import com.glide.app.player.BackgroundWork
+import com.glide.app.player.LinkChecker
 import com.glide.app.smb.PhoneSignIn
 
 /**
@@ -37,6 +38,12 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
             // says only this when it lets it back: without it the app stayed on "none" after a switch.
             override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = emitNetwork()
         })
+        LinkChecker.attach(reactContext) { results ->
+            if (reactApplicationContext.hasActiveReactInstance()) {
+                reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                    .emit(LinkChecker.EVENT, Arguments.makeNativeMap(results))
+            }
+        }
         reactContext.addActivityEventListener(object : BaseActivityEventListener() {
             override fun onNewIntent(intent: Intent) {
                 take(intent)?.let {
@@ -71,17 +78,31 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun videoCaps(): com.facebook.react.bridge.WritableMap = Arguments.makeNativeMap(VideoCaps.get(reactApplicationContext))
 
-    /** Test build: the player's own reader on a link ([com.glide.app.player.LinkProbe]); resolves its findings. */
+    // Link checks ([LinkChecker]) own their queue; these only pass JS's calls on.
+    /** `links`: `{ url, headers?, kind? }` in the order to check them. */
     @ReactMethod
-    fun probeLink(url: String, headers: ReadableMap?, kind: String?, promise: Promise) {
-        val h = headers?.toHashMap()?.mapValues { it.value.toString() } ?: emptyMap()
-        com.glide.app.player.LinkProbe.probe(reactApplicationContext, url, h, kind) { r ->
-            promise.resolve(Arguments.makeNativeMap(r.filterValues { it != null }))
-        }
-    }
+    fun checkLinks(net: String, links: ReadableArray) = LinkChecker.checkLinks(net, (0 until links.size()).mapNotNull { links.getMap(it) }.map { m ->
+        LinkChecker.Link(m.getString("url")!!, m.getMap("headers")?.toHashMap()?.mapValues { it.value.toString() } ?: emptyMap(), m.getString("kind"))
+    })
 
     @ReactMethod
-    fun cancelProbes() = com.glide.app.player.LinkProbe.cancelAll()
+    fun cancelWaiting() = LinkChecker.cancelWaiting()
+
+    @ReactMethod
+    fun forgetLinks(urls: ReadableArray) = LinkChecker.forgetLinks((0 until urls.size()).mapNotNull { urls.getString(it) }.toSet())
+
+    @ReactMethod
+    fun markFailed(url: String, net: String, host: String?) = LinkChecker.markFailed(url, net, host)
+
+    @ReactMethod
+    fun holdChecks() = LinkChecker.hold()
+
+    @ReactMethod
+    fun releaseChecks() = LinkChecker.release()
+
+    /** Every link result so far, `{ net: { url: fields } }`: JS reads it once on start, then hears [LinkChecker.EVENT]. */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun linkResults(): com.facebook.react.bridge.WritableMap = Arguments.makeNativeMap(LinkChecker.results())
 
     @ReactMethod
     fun setCrashReportsEnabled(enabled: Boolean) = CrashReports.setEnabled(reactApplicationContext, enabled)

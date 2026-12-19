@@ -17,8 +17,29 @@ const native = NativeModules.GlideNative as
           network?: () => Network;
           servePhoneLink?: () => Promise<PhonePage>;
           stopPhoneLink?: () => void;
-      }
+      } & Partial<LinkNative>
     | undefined;
+
+/** The native link checker (LinkChecker.kt): it owns the queue; results come back through [onLinkChecks]. */
+export interface LinkNative {
+    /** In the order to check them: `kind` names a stream (`hls`, `dash`) when the link's name does not. */
+    checkLinks: (net: string, links: { url: string; headers?: Record<string, string>; kind?: string }[]) => void;
+    cancelWaiting: () => void;
+    forgetLinks: (urls: string[]) => void;
+    markFailed: (url: string, net: string, host?: string) => void;
+    holdChecks: () => void;
+    releaseChecks: () => void;
+    linkResults: () => LinkResults;
+}
+/** Results by connection kind, then link: only the fields the check could tell (see rank.ts LinkCheck; `width`/`height`/`ms` too). */
+export type LinkResults = Record<string, Record<string, Record<string, unknown>>>;
+export const linkNative = native?.checkLinks ? (native as LinkNative) : undefined;
+
+/** Calls `handle` with the results that are new since the last call, at most once a second. Returns unsubscribe. */
+export function onLinkChecks(handle: (results: LinkResults) => void): () => void {
+    const sub = new NativeEventEmitter(NativeModules.GlideNative).addListener('glideLinkChecks', (r: unknown) => handle(r as LinkResults));
+    return () => sub.remove();
+}
 
 /** A page on the LAN a phone fills in for the TV: its address and a QR code of it (PNG data URI). */
 export interface PhonePage { url: string; qr: string }
@@ -61,6 +82,8 @@ export const LOW_MEMORY: boolean = native?.lowMemory ?? false;
  */
 export interface VideoCaps {
     avc: number; hevc: number; vp9: number; av1: number; dv: boolean; hdr: boolean;
+    /** Tallest 10-bit AV1 picture in hardware (missing on an older APK). */ av1Main10?: number;
+    /** Decoder and screen both do it (`hdr`: the screen lists HDR10); missing on an older APK. dv8 also counts playing as HDR10. */ hdr10?: boolean; hdr10plus?: boolean; hlg?: boolean; dv5?: boolean; dv8?: boolean;
     /** Panel height, pixels (0 or missing: unknown). */ screen?: number;
     /** Tallest 10-bit picture (HEVC Main10, H.264 High10) in hardware; missing on an APK too old to say. */ hevc10?: number; avc10?: number;
 }

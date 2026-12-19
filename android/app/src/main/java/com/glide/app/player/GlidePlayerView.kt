@@ -130,12 +130,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
     /** The playing video is HDR (PQ/HLG); null until its tracks are known. */
     private var videoHdr: Boolean? = null
 
-    /** Where this film's links landed ([AddonSource.Checked]); kept through a re-open of the same film. */
-    private val landed = java.util.concurrent.ConcurrentHashMap<android.net.Uri, android.net.Uri>()
-    /** This film's ends, fetched alongside its start ([AddonSource.Tail]). */
+    /** This film's ends, fetched alongside its start ([AddonSource.Tail]). Where links landed and each MKV's index are [AddonSource.landed] / [AddonSource.mkvIndex], shared with [LinkChecker]. */
     private val tails = java.util.concurrent.ConcurrentHashMap<android.net.Uri, AddonSource.TailBytes>()
-    /** Where each MKV's second table of contents was found ([MkvIndexSource]). */
-    private val mkvIndex = java.util.concurrent.ConcurrentHashMap<android.net.Uri, Pair<Long, ByteArray>>()
     private var videoTitle: String? = null
     private var videoArtist: String? = null
     private var equalizerBands: FloatArray? = null
@@ -1185,22 +1181,17 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         val levelerProcessor = VolumeLeveler().also { it.enabled = levelerEnabled }
         val heardProcessor = HeardAudio().also { HeardAudio.current = it; heardAudio = it }
         leveler = levelerProcessor
-        val renderers = object : DefaultRenderersFactory(context) {
-            // Custom processors only run on the 16-bit path: float output would skip both.
-            override fun buildAudioSink(
-                context: android.content.Context,
-                enableFloatOutput: Boolean,
-                enableAudioOutputPlaybackParams: Boolean,
-            ): AudioSink = LevelerAudioSink(
-                DefaultAudioSink.Builder(context)
+        // Custom processors only run on the 16-bit path: float output would skip both.
+        val renderers = playerRenderers(context) { c, enableFloatOutput, enableAudioOutputPlaybackParams ->
+            LevelerAudioSink(
+                DefaultAudioSink.Builder(c)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
                     .setAudioProcessors(arrayOf(heardProcessor, levelerProcessor, delayProcessor))
                     .build(),
                 levelerProcessor,
             ).also { it.heard = heardProcessor; levelerSink = it }
-        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-            .setEnableDecoderFallback(true)
+        }
 
         val wakeMode = if (isLocalUri(uri)) C.WAKE_MODE_LOCAL else C.WAKE_MODE_NETWORK
 
@@ -1225,8 +1216,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             if (requestHeaders.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
                 http.setUserAgent("Glide/${com.glide.app.BuildConfig.VERSION_NAME} (Android)")
             }
-            if (uri != playedUri) { landed.clear(); tails.clear(); mkvIndex.clear() }
-            val checked = { AddonSource.Checked(guarded.createDataSource(), landed) }
+            if (uri != playedUri) tails.clear()
+            val checked = { AddonSource.Checked(guarded.createDataSource(), AddonSource.landed) }
             DataSource.Factory { AddonSource.Tail(checked(), checked, tails) }
         } else {
             guarded
@@ -1241,7 +1232,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
 
         // Outside everything, so the index lookup is served from the fetched end ([AddonSource.Tail]) and local, SMB and Telegram files get it too.
         val base = SmbAwareDataSource.Factory(DefaultDataSource.Factory(context, httpSource))
-        val withIndex = DataSource.Factory { MkvIndexSource(base.createDataSource(), { base.createDataSource() }, mkvIndex) }
+        val withIndex = DataSource.Factory { MkvIndexSource(base.createDataSource(), { base.createDataSource() }, AddonSource.mkvIndex) }
         val p = ExoPlayer.Builder(context, renderers)
             // smb:// to the network-share reader, tg:// to Telegram, everything else as before.
             .setMediaSourceFactory(DefaultMediaSourceFactory(withIndex, extractors)

@@ -20,6 +20,20 @@ object AddonSource {
     /** Debrid services can take up to about 2 minutes to resolve; media3's default is 8 s. */
     const val TIMEOUT_MS = 60_000
 
+    private fun <K, V> lru(max: Int): MutableMap<K, V> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<K, V>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > max
+        },
+    )
+
+    /**
+     * What a link check read, kept for the player (one per process, newest 200 links): where each link
+     * landed ([Checked]) and each MKV's second table of contents ([MkvIndexSource]). Play on a checked
+     * link skips the redirect walk and the index read.
+     */
+    val landed: MutableMap<Uri, Uri> = lru(200)
+    val mkvIndex: MutableMap<Uri, Pair<Long, ByteArray>> = lru(200)
+
     private val PLACEHOLDER = Regex("/videos/[a-z_]+_v\\d+\\.mp4$")
 
     /** Where the redirects ended: a placeholder clip on the host that was asked. */

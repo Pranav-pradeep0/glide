@@ -187,6 +187,15 @@ describe('device check (§4.1)', () => {
         expect(at(tv, 'Film.1080p.10bit.x265')).toBeUndefined();
     });
 
+    it('Dolby Vision 5 needs a profile 5 decoder and screen; AV1 10-bit needs its own decoder', () => {
+        const at = (caps: object, title: string) => deviceProblem({ ...tv, av1: 2160, ...caps } as never, one({ name: 'A', title }));
+        expect(at({ dv: true, dv5: false }, 'Film.1080p.WEB-DL.DV.HEVC')).toBe('Dolby Vision not supported');
+        expect(at({ dv: false, dv5: true }, 'Film.1080p.WEB-DL.DV.HEVC')).toBeUndefined();
+        expect(at({ av1Main10: 0 }, 'Film.1080p.10bit.AV1')).toBe('10-bit not supported by this device');
+        expect(at({ av1Main10: 2160 }, 'Film.1080p.10bit.AV1')).toBeUndefined();
+        expect(at({}, 'Film.1080p.10bit.AV1')).toBeUndefined();
+    });
+
     it('sharper than the screen: ranked after the rest (1080p always allowed), never dimmed', () => {
         expect(aboveScreen(one({ name: 'A', title: 'Film.2160p.WEB-DL' }), 720)).toBe(true);
         expect(aboveScreen(one({ name: 'A', title: 'Film.1440p.WEB-DL' }), 1080)).toBe(true);

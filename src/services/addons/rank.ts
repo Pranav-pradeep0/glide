@@ -2,7 +2,6 @@
 // so the "why" line can always name the check that decided. Pure.
 import type { VideoCaps } from '@/native/GlideNative';
 import { formatFileSize } from '@/utils/formatUtils';
-import type { FileFacts } from './mkv';
 import { SOURCE_TYPES, type Source } from './streams';
 
 /** A source the play record knows (§5): same addon + bingeGroup, else addon + release group + quality. */
@@ -36,7 +35,7 @@ export interface RankContext {
     rows?: string[];
     /** The connection's kind (`wifi`, `mobile` …): link checks are kept per kind. */
     network?: string;
-    /** Links already tried, by URL ([checkLink]): dead ones go last, real sizes win, quick starts first. */
+    /** Links already tried, by URL (the link checker): dead ones go last, real sizes win, quick starts first. */
     checked?: ReadonlyMap<string, LinkCheck>;
     /** Untested counts as fitting (size unknown, or above the assumed speed): only for choosing which links to try ([linksToCheck]). */
     unknownFits?: boolean;
@@ -62,8 +61,25 @@ export const HEADROOM = 1;
 /** Shorter than this share of the film's length: a cut copy. Theatrical and extended cuts differ by less. */
 export const CUT_SHARE = 0.8;
 
+/** What a link's file really holds, read by the native link checker: labels can be wrong ("4K" on a 1080p file). */
+export interface FileFacts {
+    /** `4K`, `1080p` … from the picture's real size. */
+    quality?: string;
+    /** `HEVC`, `H.264` or `AV1`: the tag names the labels use. */
+    codec?: string;
+    hdr?: boolean;
+    /** Dolby Vision with no HDR10 or HLG picture under it (profile 5): wrong colours on other screens. */
+    dvOnly?: boolean;
+    /** ISO 639-1 audio languages, in track order. */
+    audio?: string[];
+    /** Can't be skipped through or resumed (no index, or a server that sends the whole file). */
+    noIndex?: boolean;
+    /** The video's length, minutes: a cut copy (a TV edit) runs well short of the film. */
+    minutes?: number;
+}
+
 /**
- * A link tried ([checkLink]): it answered with video (unknown: no answer in time), the file's real
+ * A link tried (the native LinkChecker): it answered with video (unknown: no answer in time), the file's real
  * size, and what the file holds when it could be read.
  */
 export interface LinkCheck extends FileFacts {
@@ -79,8 +95,8 @@ export interface LinkCheck extends FileFacts {
     stream?: 'hls' | 'dash';
     /** Dead for now, not for good: refused (403/429/5xx twice) or failed to play. Tested again after [FAIL_MS]. */
     refused?: boolean;
-    /** Older than its keep time: still shown while it is tested again. */
-    stale?: boolean;
+    /** The player's own decoders handle every video track and an audio track of it; false: this device can't play it. */
+    plays?: boolean;
     /** The host refused for a limit of its own (PixelDrain): all its links wait [FAIL_MS]. */
     limited?: string;
 }
@@ -194,7 +210,7 @@ const HEIGHT: Record<string, number> = { '4K': 2160, '1440p': 1440, '1080p': 108
  */
 export function deviceProblem(caps: VideoCaps | null, s: Source, lowMemory = false): string | undefined {
     if (!caps) { return undefined; }
-    if (s.tags.includes('DV') && !s.tags.includes('HDR') && !caps.dv) { return 'Dolby Vision not supported'; }
+    if (s.tags.includes('DV') && !s.tags.includes('HDR') && !(caps.dv5 ?? caps.dv)) { return 'Dolby Vision not supported'; }
     const need = HEIGHT[s.quality];
     if (!need) { return undefined; }
     const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
@@ -205,7 +221,7 @@ export function deviceProblem(caps: VideoCaps | null, s: Source, lowMemory = fal
     // 10-bit (labelled, or HDR, which is 10-bit): only decoders listing that profile. Unknown codec:
     // HEVC, as 10-bit copies almost always are. H.264 High10 left to software stutters or fails.
     const tenBit = s.tags.includes('10-bit') || s.tags.some(t => t === 'HDR' || t === 'HDR10+' || t === 'DV');
-    const has10 = codec === 'H.264' ? caps.avc10 : codec === 'AV1' ? undefined : caps.hevc10;
+    const has10 = codec === 'H.264' ? caps.avc10 : codec === 'AV1' ? (caps.av1 > 0 ? caps.av1Main10 : undefined) : caps.hevc10;
     return tenBit && has10 !== undefined && has10 < need ? '10-bit not supported by this device' : undefined;
 }
 
@@ -220,6 +236,10 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
     if (s.ready === false) { return 'Not ready yet'; }
     const device = ctx.deviceProblem?.(s);
     if (device) { return device; }
+    if (ctx.checked?.get(s.stream.url!)?.plays === false) {
+        const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
+        return `${s.quality}${codec ? ` ${codec}` : ''} not supported`;
+    }
     if (s.tags.includes('3D')) { return '3D'; }
     // Can't seek: a resume would start over and overwrite the saved place.
     if (ctx.checked?.get(s.stream.url!)?.noIndex) { return NO_INDEX; }
