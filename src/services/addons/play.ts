@@ -558,14 +558,17 @@ function lanes(answers: Answer[], ctx: RankContext) {
     const tried = (s: Source) => dead(s, ctx) || !!ctx.checked?.has(s.stream.url!);
     return (ctx.rows ?? PHONE_ROWS).map(quality => {
         const all = usable.filter(s => s.quality === quality);
-        const pick = all.find(s => startsInTime(ctx.checked?.get(s.stream.url!)) && fitOf(s, ctx) < 2);
-        return { quality, all, pick, done: all.filter(tried).length, untried: all.filter(s => !tried(s)) };
+        const good = all.filter(s => startsInTime(ctx.checked?.get(s.stream.url!)) && fitOf(s, ctx) < 2);
+        return { quality, all, pick: good[0], good: good.length, done: all.filter(tried).length, untried: all.filter(s => !tried(s)) };
     });
 }
 
-/** What to check now per lane: its first untried one while it has no pick; a row with a pick, `backup`: the next. */
+/**
+ * What to check now per lane: its first untried one while it has no pick; a row with a pick, `backup`:
+ * the next, until one backup works (it walked the whole row before, 2026-12-19).
+ */
 function wanted(rows: ReturnType<typeof lanes>, backup: (quality: string) => boolean) {
-    return rows.map(r => r.untried.slice(0, r.pick ? +backup(r.quality) : 1));
+    return rows.map(r => r.untried.slice(0, !r.pick ? 1 : r.good < 2 && backup(r.quality) ? 1 : 0));
 }
 
 /** The row Play plays from: the first with a pick that fits, else any pick, else (nothing tried) the top-ranked row. */

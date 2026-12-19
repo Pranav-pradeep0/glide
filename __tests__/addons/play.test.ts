@@ -380,6 +380,16 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(checkProgress(list, tried({ [top]: 900 }))).toEqual({ done: 1, total: 2 });
     });
 
+    it("Play's row stops at one working backup, even with copies left untried", () => {
+        const copies = ['https://6', 'https://7', 'https://8'].map(u => src(u, '720p', 'Film.720p.WEB 💾 700 MB'));
+        const list = [done('a', copies.map(c => ({ ...c.stream })))];
+        const want = (checked: object) => linksToCheck(list, checked).map(l => l.url);
+        const first = want({})[0];
+        const second = want(tried({ [first]: 900 }))[0];
+        expect(second).toBeDefined();
+        expect(want(tried({ [first]: 900, [second]: 900 }))).toEqual([]);
+    });
+
     it('Play before any row is ready: the first suitable in ranking order, not above the screen', () => {
         const all = [done('a', [sd.stream, uhd.stream, best.stream].map(st => ({ ...st })))];
         expect(bestSource(all, { screen: 1080 })?.stream.url).toBe('https://1');
