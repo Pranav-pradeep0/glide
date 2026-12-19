@@ -474,6 +474,23 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(autoPick(list, last, true, { checked })?.stream.url).not.toBe(expired.stream.url);
     });
 
+    it('the full list keeps its order whatever the link results say; rows change in place (dim, size, quality)', () => {
+        const urls = (v: ReturnType<typeof sourcesView>) => v.list.map(s => s.stream.url);
+        const base = urls(sourcesView(answers, null, undefined, tried({})));
+        const checked = new Map<string, object>([['https://1', { ok: false }], ['https://2', { ok: true, startMs: 900, bytes: 9e9 }], ['https://3', { ok: true, startMs: 900, quality: '1080p' }], ['https://4', { ok: true, noIndex: true }]]);
+        const after = sourcesView(answers, null, undefined, { checked });
+        expect(urls(after)).toEqual(base);
+        expect(after.dim.get('https://1')).toBe('Source unavailable');
+        expect(after.list.find(s => s.stream.url === 'https://3')?.quality).toBe('1080p');
+    });
+
+    it('a Recommended row keeps its pick while later tests at other copies arrive', () => {
+        const held = new Map<string, string>();
+        const row = (t: Record<string, number>) => sourcesView(answers, null, undefined, tried(t), held).rows[0];
+        expect(row({ 'https://1': 900 }).pick?.stream.url).toBe('https://1');
+        expect(row({ 'https://1': 900, 'https://2': 900 }).pick?.stream.url).toBe('https://1');
+    });
+
     it('a shown pick holds while it stays good: a later test at its quality does not replace it', () => {
         const held = new Map<string, string>();
         // At 1080p https://2 (Blu-ray) ranks above https://1 (WEB-DL); only https://1 is tested first.

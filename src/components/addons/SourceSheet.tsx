@@ -3,7 +3,7 @@
 // "Open in another app". Inline under a film's Play on phones, a sheet for an episode; on TV the
 // sheet is the "Choose a source" panel at the right, for films too.
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
@@ -585,12 +585,14 @@ export const SourceRow = React.memo(function Row({ source, second, right, icon, 
 function FilterRow({ view, onTab, onAddon, onRetry }: {
     view: SourcesView; onTab: (level: string | null) => void; onAddon: (addonId: string | null) => void; onRetry: (addonId: string) => void;
 }) {
-    return (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.bar} contentContainerStyle={styles.chips}>
+    const bar = (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={IS_TV ? undefined : styles.bar} contentContainerStyle={styles.chips}>
             <AddonChip view={view} onChoose={onAddon} onRetry={onRetry} />
             {view.tabs.map(t => <Chip key={t.level ?? 'all'} label={t.label} count={t.n} selected={t.level === view.tab} onPress={() => onTab(t.level)} chooseOnFocus />)}
         </ScrollView>
     );
+    // TV: entering the row from the list lands on the chip last focused (first: the first one), not the nearest.
+    return IS_TV ? <TVFocusGuideView autoFocus style={styles.bar}>{bar}</TVFocusGuideView> : bar;
 }
 
 /**

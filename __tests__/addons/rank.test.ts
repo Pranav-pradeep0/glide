@@ -234,14 +234,14 @@ describe('fallback order and link checks', () => {
         expect(withAllBackups(params, undefined, {})).toBe(params);
     });
 
-    it('a file with no index is never picked or recommended, and goes last in the list', () => {
+    it('a file with no index is never picked or recommended; its row is dimmed in place', () => {
         const answers = [answer('a', ['1080p one', '💾 2 GB'], ['720p one', '💾 1 GB'])];
         const [big, small] = buildSources(answers).play;
         const ctx = { checked: new Map([[big.stream.url!, { ok: true, startMs: 500, noIndex: true }]]) };
         expect(bestSource(answers, ctx)!.stream.name).toBe('720p one');
         expect(nextSources(answers, small, ctx)).toBeUndefined();
         const view = sourcesView(answers, null, undefined, ctx);
-        expect(view.list.map(s => s.stream.name)).toEqual(['720p one', '1080p one']);
+        expect(view.list.map(s => s.stream.name)).toEqual(['1080p one', '720p one']); // label order: a result never moves a row
         expect(view.dim.get(big.stream.url!)).toBe(''); // greyed out, no words
         expect(view.recommended.map(s => s.stream.name)).not.toContain('1080p one');
     });

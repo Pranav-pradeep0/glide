@@ -285,7 +285,7 @@ export interface SourcesView {
     tab: string | null;
     /**
      * Every source in one list, best first, whatever addon it came from (owner, 2026-12-08: groups by
-     * addon split the ranking); only the chosen level's and addon's. Dead links, then ruled-out ones last.
+     * addon split the ranking); only the chosen level's and addon's. In label order, ruled-out ones last; link results never reorder it.
      */
     list: Source[];
     /** The addon filter in force: null (All addons) when the chosen one has no sources. */
@@ -373,11 +373,11 @@ export function features(s: Source): string {
 export const playLine = (s: Source) =>
     [qualityLabel(s.quality), first(s, PICTURE), first(s, SOUND), s.addonName, s.size].filter(Boolean).join(' · ');
 
+/** No index: it can't seek, so it's never picked by itself. */
+const noIndex = (s: Source, ctx: RankContext) => !!ctx.checked?.get(s.stream.url!)?.noIndex;
+
 /** Its link won't play now: past its own expiry, or tried and dead ([dead]). */
 const untrusted = (s: Source, ctx: RankContext) => dead(s, ctx);
-
-/** No index: it can't seek, so it's never picked by itself and goes last in its addon. */
-const noIndex = (s: Source, ctx: RankContext) => !!ctx.checked?.get(s.stream.url!)?.noIndex;
 
 /** Playable sources, each as its file says it is once its link was tried ([withFacts]). */
 function playable(answers: Answer[], ctx: RankContext) {
@@ -393,6 +393,26 @@ function playable(answers: Answer[], ctx: RankContext) {
 }
 /** The same source with the same link check gives the same object, so rows that didn't change don't draw again. */
 const facts = new WeakMap<Source, { c: LinkCheck | undefined; out: Source }>();
+
+const byLevel = (x: Source, y: Source) => LEVELS.indexOf(x.quality) - LEVELS.indexOf(y.quality);
+const orders = new WeakMap<Answer[], { key: string; urls: string[] }>();
+/** The ranking's other inputs by value: the context is made again on every batch of results. */
+const inputsKey = (ctx: RankContext) => JSON.stringify({ ...ctx, checked: undefined, deviceProblem: undefined });
+
+/**
+ * The full list's order, from the labels alone (no link results), so a result never moves or unmounts
+ * a row: only a content change. Kept per answers array while the ranking's other inputs stay the same.
+ * Ruled out by label last, as before.
+ */
+function listOrder(answers: Answer[], ctx: RankContext): string[] {
+    const key = inputsKey(ctx);
+    const hit = orders.get(answers);
+    if (hit?.key === key) { return hit.urls; }
+    const { ranked, excluded } = rankSources(buildSources(done(answers)).play, { ...ctx, checked: undefined });
+    const urls = [...ranked, ...excluded.map(e => e.source).sort(byLevel)].map(s => s.stream.url!);
+    orders.set(answers, { key, urls });
+    return urls;
+}
 
 type Ranked = { play: Source[]; external: Source[] } & ReturnType<typeof rankSources>;
 const ranks = new WeakMap<Answer[], WeakMap<RankContext, Ranked>>();
@@ -456,13 +476,9 @@ export function sourcesView(answers: Answer[], tab: string | null, last?: LastUs
         ...levels.map(l => ({ level: l, label: qualityLabel(l), n: base.filter(s => s.quality === l).length })),
     ];
     const shownTab = tabs.some(t => t.level === tab) ? tab : null;
-    const byLevel = (x: Source, y: Source) => LEVELS.indexOf(x.quality) - LEVELS.indexOf(y.quality);
-    const list = [
-        ...ranked.filter(s => !untrusted(s, ctx)),
-        ...ranked.filter(s => untrusted(s, ctx)),
-        // Ruled out: listed dimmed after the rest; can't skip last of all.
-        ...excluded.map(e => e.source).sort((x, y) => +noIndex(x, ctx) - +noIndex(y, ctx) || byLevel(x, y)),
-    ].filter(s => (!shownAddon || s.addonId === shownAddon) && (!shownTab || s.quality === shownTab));
+    // Fixed order ([listOrder]); results only change a row's content (dim words, size, quality).
+    const at = new Map(play.map(s => [s.stream.url, s]));
+    const list = listOrder(answers, ctx).flatMap(u => at.get(u) ?? []).filter(s => (!shownAddon || s.addonId === shownAddon) && (!shownTab || s.quality === shownTab));
     traceChange('rank', 'sourcesView', () => {
         const rows = recommendedRows(trusted, ctx);
         const nl = '\n    ';
