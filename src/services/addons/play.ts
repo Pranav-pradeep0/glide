@@ -587,11 +587,12 @@ export function linksToCheck(answers: Answer[], ctx: RankContext, focusedRow?: s
     return order.flatMap(i => want[i]).map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 
-/** The list's status line: this plan's checks, those with a result and those wanted now. */
+/** The list's status line: Recommended's rows settled, of those with any copy to check. */
 export function checkProgress(answers: Answer[], ctx: RankContext): { done: number; total: number } {
-    const rows = lanes(answers, ctx);
-    const done = rows.reduce((n, r) => n + r.done, 0);
-    return { done, total: done + wanted(rows, () => false).reduce((n, w) => n + w.length, 0) };
+    // By Recommended's rows, so the count never grows (owner, 2026-12-19: "2 of 6", then "8 of 12"):
+    // a row is done when it has a working copy or nothing left to check.
+    const rows = lanes(answers, ctx).filter(r => r.all.length);
+    return { done: rows.filter(r => r.pick || !r.untried.length).length, total: rows.length };
 }
 
 /**

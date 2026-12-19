@@ -51,6 +51,12 @@ object LinkChecker {
     const val EVENT = "glideLinkChecks"
     /** A link with no answer in 15 s: unknown, never recommended (the player itself waits while data comes). */
     private const val TIMEOUT_MS = 15_000L
+    /**
+     * A server's silence: a check gives up on one request after this, not the player's 60 s. A read
+     * stopped by the wall timer still holds the reader until its request ends: with 60 s, PenguPlay
+     * links that hang 70-105 s filled every reader slot and no check finished for minutes (2026-12-19).
+     */
+    private const val REQUEST_MS = 8_000L
     private const val PER_HOST = 2
     /** A server that refused for a limit of its own (HTTP 429, PixelDrain's codes): no checks start on it this long. */
     private const val REST_MS = 60_000L
@@ -86,7 +92,7 @@ object LinkChecker {
         var retriever: MetadataRetriever? = null
         @Volatile var startMs = -1L
         @Volatile var total = 0L
-        val timeout = Runnable { finish(this, Out.Result(emptyMap())) }
+        val timeout = Runnable { trace(this, "no answer in ${TIMEOUT_MS / 1000} s: unknown"); finish(this, Out.Result(emptyMap())) }
     }
 
     private val thread = HandlerThread("link-check", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
@@ -101,7 +107,8 @@ object LinkChecker {
     private val rest = HashMap<String, Long>()
     private val nets = HashSet<String>()
     private var holds = 0
-    private val slots get() = if (LowMemory.on) 2 else 4
+    // 3 on the 1 GB TV: checks wait on servers, not on the device (the 12-16 trial ran 3 at once, 10 MB for 35 links).
+    private val slots get() = if (LowMemory.on) 3 else 4
 
     /** Results since the last event: net, then url. */
     private var changed = HashMap<String, HashMap<String, Map<String, Any>>>()
@@ -110,8 +117,8 @@ object LinkChecker {
 
     private val client by lazy {
         FallbackDns.playerClient.newBuilder()
-            .connectTimeout(AddonSource.TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
-            .readTimeout(AddonSource.TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS).build()
+            .connectTimeout(REQUEST_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(REQUEST_MS, TimeUnit.MILLISECONDS).build()
     }
 
     /** The player's own decoders, asked which exact formats they play (created once, kept). */
@@ -134,7 +141,8 @@ object LinkChecker {
         app = context.applicationContext
         emitter = emit
         holds = 0
-        if (!started) { started = true; MetadataRetriever.setMaximumParallelRetrievals(slots) }
+        // Our [slots] limit the checks; a read still ending after its timeout must not block new ones.
+        if (!started) { started = true; MetadataRetriever.setMaximumParallelRetrievals(slots * 3) }
     }
 
     /** The new order wins: queued ones not in `links` keep their order after it. Links with a fresh result, or running, are skipped. */
