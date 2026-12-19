@@ -733,11 +733,18 @@ export function fasterParams<P extends PlayParams>(p: P, bps: number, durationSe
     if (bps > 0 && durationSec > 0 && bps >= usualBps / 2) {
         const fits = list.findIndex(f => !!f.bytes && !tooSlow(f.bytes, durationSec, bps));
         i = fits >= 0 ? fits : list.reduce((best, f, j) => (f.bytes && f.bytes < (list[best].bytes ?? Infinity) ? j : best), 0);
+    } else {
+        // The server is slow: another server. The same file from another addon on this one gave 0 KB
+        // for 35 s (2026-12-19). Only this server left: nothing to switch to.
+        i = list.findIndex(f => serverOf(f.url) !== serverOf(p.videoPath));
+        if (i < 0) { trace('play', 'faster source: every backup is on this slow server'); return null; }
     }
     const fallback = [list[i], ...list.filter((_, j) => j !== i)];
     trace('play', `faster source: this link ${mbps(bps)} vs usual ${mbps(usualBps)} -> ${bps > 0 && bps >= usualBps / 2 ? 'the connection is slow: lighter file' : 'this server is slow: next ranked'}: ${list[i].quality} ${list[i].addonName} ${list[i].bytes ? `${(list[i].bytes! / 1e9).toFixed(2)}GB` : ''}`);
     return fallbackParams({ ...p, addon: { ...p.addon, fallback, tries: { n: 1, of: p.addon.tries?.of ?? 1 + list.length } } }, 'slow');
 }
+
+const serverOf = (url: string) => url.split('/')[2];
 
 /** §6: the link reads slower than the video plays, with 20% to spare. Unknown size, length or speed: fine. */
 export const tooSlow = (bytes: number | undefined, durationSec: number, bps: number) =>

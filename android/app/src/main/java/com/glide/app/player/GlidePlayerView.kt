@@ -206,9 +206,10 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         p.prepare()
     }
     /**
-     * An addon link that sends nothing for [NO_DATA_MS] before its first frame is dead: JS tries
-     * the next source (`addon_no_data`). One still sending, however slowly, keeps loading: a 1080p
-     * film over 2 Mbps needs 10-20 s for its first buffer, and a fixed 15 s cut those off.
+     * An addon link that sends under [TRICKLE_BYTES] in [NO_DATA_MS] before its first frame is dead:
+     * JS tries the next source (`addon_no_data`). One sending at a usable rate keeps loading: a 1080p
+     * film over 2 Mbps needs 10-20 s for its first buffer, and a fixed 15 s cut those off. A trickle
+     * (64 KB every 10 s from a throttled R2 bucket) restarted a nothing-at-all clock for 35 s (2026-12-19).
      */
     private fun offline() = context.getSystemService(android.net.ConnectivityManager::class.java)?.activeNetwork == null
     private var noDataBytes = -1L
@@ -220,12 +221,12 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             val now = android.os.SystemClock.elapsedRealtime()
             // Not the link's fault: a retry pending after an error, no network at all, or the app in
             // the background (Android may hold its data). The clock starts again after.
-            if (loadedBytes != noDataBytes || p.playerError != null || offline() || hostStopped) {
+            if (loadedBytes - noDataBytes >= TRICKLE_BYTES || noDataBytes < 0 || p.playerError != null || offline() || hostStopped) {
                 noDataBytes = loadedBytes
                 noDataSince = now
             } else if (now - noDataSince >= NO_DATA_MS) {
-                Log.w(TAG, "no data for ${NO_DATA_MS}ms before the first frame (${loadedBytes} bytes read)")
-                t("NO DATA for ${NO_DATA_MS}ms before the first frame -> addon_no_data ${where()}")
+                Log.w(TAG, "under ${TRICKLE_BYTES / 1024}KB in ${NO_DATA_MS}ms before the first frame (${loadedBytes} bytes read)")
+                t("NO DATA (under ${TRICKLE_BYTES / 1024}KB in ${NO_DATA_MS}ms) before the first frame -> addon_no_data ${where()}")
                 p.stop()
                 keepScreenOn = false
                 emit(EVENT_ERROR, eventMap().apply {
@@ -2134,6 +2135,8 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         private const val MIN_LIVE_WINDOW_MS = 30_000L
         /** An addon link with no data at all for this long before its first frame is dead ([noData]). */
         private const val NO_DATA_MS = 15_000L
+        /** ~0.27 Mbps over [NO_DATA_MS]: below any watchable stream. */
+        private const val TRICKLE_BYTES = 512L * 1024
         /** Connect/read timeout for an addon's live channel. */
         private const val LIVE_TIMEOUT_MS = 10_000
         /** Paused on live, "how far behind" still grows: a tick a second. */

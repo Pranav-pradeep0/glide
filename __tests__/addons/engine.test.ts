@@ -589,9 +589,10 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         const used = { ...p, addon: { ...p.addon, tries: { n: 3, of: 4 } } };
         const to = (bps: number, usual?: number) => host(play.fasterParams(used, bps, 600, usual).videoPath);
         // Left: 1.6 GB (needs 3.2 MB/s over 10 minutes), 1.4 GB (2.8 MB/s), the 300 MB that works (0.6 MB/s).
-        // Far below the usual speed: the server. The next ranked, however big.
-        expect(to(100_000, 3e6)).toBe('/fallback/resolve/gf%3Athree');
-        expect(to(0, 3e6)).toBe('/fallback/resolve/gf%3Athree');
+        // Far below the usual speed: the server. The next ranked on another server, however big
+        // (the ones on this test server are skipped).
+        expect(to(100_000, 3e6)).toMatch(/big_buck_bunny_720p/);
+        expect(to(0, 3e6)).toMatch(/big_buck_bunny_720p/);
         // Near the usual: the connection. The best that fits, else the smallest.
         expect(to(2.9e6, 3e6)).toBe('/fallback/hang/gf%3Athree');
         expect(to(1e6, 1e6)).toMatch(/big_buck_bunny_720p/);
