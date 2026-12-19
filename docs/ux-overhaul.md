@@ -190,6 +190,13 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
 
 ## 9. Sessions
 
+**Link check rebuilt natively (2026-12-19, plan parts 3, 4 and D; reports/link-check-plan-2026-12-19.md).**
+Native `LinkChecker.kt` (Media3 MetadataRetriever on the player's own path, decoder check on the exact
+tracks) replaced the JS 64 KB test; checks go row by row and stop at a working link; the source list
+never re-sorts; the device check is Media3's (the TV reads hdr=false, matching the owner). Owner on
+the TV: faster, focus stays put, Up lands on "All". Open: title page still blocks 0.3-0.4 s per result
+batch, player blocks up to 5 s after a start (profile next).
+
 **Where we are and what's next (owner, 2026-12-04, end of the second TV session):**
 - Done: Phase 0's work (numbers in `docs/tv-low-memory.md` §7), Session 1's engine, Session 2
   (fallback and errors) incl. its TV check below, and the 720p → 1080p cap (`deviceProblem()`).
