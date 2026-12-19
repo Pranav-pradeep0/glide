@@ -59,6 +59,9 @@ function sourcesStore(meta: Meta | MetaPreview, initial: Answer[] | null) {
     let stale = false;
     let snap = { answers: initial, ranking: rankContext(meta) };
     const listeners = new Set<() => void>();
+    // TV: the Recommended row with focus. Outside the snapshot, so a focus move draws nothing.
+    let row: string | undefined;
+    const rowListeners = new Set<() => void>();
     const emit = throttle(() => {
         snap = { answers: next, ranking: stale ? rankContext(meta) : snap.ranking };
         stale = false;
@@ -67,6 +70,9 @@ function sourcesStore(meta: Meta | MetaPreview, initial: Answer[] | null) {
     return {
         subscribe: (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; },
         get: () => snap,
+        focusedRow: () => row,
+        setFocusedRow: (q: string) => { if (q !== row) { row = q; rowListeners.forEach(l => l()); } },
+        onFocusedRow: (l: () => void) => { rowListeners.add(l); return () => { rowListeners.delete(l); }; },
         setAnswers: (f: (a: Answer[] | null) => Answer[] | null) => { next = f(next); emit(); },
         /** The ranking's inputs changed: made again with the next update. */
         refresh: () => { stale = true; emit(); },
@@ -156,10 +162,11 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         if (!focused) { return; }
         const run = () => {
             const { answers, ranking } = store.get();
-            if (answers && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking), ranking.network ?? ''); }
+            if (answers && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking, store.focusedRow()), ranking.network ?? ''); }
         };
         run();
-        return store.subscribe(run);
+        const off = [store.subscribe(run), store.onFocusedRow(run)];
+        return () => off.forEach(f => f());
     }, [focused, meta, store]);
     // Left (the player, another page) or closed: tests still waiting are dropped; back, the effect above asks again.
     // Only the instance that asks (`enabled`) drops them: a sheet handed `sources` must not empty the page's queue (2026-12-18).
@@ -214,7 +221,7 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         store.setAnswers(list => list?.map(x => (x.state === 'loading' ? { addonId: x.addonId, addonName: x.addonName, state: 'error' } : x)) ?? null);
     }, [store]);
 
-    return { store, video, retry, tryAgain, refresh, stop, held };
+    return { store, video, retry, tryAgain, refresh, stop, held, setFocusedRow: store.setFocusedRow };
 }
 
 /** The answers and ranking, redrawn at most every 250 ms: for the small parts that show them. */
@@ -246,12 +253,14 @@ interface ListProps {
     onRefresh?: () => void;
     onStop: () => void;
     onManage: () => void;
+    /** TV: a Recommended row got focus (its quality): its backup is checked next. */
+    onFocusRow?: (quality: string) => void;
     /** TV: the D-pad starts on the first Recommended source (the sheet and panel); inline, Play keeps it. */
     focusFirst?: boolean;
 }
 
 /** The sources themselves, with every state; the caller scrolls. */
-export function SourceList({ meta, answers, held, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onRefresh, onStop, onManage, focusFirst }: ListProps) {
+export function SourceList({ meta, answers, held, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onRefresh, onStop, onManage, onFocusRow, focusFirst }: ListProps) {
     const { colors } = useTheme();
     const [tab, setTab] = useState<string | null>(null);
     // The addon filter: All addons unless chosen; a new list (another title) starts at All.
@@ -279,6 +288,11 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
     const playRef = useRef(onPlay);
     useEffect(() => { playRef.current = onPlay; });
     const press = useCallback((s: Source) => playRef.current(s), []);
+    const rowsRef = useRef(view.rows);
+    rowsRef.current = view.rows;
+    const focusRow = useCallback((i: number) => onFocusRowRef.current?.(rowsRef.current[i].quality), []);
+    const onFocusRowRef = useRef(onFocusRow);
+    onFocusRowRef.current = onFocusRow;
     // TV (1 GB boxes): rows mount as the D-pad nears the end; phones draw the whole list.
     const [shown, setShown] = useState(20);
     const more = useCallback((i: number) => setShown(n => (i >= n - 3 ? n + 20 : n)), []);
@@ -357,6 +371,8 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                                     right={s.size}
                                     divider={i > 0}
                                     preferFocus={`rec ${s.stream.url}` === focusKey}
+                                    index={i}
+                                    onFocusIndex={IS_TV && onFocusRow ? focusRow : undefined}
                                     onPress={press}
                                 />
                             ) : waiting || open ? <WaitingRow quality={quality} divider={i > 0} /> : <NoneRow quality={quality} divider={i > 0} />}
@@ -718,6 +734,7 @@ function SheetBody({ request, meta, metaAddonId, last, sources, onPlay, onManage
                 onRefresh={refresh}
                 onStop={stop}
                 onManage={onManage}
+                onFocusRow={(sources ?? own).setFocusedRow}
                 focusFirst
             />
         </ScrollView>

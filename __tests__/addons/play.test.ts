@@ -6,7 +6,7 @@ jest.mock('react-native-mmkv', () => ({
 
 import {
     sameFile, refreshedParams,
-    autoPick, bestSource, continueWatching, linksToCheck, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction, mainButton,
+    autoPick, bestSource, checkProgress, continueWatching, linksToCheck, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction, mainButton,
     features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
@@ -322,7 +322,7 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(bestSource(all, noSeek, { addonId: 'a', url: 'https://1' } as never)?.stream.url).toBe('https://5');
     });
 
-    it('Play before any test: skips AV1 on a low-memory device without AV1 hardware, and a source known index-less; takes the next in addon order', () => {
+    it('Play before any test: skips AV1 on a low-memory device without AV1 hardware, and a source known index-less; takes the next in ranking order', () => {
         const caps = { avc: 1080, hevc: 1080, vp9: 1080, av1: 0, dv: false, hdr: false };
         const answers = [done('a', [
             stream('https://a/av1', { name: '1080p AV1' }),
@@ -333,9 +333,9 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(bestSource(answers, rank as never)?.stream.url).toBe('https://a/ok');
         // Phones with enough memory keep the software decoder.
         expect(bestSource(answers, { deviceProblem: (x: Source) => deviceProblem(caps, x, false) })?.stream.url).toBe('https://a/av1');
-        // Every playable one is tested, not just 8.
+        // Twelve at one quality: one check wanted for its row, not twelve.
         const many = [done('a', Array.from({ length: 12 }, (_, i) => stream('https://m/' + i, { name: '720p' })))];
-        expect(linksToCheck(many, {}).length).toBe(12);
+        expect(linksToCheck(many, {}).length).toBe(1);
     });
 
     it("a checked link the player's own decoders don't handle is never picked by itself, and the card says why", () => {
@@ -344,13 +344,54 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(bestSource(answers, { checked } as never)?.stream.url).toBe('https://a/ok');
     });
 
-    it('tests: rows still empty first, one copy per row in turn; a row that works waits behind them', () => {
+    it('checks by rows: Play\'s row first, one per row; a pick wants nothing, but Play\'s row and the focused one get a backup', () => {
         const a720 = src('https://6', '720p', 'Film.720p.WEB 💾 700 MB');
         const list = [done('a', [best.stream, big.stream, small.stream, a720.stream, sd.stream].map(st => ({ ...st })))];
-        // Nothing tested: Play's pick (first in addon order) first, then the heads, then the rest.
-        expect(linksToCheck(list, {}).map(l => l.url)).toEqual(['https://1', 'https://2', 'https://3', 'https://4', 'https://6']);
-        // 1080p works: 720p's copies come before 1080p's spare one.
-        expect(linksToCheck(list, tried({ 'https://1': 900, 'https://4': 900 })).map(l => l.url)).toEqual(['https://3', 'https://6', 'https://2']);
+        const urls = (c: object, focus?: string) => linksToCheck(list, c, focus).map(l => l.url);
+        // Nothing tried: the top-ranked row first (1080p: https://2), then the other rows top to bottom.
+        const first = urls({});
+        expect(first).toHaveLength(3);
+        expect(first[0]).toBe('https://2');
+        expect(first[2]).toBe('https://4');
+        // 1080p and SD have picks: only 720p wants one, and Play's row (1080p) its backup.
+        const picks = tried({ 'https://2': 900, 'https://4': 900 });
+        expect(urls(picks)).toEqual(['https://1', first[1]]);
+        // 720p's focused too: a backup there after its pick.
+        const all = tried({ 'https://2': 900, 'https://4': 900, [first[1]]: 900 });
+        expect(urls(all)).toEqual(['https://1']);
+        expect(urls(all, '720p')).toEqual(['https://1', first[1] === 'https://3' ? 'https://6' : 'https://3']);
+        // Every row filled and nothing else untried in Play's row: nothing wanted.
+        expect(urls(tried({ 'https://2': 900, 'https://1': 900, 'https://4': 900, [first[1]]: 900 }))).toEqual([]);
+    });
+
+    it('a row goes down its list past a dead and an unknown result; a filled row wants nothing; the progress counts only these', () => {
+        const a720 = src('https://6', '720p', 'Film.720p.WEB 💾 700 MB');
+        const list = [done('a', [small.stream, a720.stream, sd.stream].map(st => ({ ...st })))];
+        const row720 = (checked: [string, object][]) => linksToCheck(list, { checked: new Map(checked) as never }).map(l => l.url).filter(u => u === 'https://3' || u === 'https://6');
+        const top = row720([])[0];
+        const next = top === 'https://3' ? 'https://6' : 'https://3';
+        expect(row720([[top, { ok: false }]])).toEqual([next]);
+        expect(row720([[top, {}]])).toEqual([next]);
+        // Filled: only Play's row (here 720p, the best) still wants its backup.
+        expect(row720([[top, { ok: true, startMs: 900 }]])).toEqual([next]);
+        expect(row720([[top, { ok: true, startMs: 900 }], [next, { ok: true, startMs: 900 }]])).toEqual([]);
+        // Progress: nothing tried, 2 wanted (720p, SD); 720p filled: 1 of 2.
+        expect(checkProgress(list, {})).toEqual({ done: 0, total: 2 });
+        expect(checkProgress(list, tried({ [top]: 900 }))).toEqual({ done: 1, total: 2 });
+    });
+
+    it('Play before any row is ready: the first suitable in ranking order, not above the screen', () => {
+        const all = [done('a', [sd.stream, uhd.stream, best.stream].map(st => ({ ...st })))];
+        expect(bestSource(all, { screen: 1080 })?.stream.url).toBe('https://1');
+        expect(bestSource(all, {})?.stream.url).toBe('https://5');
+    });
+
+    it('a next episode starts on last time\'s bingeGroup, another link; not once it is dead', () => {
+        const g = (url: string, group: string) => stream(url, { name: '1080p', bingeGroup: group });
+        const list = [done('a', [g('https://e2/x', 'other'), g('https://e2/t', 'tor-1080p')])];
+        const last = { addonId: 'a', bingeGroup: 'tor-1080p', url: 'https://e1/t' };
+        expect(bestSource(list, {}, last)?.stream.url).toBe('https://e2/t');
+        expect(bestSource(list, { checked: new Map([['https://e2/t', { ok: false }]]) as never }, last)?.stream.url).not.toBe('https://e2/t');
     });
 
     it("only last time's copy works at a quality: its row shows it, not \"No working source found\"", () => {
@@ -528,9 +569,9 @@ describe('Continue watching (8.4)', () => {
 });
 
 describe("a film's page (S5 with its sources inline)", () => {
-    it('Play uses the first source in addon order the device can play before any test, else the first when every one is ruled out, once any answered', () => {
+    it('Play uses the first source in ranking order the device can play before any test, else the first when every one is ruled out, once any answered', () => {
         const answers = [done('a', [stream('https://a/1', { name: '720p' }), stream('https://a/2', { name: '1080p' })]), loading('b')];
-        expect(bestSource(answers)?.stream.url).toBe('https://a/1');
+        expect(bestSource(answers)?.stream.url).toBe('https://a/2');
         // Tested and working: the best of those.
         expect(bestSource(answers, { checked: new Map([['https://a/2', { ok: true, startMs: 500 }]]) })?.stream.url).toBe('https://a/2');
         expect(bestSource(answers, { deviceProblem: s => (s.quality === '1080p' ? 'Too heavy' : undefined) })?.stream.url).toBe('https://a/1');

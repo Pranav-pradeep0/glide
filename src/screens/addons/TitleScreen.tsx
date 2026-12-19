@@ -398,6 +398,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                 onRefresh={filmSources.refresh}
                 onStop={filmSources.stop}
                 onManage={manage}
+                onFocusRow={filmSources.setFocusedRow}
             />
             {channel && (
                 <Text style={[type.caption, { color: colors.textTertiary }]}>

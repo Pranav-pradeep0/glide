@@ -37,8 +37,6 @@ export interface RankContext {
     network?: string;
     /** Links already tried, by URL (the link checker): dead ones go last, real sizes win, quick starts first. */
     checked?: ReadonlyMap<string, LinkCheck>;
-    /** Untested counts as fitting (size unknown, or above the assumed speed): only for choosing which links to try ([linksToCheck]). */
-    unknownFits?: boolean;
     /** User rules (§4.4). */
     maxBytes?: number;
     maxQuality?: string;
@@ -255,7 +253,7 @@ function exclusion(s: Source, ctx: RankContext): string | undefined {
  */
 export function fitOf(s: Source, ctx: RankContext): 0 | 1 | 2 {
     const n = needBps(s, ctx);
-    return !ctx.runtimeMin || ctx.unknownFits ? 0 : n === undefined ? 1 : n <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
+    return !ctx.runtimeMin ? 0 : n === undefined ? 1 : n <= (ctx.speedBps ?? ASSUMED_SPEED) * HEADROOM ? 0 : 2;
 }
 
 /** What it needs, bytes a second, known (size or playlist) only: a typical rate is a guess. */
