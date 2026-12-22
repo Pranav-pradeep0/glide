@@ -50,10 +50,13 @@ const CHANNEL_TOP = 64;
 const LOGO = IS_TV ? 120 : 96;
 
 /** The value as it was while [live]; the same one meanwhile. */
-function useHeld<T>(value: T, live: boolean): T {
-    const [held, setHeld] = useState(value);
-    if (live && held !== value) { setHeld(value); }
-    return live ? value : held;
+function useHeldHistory(live: boolean) {
+    const [held, setHeld] = useState(() => useVideoHistoryStore.getState().history);
+    // Not live: the store gives back the same value whatever changes, so a save doesn't redraw the page.
+    // Held only outside the selector, every pause in the player redrew it twice (~190 ms each, 2026-12-22).
+    const history = useVideoHistoryStore(s => (live ? s.history : held));
+    if (live && held !== history) { setHeld(history); }
+    return history;
 }
 
 export default function TitleScreen({ navigation, route }: Props) {
@@ -74,7 +77,7 @@ export default function TitleScreen({ navigation, route }: Props) {
     // resume already asked (each addon was asked twice), and links asked later are fresher.
     const [seen, setSeen] = React.useState(focused);
     if (focused && !seen) { setSeen(true); }
-    const history = useHeld(useVideoHistoryStore(s => s.history), focused);
+    const history = useHeldHistory(focused);
     const setSaved = useVideoHistoryStore(s => s.setSaved);
 
     // First addon (user order) with an answer wins; none: the row's item stays (5.3).

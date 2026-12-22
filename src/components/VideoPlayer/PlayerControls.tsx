@@ -499,6 +499,8 @@ const GlyphButton: FC<{
 
 interface PlayerControlsProps {
     showControls: boolean;
+    /** Whether they can be seen, on the UI thread. The screen sets it on a key, before the redraw that follows. */
+    shown: SharedValue<boolean>;
     title: string;
     /** Episode or folder line under the title. */
     subtitle?: string;
@@ -613,13 +615,13 @@ function sameProps<P extends object>(prev: P, next: P) {
     return [...keys].every(k => prev[k as keyof P] === next[k as keyof P]);
 }
 
-type ControlsBodyProps = Omit<PlayerControlsProps, 'showControls'> & { shown: SharedValue<boolean> };
+type ControlsBodyProps = Omit<PlayerControlsProps, 'showControls'>;
 
 // A thin shell: showing/hiding only moves the overlay's opacity and pointerEvents, so the
 // buttons and the bar (ControlsBody) do not render again when the controls come and go.
 const PlayerControlsView: FC<PlayerControlsProps> = React.memo((allProps: PlayerControlsProps) => {
     const { showControls, ...rest } = allProps;
-    const shown = useSharedValue(showControls);
+    const { shown } = rest;
     useLayoutEffect(() => { shown.value = showControls; }, [showControls, shown]);
     const swipeSeeking = allProps.swipeSeeking;
 
@@ -634,7 +636,7 @@ const PlayerControlsView: FC<PlayerControlsProps> = React.memo((allProps: Player
             style={[StyleSheet.absoluteFill, styles.overlay, overlayStyle]}
             pointerEvents={showControls ? 'box-none' : 'none'}
         >
-            <ControlsBody {...rest} shown={shown} />
+            <ControlsBody {...rest} />
         </Animated.View>
     );
 }, sameProps);

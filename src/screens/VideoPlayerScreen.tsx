@@ -1836,6 +1836,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     // Controls only auto-hide while playing and not scrubbing.
     const displayPaused = player.state.paused || recapVisible;
     const controlsShown = ui.state.controlsVisible && !ui.state.locked;
+    const controlsDrawn = useSharedValue(controlsShown);
     const { setAutoHideBlocked } = ui;
     useEffect(() => {
         setAutoHideBlocked(displayPaused || scrubbing);
@@ -1897,6 +1898,11 @@ export default function VideoPlayerScreen({ route }: Props) {
                 scheduleAutoHide();
             }
             return;
+        }
+        // The controls fade in now, on the UI thread: this screen's redraw takes 200-300 ms on a TV.
+        if (e.action === 'down' && !controlsShown && !ui.state.locked && !switching && !loading
+            && (e.key === 'up' || e.key === 'down' || e.key === 'info' || (e.key === 'center' && !skipEarly))) {
+            controlsDrawn.value = true;
         }
         const direction = e.key === 'left' || e.key === 'rewind' ? -1
             : e.key === 'right' || e.key === 'fastForward' ? 1 : 0;
@@ -2114,6 +2120,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                     // Nothing to control before the first frame: the loading screen (board page 2, no
                     // controls) has Cancel and All sources; switching has its own buttons.
                     showControls={controlsShown && !switching && !loading}
+                    shown={controlsDrawn}
                     title={displayTitle.title}
                     subtitle={infoLine || undefined}
                     videoEnhancement={settingsHook.settings.videoEnhancement}
