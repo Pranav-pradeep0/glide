@@ -6,7 +6,7 @@ import { cacheMs, parseManifest, parseMeta, parseMetas, parseStreams, parseSubti
 import { discoverRows, handles, needsSetup, nextSkip, searchRows, takePage, targets } from './route';
 import { autoPick, type Answer } from './play';
 import type { RankContext } from './rank';
-import type { LastUsed, Source } from './streams';
+import { readLabels, type LastUsed, type Source } from './streams';
 import type { ActiveAddon, Manifest, Meta, MetaPreview, Row, Stream, Subtitle, Video } from './types';
 import { baseOf, hostOf, normalizeLink, resourceUrl } from './url';
 
@@ -269,11 +269,14 @@ export const AddonService = {
         // Leaving once it has picked doesn't stop the slower addons: their sources are the backups.
         const own = new AbortController();
         signal?.addEventListener('abort', () => { if (!picked) { own.abort(); } }, { once: true });
+        // Labels read in slices first ([readLabels]), as on the title page: it runs under a playing video.
+        const reads: Promise<void>[] = [];
         return new Promise(resolve => {
             AddonService.streams(meta.type, video?.id ?? meta.id, {
                 meta, video, metaAddonId,
                 onStart: asked => { answers = asked.map(a => ({ ...a, state: 'loading' })); },
-            }, r => {
+            }, r => { reads.push(('error' in r ? Promise.resolve() : readLabels(r.addonId, r.addonName, r.streams)).then(() => {
+                if (own.signal.aborted) { return; }
                 answers = answers.map(a => (a.addonId !== r.addonId ? a : 'error' in r ? { ...r, state: 'error' } : { ...r, state: 'done' }));
                 if (picked) { setLate({ url: picked.stream.url!, answers }); }
                 const p = picked ?? autoPick(answers, last, true, ctx);
@@ -281,7 +284,7 @@ export const AddonService = {
                     trace('play', `resume pick: ${p.addonName} ${p.quality} ${short(p.stream.url)} (last time: ${last?.addonId ?? '-'} ${last?.bingeGroup ?? last?.quality ?? ''}); ${answers.filter(a => a.state === 'loading').length} addons still answering`);
                     picked = p; setLate({ url: p.stream.url!, answers }); resolve({ source: p, answers });
                 }
-            }, own.signal).then(() => {
+            })); }, own.signal).then(() => Promise.all(reads)).then(() => {
                 const p = picked ?? autoPick(answers, last, true, ctx);
                 if (p) { setLate({ url: p.stream.url!, answers }); trace('play', `all addons answered for the pick: ${answers.map(a => `${a.addonName}=${a.state}`).join(' ')}`); }
                 if (!p) { trace('play', 'resume pick: last source not found, showing the list'); }

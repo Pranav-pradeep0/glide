@@ -24,7 +24,7 @@ import {
 } from '@/services/addons/play';
 import { allExpired, type RankContext } from '@/services/addons/rank';
 import { trace, traceDrawn } from '@/utils/trace';
-import type { LastUsed, Source } from '@/services/addons/streams';
+import { readLabels, type LastUsed, type Source } from '@/services/addons/streams';
 import type { Meta, MetaPreview, Video } from '@/services/addons/types';
 import { metrics, TV_SCALE, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
@@ -117,7 +117,9 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
             metaAddonId,
             only,
             onStart: asked => store.setAnswers(list => (only ? list : asked.map(a => ({ ...a, state: 'loading' })))),
-        }, r => answer('error' in r ? { ...r, state: 'error' } : { ...r, state: 'done' }), signal).catch(e => {
+        // Labels read in slices first, so a big answer doesn't block the page ([readLabels]).
+        }, r => ('error' in r ? answer({ ...r, state: 'error' })
+            : void readLabels(r.addonId, r.addonName, r.streams).then(() => { if (!signal?.aborted) { answer({ ...r, state: 'done' }); } })), signal).catch(e => {
             if (!isAbortError(e) && !signal?.aborted) { console.warn('[Addons] Sources failed:', e); }
         });
     }, [videoId, metaAddonId, held, store]);

@@ -38,6 +38,18 @@ const isWeb = (u?: string) => !!u && /^https?:\/\//i.test(u);
 const described = new WeakMap<Stream, Source>();
 
 /**
+ * Reads an answer's labels ahead, about 16 ms at a time with a break between, so [buildSources]
+ * finds them read: in one go, PenguPlay's 202 blocked the TV's title page 1.06 s (~5 ms each, 2026-12-19).
+ */
+export async function readLabels(addonId: string, addonName: string, streams: Stream[]): Promise<void> {
+    let t = performance.now();
+    for (const stream of streams) {
+        if (!described.has(stream) && isWeb(stream.url ?? stream.externalUrl)) { described.set(stream, describe(addonId, addonName, stream)); }
+        if (performance.now() - t > 16) { await new Promise(r => setTimeout(r, 0)); t = performance.now(); }
+    }
+}
+
+/**
  * Playable sources in user order (the `results` order), each addon's own order kept, then
  * "Open in another app" ones. Torrents, Usenet, archives, YouTube and duplicates are dropped
  * silently (decision 2).

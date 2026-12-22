@@ -108,6 +108,17 @@ export const FAIL_MS = 2 * 60_000;
  */
 export function expiresAt(url?: string): number | undefined {
     if (!url) { return undefined; }
+    // Read once per link: three regexes over a long signed URL, for every source after every result,
+    // blocked the TV's title page 100-150 ms per batch (2026-12-19).
+    if (expiries.has(url)) { return expiries.get(url); }
+    // ponytail: one entry per link seen this session (a few hundred per title); cleared past 5000.
+    if (expiries.size > 5000) { expiries.clear(); }
+    const at = readExpiry(url);
+    expiries.set(url, at);
+    return at;
+}
+const expiries = new Map<string, number | undefined>();
+function readExpiry(url: string): number | undefined {
     const d = /[?&]X-Amz-Date=(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z/i.exec(url);
     const e = /[?&]X-Amz-Expires=(\d+)/i.exec(url);
     if (d && e) { return Date.UTC(+d[1], +d[2] - 1, +d[3], +d[4], +d[5], +d[6]) + Number(e[1]) * 1000; }
