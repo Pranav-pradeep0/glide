@@ -646,12 +646,13 @@ export function Chip({ label, selected, onPress, icon, count, onPlayer, chooseOn
 /**
  * A chip that opens a list ("All addons ▾", "Season 1 ▾"): the same size and strip as a Chip, so it
  * sits in a row of them. `selected`: a choice other than the default is in force (white; TV grey, bold).
+ * `plain`: words only, beside LineTabs.
  */
-export function MenuChip({ label, selected, onPress, accessibilityLabel, style }: {
-    label: string; selected?: boolean; onPress: () => void; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
+export function MenuChip({ label, selected, plain, onPress, accessibilityLabel, style }: {
+    label: string; selected?: boolean; plain?: boolean; onPress: () => void; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
 }) {
     const { colors } = useUiTheme();
-    const bg = selected ? (IS_TV ? colors.stripChosen : colors.primary) : colors.strip;
+    const bg = plain ? 'transparent' : selected ? (IS_TV ? colors.stripChosen : colors.primary) : colors.strip;
     return (
         <Touchable
             onPress={onPress}
@@ -659,13 +660,14 @@ export function MenuChip({ label, selected, onPress, accessibilityLabel, style }
             scaleTo={0.94}
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel ?? label}
-            style={[styles.chip, styles.menuChip, { backgroundColor: bg }, style]}
+            style={[styles.chip, styles.menuChip, { backgroundColor: bg }, plain && styles.menuPlain, style]}
         >
             {tvFocused => {
-                const fg = tvFocused || (selected && !IS_TV) ? colors.onPrimary : colors.text;
+                const fg = plain ? (tvFocused ? colors.onPrimary : selected ? colors.text : colors.textSecondary)
+                    : tvFocused || (selected && !IS_TV) ? colors.onPrimary : colors.text;
                 return (
                     <>
-                        <Text style={[type.label, styles.chipText, { color: fg }, selected && styles.bold]} numberOfLines={1}>{label}</Text>
+                        <Text style={[type.label, styles.chipText, { color: fg }, plain ? styles.menuPlainText : selected && styles.bold]} numberOfLines={1}>{label}</Text>
                         <Feather name="chevron-down" size={16} color={fg} />
                     </>
                 );
@@ -1159,7 +1161,7 @@ export function Sheet({ visible, onClose, title, onBack, children, onPlayer, max
                     style={[
                         styles.sheet,
                         {
-                            backgroundColor: colors.cardElevated,
+                            backgroundColor: colors.panel,
                             width: sheetWidth,
                             left: panel ? windowWidth - sheetWidth : (windowWidth - sheetWidth) / 2,
                         },
@@ -1526,6 +1528,8 @@ const styles = StyleSheet.create({
     resumeIcon: { width: 34, height: 34 },
     resumeLabel: { fontSize: IS_TV ? 17 : 16, lineHeight: IS_TV ? 20 : 19, fontWeight: '600' },
     resumeSub: { fontSize: IS_TV ? 13.5 : 12.5, lineHeight: IS_TV ? 16 : 15, fontWeight: '500' },
+    menuPlain: IS_TV ? {} : { height: 48, paddingHorizontal: 0 },
+    menuPlainText: { fontSize: IS_TV ? 18 : 16, fontWeight: '600' },
     chip: {
         height: 34,
         paddingHorizontal: 14,

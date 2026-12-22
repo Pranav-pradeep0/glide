@@ -1,10 +1,10 @@
-// See all (docs/addons.md S4b): one row as a grid, genre chips, endless paging (5.4).
+// See all (docs/addons.md S4b): one row as a grid, genres above it, endless paging (5.4).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Chip } from '@/components/ui';
+import { LineTabs } from '@/components/LineTabs';
 import { Loader } from '@/components/Loader';
 import { EmptyState, ListHeader } from '@/components/VideoRow';
 import { DRAW_AHEAD, PosterCard, RowError, useOpenTitle } from '@/components/addons/Posters';
@@ -17,12 +17,10 @@ import { metrics } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
-import { useTvRow } from '@/hooks/video-player/useTvRemote';
 
 const COLUMNS = IS_TV ? 6 : 3;
-/** TV: the grid's top padding, and the room kept around a focused line (its 12% grow, the TV's edge). */
+/** TV: room for the first line's 12% grow. */
 const GRID_TOP = IS_TV ? metrics.space.md : 0;
-const LINE_ROOM = 40;
 const HALF_GAP = metrics.grid.halfGap;
 
 interface Paged {
@@ -41,8 +39,6 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
     const [genre, setGenre] = useState<string | undefined>(undefined);
     const [paged, setPaged] = useState<Paged>({ items: [], loading: true, ended: false, error: false });
     // One pager per genre; answers from an older one are dropped.
-    const chipRow = useRef<React.ComponentRef<typeof View>>(null);
-    useTvRow(chipRow, genres.length);
     const pager = useRef<Pager | null>(null);
     const abort = useRef<AbortController | null>(null);
 
@@ -91,38 +87,15 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
     const shape = tileShape(row.catalog.type, paged.items);
     const first = paged.items.length === 0;
 
-    // TV: the grid scrolls itself so the focused line is whole, with room for its grow and the
-    // screen's edge. Android's own scroll showed only the tile's resting size: a focused poster's
-    // year sat under the screen's foot (owner, 2026-12-10).
-    const list = useRef<React.ComponentRef<typeof FlashList<MetaPreview>>>(null);
-    const scrollY = useRef(0);
-    const viewH = useRef(0);
-    const cellH = useRef(0);
-    const items = useRef(paged.items);
-    items.current = paged.items;
-    const onFocusItem = useMemo(() => (IS_TV ? (item: MetaPreview) => {
-        const i = items.current.indexOf(item);
-        if (i < 0 || !cellH.current || !viewH.current) { return; }
-        const top = GRID_TOP + Math.floor(i / COLUMNS) * cellH.current;
-        const bottom = top + cellH.current;
-        let y = scrollY.current;
-        if (bottom + LINE_ROOM > y + viewH.current) { y = bottom + LINE_ROOM - viewH.current; }
-        if (top - LINE_ROOM < y) { y = Math.max(0, top - LINE_ROOM); }
-        if (y !== scrollY.current) { list.current?.scrollToOffset({ offset: y, animated: true }); }
-    } : undefined), []);
-
     return (
         <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
             <ListHeader title={row.catalog.name} subtitle={row.addonName} onBack={IS_TV ? undefined : navigation.goBack} />
             {genres.length > 0 && (
-                // TV: one row for the remote, so Up from the posters comes back to the chip last left
-                // (the chosen genre), not whichever chip is nearest (choosing a chip happens on focus).
-                <View ref={chipRow} collapsable={false}>
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false} scrollsChildToFocus={!IS_TV} style={styles.chipScroll} contentContainerStyle={styles.chips}>
-                        <Chip label="All" selected={!genre} onPress={() => pickGenre(undefined)} />
-                        {genres.map(g => <Chip key={g} label={g} selected={genre === g} onPress={() => pickGenre(g)} />)}
-                    </ScrollView>
-                </View>
+                // TV: Up from the posters comes back to the chosen genre; one loads once the remote rests on it.
+                <LineTabs
+                    options={[{ key: null, label: 'All' }, ...genres.map(g => ({ key: g, label: g }))]}
+                    value={genre ?? null} onChange={g => pickGenre(g ?? undefined)} rest={250} style={styles.genres}
+                />
             )}
             {first && paged.loading ? <GridSkeleton shape={shape} />
                 : first && paged.error ? <EmptyState icon="alert-circle" text="Not responding" action="Retry" onAction={retry} />
@@ -132,18 +105,16 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
                     action={genre ? 'Show all' : undefined} onAction={() => pickGenre(undefined)} preferFocus={false} />
                 : (
                     <FlashList
-                        ref={list}
+                        // TV: scrolled natively, with room around the focused line (keepRoom in TvRemoteModule).
                         scrollsChildToFocus={!IS_TV}
                         maintainVisibleContentPosition={IS_TV ? { disabled: true } : undefined}
-                        onScroll={IS_TV ? e => { scrollY.current = e.nativeEvent.contentOffset.y; } : undefined}
-                        onLayout={IS_TV ? e => { viewH.current = e.nativeEvent.layout.height; } : undefined}
                         drawDistance={IS_TV ? DRAW_AHEAD : undefined}
                         data={paged.items}
                         numColumns={COLUMNS}
                         keyExtractor={i => `${i.type}/${i.id}`}
-                        renderItem={({ item, index }) => (
-                            <View style={styles.cell} onLayout={IS_TV && index === 0 ? e => { cellH.current = e.nativeEvent.layout.height; } : undefined}>
-                                <PosterCard item={item} shape={shape} onPress={openTitle} onFocusItem={onFocusItem} />
+                        renderItem={({ item }) => (
+                            <View style={styles.cell}>
+                                <PosterCard item={item} shape={shape} onPress={openTitle} />
                             </View>
                         )}
                         onEndReached={paged.loading || paged.ended || paged.error ? undefined : more}
@@ -189,8 +160,7 @@ function GridBones({ shape, lines, style }: { shape: PosterShape; lines: number;
 
 const styles = StyleSheet.create({
     flex: { flex: 1 },
-    chipScroll: { flexGrow: 0 },
-    chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter, paddingVertical: metrics.space.sm },
+    genres: { paddingBottom: metrics.space.sm },
     // TV: room for the first row's focus ring and grow.
     grid: { paddingHorizontal: metrics.gutter - HALF_GAP, paddingTop: GRID_TOP },
     cell: { paddingHorizontal: HALF_GAP, paddingBottom: metrics.space.lg },

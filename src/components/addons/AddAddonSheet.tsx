@@ -362,7 +362,7 @@ export function AddonLogo({ manifest, size }: { manifest: Manifest; size: number
 
 function Panel({ children }: { children: React.ReactNode }) {
     const { colors } = useUiTheme();
-    return <View style={[styles.panel, { backgroundColor: colors.surface }]}>{children}</View>;
+    return <View style={[styles.panel, { backgroundColor: colors.fill }]}>{children}</View>;
 }
 
 function Note({ icon, title, text }: { icon: IconName; title: string; text: string }) {

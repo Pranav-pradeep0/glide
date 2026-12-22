@@ -7,7 +7,8 @@ import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TVFocusGuideV
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, Chip, focusColors, ListGroup, ListRow, MenuChip, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
+import { LineTabs } from '@/components/LineTabs';
+import { Button, focusColors, ListGroup, ListRow, MenuChip, Sheet, showSnackbar, Touchable, type IconName } from '@/components/ui';
 import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
@@ -581,24 +582,30 @@ export const SourceRow = React.memo(function Row({ source, second, right, icon, 
 });
 
 /**
- * One filter row (board page 7, approved 2026-12-09): "All addons ▾" first, a thin line, then the
- * qualities with counts, all chips (the familiar Android filter row); it scrolls sideways when long.
+ * One filter row: "All addons ▾" first, a thin line, then the qualities with counts, the chosen one
+ * over a short line (board "Glide TV polish", 2026-12-22); it scrolls sideways when long.
  */
 function FilterRow({ view, onTab, onAddon, onRetry }: {
     view: SourcesView; onTab: (level: string | null) => void; onAddon: (addonId: string | null) => void; onRetry: (addonId: string) => void;
 }) {
+    const { colors } = useTheme();
     const bar = (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={IS_TV ? undefined : styles.bar} contentContainerStyle={styles.chips}>
-            <AddonChip view={view} onChoose={onAddon} onRetry={onRetry} />
-            {view.tabs.map(t => <Chip key={t.level ?? 'all'} label={t.label} count={t.n} selected={t.level === view.tab} onPress={() => onTab(t.level)} chooseOnFocus />)}
-        </ScrollView>
+        <LineTabs
+            options={view.tabs.map(t => ({ key: t.level, label: t.label, n: t.n }))} value={view.tab} onChange={onTab}
+            // TV: the button's edge lines up with a focused row's fill (which bleeds PAD past the text).
+            place="panel" inset={IS_TV ? SIDE - PAD : SIDE} style={IS_TV ? undefined : styles.bar}
+            lead={<>
+                <AddonChip view={view} onChoose={onAddon} onRetry={onRetry} />
+                <View style={[styles.addonRule, { backgroundColor: colors.fillStrong }]} />
+            </>}
+        />
     );
-    // TV: entering the row from the list lands on the chip last focused (first: the first one), not the nearest.
+    // TV: entering the row from the list lands on the one last focused (first: the first one), not the nearest.
     return IS_TV ? <TVFocusGuideView autoFocus style={styles.bar}>{bar}</TVFocusGuideView> : bar;
 }
 
 /**
- * "All addons ▾", the row's first chip: the chosen addon's name on a white chip (TV: grey, bold). It
+ * "All addons ▾", the row's first chip: the chosen addon's name in white. It
  * opens a short Addons list: All addons first, counts, the chosen one ticked; an addon not answering
  * reads "Not responding" with Retry. TV: a side panel that opens on the ticked row.
  */
@@ -613,7 +620,7 @@ function AddonChip({ view, onChoose, onRetry }: { view: SourcesView; onChoose: (
     };
     return (
         <>
-            <MenuChip label={label} selected={!!chosen} onPress={() => setOpen(true)} accessibilityLabel={`Addon filter, ${label}`} />
+            <MenuChip plain label={label} selected={!!chosen} onPress={() => setOpen(true)} accessibilityLabel={`Addon filter, ${label}`} />
             <Sheet visible={open} onClose={() => setOpen(false)} title="Addons" side>
                 <ListGroup inset style={styles.addonList}>
                     <ListRow title="All addons" value={String(view.total)} selected={!view.addon} onPress={() => choose(null)} />
@@ -778,9 +785,7 @@ const styles = StyleSheet.create({
     track: { width: TRACK_W, height: KNOB + KNOB_GAP * 2, borderRadius: (KNOB + KNOB_GAP * 2) / 2, justifyContent: 'center' },
     knob: { width: KNOB, height: KNOB },
     bar: { flexGrow: 0, marginHorizontal: -SIDE },
-    // The row runs to the screen's edges, so a long one slides off-screen instead of stopping short.
-    // TV: the chips' edge lines up with a focused row's fill (which bleeds PAD past the text).
-    chips: { gap: metrics.space.sm, alignItems: 'center', paddingHorizontal: IS_TV ? SIDE - PAD : SIDE },
+    addonRule: { width: 1, height: 18, marginLeft: IS_TV ? 0 : 12 },
     addonList: { paddingBottom: metrics.space.lg },
     bold: { fontWeight: '700' },
     boneLines: { gap: 8 },

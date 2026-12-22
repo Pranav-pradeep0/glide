@@ -6,6 +6,7 @@ import {
     ActivityIndicator,
     TextInput,
     ScrollView,
+    TVFocusGuideView,
     useWindowDimensions,
 } from 'react-native';
 import { FilenameParser } from '../utils/FilenameParser';
@@ -19,6 +20,7 @@ import { isAbortError } from '../utils/network';
 import { LANGUAGES } from '../utils/languages';
 import { VerticalSlider } from './VerticalSlider';
 import { Button, Chip, IconButton, ListGroup, ListRow, Segmented } from './ui';
+import { LineTabs } from '@/components/LineTabs';
 import { PanelRow } from './VideoPlayer/PanelRow';
 import { audioFormat } from '@/utils/audioFormat';
 import { SidePanel } from './VideoPlayer/SidePanel';
@@ -720,17 +722,15 @@ export const TrackSelector: React.FC<TrackSelectorProps> = React.memo((props) =>
         ];
     const currentTab = type === 'audio' ? audioTab : activeTab;
 
-    const tabBar = (
-        <Segmented
-            options={tabs}
-            value={currentTab}
-            onChange={(key) => { setTabbed(true); (type === 'audio' ? setAudioTab(key as AudioTab) : setActiveTab(key as SubtitleTab)); }}
-            onPlayer
-            // Audio: its Sound tab is heavy, so wait for the remote to rest on a tab (ms).
-            chooseOnFocus={type === 'audio' ? 250 : true}
-            style={styles.tabBar}
-        />
-    );
+    const pickTab = (key: string) => { setTabbed(true); (type === 'audio' ? setAudioTab(key as AudioTab) : setActiveTab(key as SubtitleTab)); };
+    // TV: names over a short line (board "Glide TV polish", section 7). Phones keep the pill bar: easier to tap.
+    const tabBar = IS_TV ? (
+        // Up from the list lands on the tab last focused, not the nearest, which would switch tabs.
+        <TVFocusGuideView autoFocus style={styles.tabBar}>
+            {/* Audio: its Sound tab is heavy, so wait for the remote to rest on a tab (ms). */}
+            <LineTabs options={tabs} value={currentTab} onChange={pickTab} rest={type === 'audio' ? 250 : 0} place="panel" inset={0} onPlayer />
+        </TVFocusGuideView>
+    ) : <Segmented options={tabs} value={currentTab} onChange={pickTab} onPlayer style={styles.tabBar} />;
 
     const renderEffects = () => {
         const enabled = !!props.equalizerEnabled;

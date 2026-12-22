@@ -36,8 +36,10 @@ export const lightColors = {
     error: '#D93B3B',
     warning: '#C98A12',
     card: '#FFFFFF',
-    /** Surface 2: sheets, dialogs, search field. */
+    /** Surface 2: dialogs, search field, floating cards. */
     cardElevated: '#FFFFFF',
+    /** Every sheet and side panel, in the app and the player: the TV menu's grey on dark (owner, 2026-12-22). */
+    panel: '#FFFFFF',
     scrim: 'rgba(0, 0, 0, 0.32)',
     shadow: '#000000',
 };
@@ -67,6 +69,7 @@ export const darkColors: typeof lightColors = {
     warning: '#F5B544',
     card: '#121214',
     cardElevated: '#1C1C1F',
+    panel: '#121214',
     scrim: 'rgba(0, 0, 0, 0.5)',
     shadow: '#000000',
 };

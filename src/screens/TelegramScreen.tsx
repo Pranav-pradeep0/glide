@@ -5,16 +5,17 @@
 // Telegram's order, Saved Messages first); a chat's videos with the library's rows and cards.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-    Image, Keyboard, KeyboardAvoidingView, Linking, ScrollView, ScrollViewInstance, StyleSheet, Text, TextInput, TextInputProps, View,
+    Image, Keyboard, KeyboardAvoidingView, Linking, ScrollView, StyleSheet, Text, TextInput, TextInputProps, View,
 } from 'react-native';
 import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
 import { FlashList } from '@shopify/flash-list';
 import { RootStackParamList, VideoFile, VideoHistoryEntry } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
-import { Button, Chip, focusColors, IconButton, showDialog, Touchable } from '@/components/ui';
+import { useSharedValue } from 'react-native-reanimated';
+import { Button, focusColors, IconButton, showDialog, Touchable } from '@/components/ui';
 import {
     EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
     joinMeta, listContentStyle, prettyTitle, progressOf, timeLabel,
@@ -22,6 +23,7 @@ import {
 import { ContinueRow, type ContinueItem } from '@/components/ContinueRow';
 import { VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { Loader } from '@/components/Loader';
+import { LineTabs } from '@/components/LineTabs';
 import { Pager } from '@/components/Pager';
 import {
     TELEGRAM_AVAILABLE, TelegramService, TgAuth, TgChat, TgRecent, TgSave, TgVideo, isTelegram, saveLabel, useTelegramChatChanged, useTelegramNewVideo, useTelegramSaves,
@@ -168,7 +170,7 @@ function SignIn({ auth }: { auth: TgAuth }) {
         </View>
     );
     const next = <Button label="Next" variant="primary" size="lg" block loading={busy} disabled={!text.trim()} onPress={submit} />;
-    const other = (label: string, onPress: () => void) => <Button label={label} variant="ghost" block onPress={onPress} />;
+    const other = (label: string, onPress: () => void, first = false) => <Button label={label} variant="ghost" block preferFocus={first} onPress={onPress} />;
 
     let title = 'Sign in to Telegram';
     let lead = '';
@@ -185,7 +187,7 @@ function SignIn({ auth }: { auth: TgAuth }) {
                 lead = 'Scan a QR code with Telegram on your phone. No typing needed.';
                 prompt = busy ? <Loader fullScreen={false} /> : errorLine;
                 actions = !busy && <>
-                    <Button label="Show QR code" variant="primary" size="lg" block onPress={() => run(TelegramService.requestQr)} />
+                    <Button label="Show QR code" variant="primary" size="lg" block preferFocus onPress={() => run(TelegramService.requestQr)} />
                     {other('Use phone number instead', () => setWantPhone(true))}
                 </>;
             }
@@ -194,7 +196,7 @@ function SignIn({ auth }: { auth: TgAuth }) {
             title = 'Scan to sign in';
             lead = 'In Telegram on your phone, open Settings → Devices → Link Desktop Device, then point the camera at this code.';
             prompt = errorLine;
-            actions = other('Use phone number instead', () => startOver(true));
+            actions = other('Use phone number instead', () => startOver(true), true);
             break;
         case 'code':
             title = 'Enter the code';
@@ -218,7 +220,7 @@ function SignIn({ auth }: { auth: TgAuth }) {
             title = 'Finish in Telegram';
             lead = 'Telegram needs you to finish setting up your account in the Telegram app first. Then come back and sign in.';
             prompt = errorLine;
-            actions = <Button label="Start again" variant="primary" size="lg" block loading={busy} onPress={() => startOver(!IS_TV)} />;
+            actions = <Button label="Start again" variant="primary" size="lg" block preferFocus loading={busy} onPress={() => startOver(!IS_TV)} />;
             break;
     }
 
@@ -301,9 +303,8 @@ function Home({ name, onLogOut }: { name: string; onLogOut: () => void }) {
     const navigation = useNavigation<Nav>();
     const [tabs, setTabs] = useState<Tab[]>([ALL, DOWNLOADED]);
     const [index, setIndex] = useState(0);
-    const bar = useRef<ScrollViewInstance>(null);
-    const barWidth = useRef(0);
-    const chips = useRef<{ x: number; width: number }[]>([]);
+    // Phone: the page under the finger, for the line to follow.
+    const position = useSharedValue(0);
     // One search per visit: which chats had a video lately, shown on every tab. Live after that:
     // Telegram pushes each new video, so no refresh (Telegram's apps have none either).
     const [recent, setRecent] = useState<Record<string, TgRecent>>({});
@@ -316,16 +317,11 @@ function Home({ name, onLogOut }: { name: string; onLogOut: () => void }) {
         // Leaving Telegram: stop asking about chats nobody will see.
         return () => { queue.length = 0; asking.clear(); };
     }, []);
-    // Any message in a listed chat moves the chats on: the shown tab reloads them from TDLib's own
-    // copy (no search, so no FLOOD_WAIT), a hidden one when it's next shown. At most once a
-    // second: a debounce would never fire while a busy group keeps talking.
+    // Any message in a listed chat moves the chats on (told at most every 2 s, not while a film
+    // streams): the shown tab reloads them, a hidden one or a page behind another when next shown.
     const [version, setVersion] = useState(0);
-    const pending = useRef<ReturnType<typeof setTimeout>>(undefined);
-    useTelegramChatChanged(() => {
-        if (pending.current) { return; }
-        pending.current = setTimeout(() => { pending.current = undefined; setVersion(n => n + 1); }, 1000);
-    });
-    useEffect(() => () => clearTimeout(pending.current), []);
+    useTelegramChatChanged(() => setVersion(n => n + 1));
+    const focused = useIsFocused();
     useTelegramNewVideo(v => {
         hasVideos.set(v.chatId, true);
         asked.add(v.chatId);
@@ -337,17 +333,12 @@ function Home({ name, onLogOut }: { name: string; onLogOut: () => void }) {
             .then(f => setTabs([ALL, DOWNLOADED, ...(f.length ? f.map(x => ({ key: `f${x.id}`, label: x.name, folderId: x.id })) : KINDS)]))
             .catch(() => {});
     }, []);
-    // A swipe can land on a tab whose chip is off screen: centre it, as Music does.
-    useEffect(() => {
-        const chip = chips.current[index];
-        if (chip) { bar.current?.scrollTo({ x: Math.max(0, chip.x + chip.width / 2 - barWidth.current / 2), animated: true }); }
-    }, [index]);
-    // TV: the page starts on the All chip (owner: shown at once, while the chats still load), so the
-    // content doesn't mark a start; without chips, the first page's content does.
+    // TV: the page starts on All (owner: shown at once, while the chats still load), so the
+    // content doesn't mark a start; without tabs, the first page's content does.
     const contentFirst = tabs.length <= 1;
     const renderPage = (t: Tab, i: number) => (t.downloads
         ? <DownloadsPage focusFirst={contentFirst && i === 0} />
-        : <ChatsPage tab={t} recent={recent} version={version} onScreen={i === index} focusFirst={contentFirst && i === 0} />);
+        : <ChatsPage tab={t} recent={recent} version={version} onScreen={focused && i === index} focusFirst={contentFirst && i === 0} />);
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
@@ -355,23 +346,13 @@ function Home({ name, onLogOut }: { name: string; onLogOut: () => void }) {
                 <IconButton icon="log-out" onPress={onLogOut} accessibilityLabel="Sign out of Telegram" />
             </ListHeader>
             {tabs.length > 1 && (
-                <ScrollView
-                    ref={bar}
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.tabsBar}
-                    contentContainerStyle={styles.tabs}
-                    onLayout={e => { barWidth.current = e.nativeEvent.layout.width; }}
-                >
-                    {tabs.map((t, i) => (
-                        <View key={t.key} onLayout={e => { chips.current[i] = e.nativeEvent.layout; }}>
-                            <Chip label={t.label} selected={i === index} onPress={() => setIndex(i)} preferFocus={i === 0} />
-                        </View>
-                    ))}
-                </ScrollView>
+                <LineTabs
+                    options={tabs} value={tabs[index].key} onChange={k => setIndex(tabs.findIndex(t => t.key === k))}
+                    rest={250} position={IS_TV ? undefined : position} preferFocus style={styles.tabs}
+                />
             )}
-            {/* TV: the chips change tabs; Left/Right stay for moving the focus. */}
-            <Pager index={index} onIndexChange={setIndex} scrollEnabled={!IS_TV} pages={tabs.map((t, i) => () => renderPage(t, i))} />
+            {/* TV: the names change tabs; Left/Right stay for moving the focus. */}
+            <Pager index={index} onIndexChange={setIndex} position={position} scrollEnabled={!IS_TV} pages={tabs.map((t, i) => () => renderPage(t, i))} />
         </View>
     );
 }
@@ -496,7 +477,8 @@ function ChatsPage({ tab, recent, version, onScreen, focusFirst }: {
             const grew = limit !== paged.current;
             paged.current = limit;
             setChats(prev => { if (grew) { setMore(c.length > (prev?.length ?? 0)); } return c; });
-        }, e => { if (live) { setError(errorText(e)); } });
+            // A failed reload keeps the list shown (TDLib restarting after its idle close).
+        }, e => { if (live && limit !== paged.current) { setError(errorText(e)); } });
         return () => { live = false; };
     }, [tab.folderId, limit, attempt, seen]);
 
@@ -546,7 +528,8 @@ function ChatsPage({ tab, recent, version, onScreen, focusFirst }: {
     ), [resuming, navigation, recent, focusFirst]);
 
     const header = resuming && (
-        <View>
+        // Both bring their own side margins: out of the list's.
+        <View style={styles.chatsTop}>
             <ContinueRow items={cards} onOpen={openResume} onMore={moreResume} top={-1} flush preferFocus={focusFirst} />
             <SectionTitle title="Chats" />
         </View>
@@ -564,6 +547,8 @@ function ChatsPage({ tab, recent, version, onScreen, focusFirst }: {
             ListHeaderComponent={header || null}
             // Only on a scroll by hand: a list shorter than the screen fires onEndReached by itself.
             onScrollBeginDrag={() => { dragged.current = true; }}
+            // TV scrolls without a drag.
+            onScroll={IS_TV ? () => { dragged.current = true; } : undefined}
             onEndReached={() => { if (dragged.current && more) { dragged.current = false; setLimit(n => n + CHATS_PAGE); } }}
             onEndReachedThreshold={1}
             contentContainerStyle={listContentStyle(false, insets.bottom)}
@@ -785,6 +770,7 @@ export function TelegramChatScreen({ route, navigation }: NativeStackScreenProps
 const styles = StyleSheet.create({
     container: { flex: 1 },
     center: { textAlign: 'center' },
+    chatsTop: { marginHorizontal: metrics.space.sm - metrics.gutter },
     signInScroll: { flexGrow: 1, paddingHorizontal: metrics.gutter, paddingTop: metrics.space.lg, paddingBottom: metrics.space.xl },
     signIn: { width: '100%', maxWidth: 400, alignSelf: 'center', paddingTop: metrics.space.xxl },
     signInHeading: { gap: metrics.space.sm, paddingHorizontal: metrics.space.sm },
@@ -802,8 +788,7 @@ const styles = StyleSheet.create({
     qr: { width: 240, height: 240, alignSelf: 'center', borderRadius: metrics.radius.md },
     qrTv: { flexDirection: 'row', alignItems: 'center', gap: 48, maxWidth: 900, alignSelf: 'center' },
     qrTvText: { flex: 1, gap: metrics.space.md },
-    tabsBar: { flexGrow: 0 },
-    tabs: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter, paddingVertical: metrics.space.sm },
+    tabs: { paddingBottom: metrics.space.sm },
     chat: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md, paddingVertical: metrics.space.sm, paddingHorizontal: metrics.space.sm, borderRadius: metrics.radius.md },
     avatar: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     initials: { color: '#fff', fontSize: 18, fontWeight: '600' },

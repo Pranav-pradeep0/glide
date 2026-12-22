@@ -83,6 +83,13 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private const val PAGE_TRIES = 50
         /** How long (x FOCUS_RETRY_MS) a page entry waits for the page's start before its top: 0.4 s. */
         private const val START_WAIT_TRIES = 10
+        /**
+         * The same after a tab was chosen: 4 s in all, 3 s for the start. Every tab's page has one, but a page
+         * drawn for the first time takes over a second, and Discover's Play waits for its titles: with 0.4 s
+         * focus went to Search first and jumped to Play 1.8 s later (2026-12-22). The rail looks closed meanwhile.
+         */
+        private const val ENTER_TRIES = 100
+        private const val ENTER_START_TRIES = 75
 
         private val KEYS = mapOf(
             KeyEvent.KEYCODE_DPAD_UP to "up",
@@ -569,8 +576,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             // A row outside any page (View all's chips above its grid) has no "last row": Android moves on.
             if (inPage == null && page != null && from != null && direction == View.FOCUS_DOWN) return true
             val next = inPage ?: shared ?: return false
-            // Into a group the focus isn't in (the rail): the group's rule decides, not a row.
-            if (groupOf(next)?.let { !isInside(it, focused) } == true) return false
+            // Into a group the focus isn't in (the rail): the group's rule decides, not a row. A row's
+            // own section names are part of the row: Down goes past them, into its pictures.
+            if (groupOf(next)?.let { !isInside(it, focused) && rowOf(it) == null } == true) return false
             val to = rowOf(next) ?: run {
                 // Out of the page to a view in no row (Home's search above its list): there, or the
                 // list's own scroll takes the key and the focus never leaves it.
@@ -584,13 +592,22 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             return true
         }
 
-        /** The poster last focused in [row], else its first shown; null when it has none (Retry). */
+        /**
+         * The poster last focused in [row], else its first shown; null when it has none (Retry). In a row of tabs, the
+         * chosen one (`selected`): the last focused can be one the remote only passed on its way down.
+         */
         private fun posterIn(row: ViewGroup): View? =
-            lastInRow[row.id]?.get()?.takeIf { it.isAttachedToWindow && it.isShown && isInside(row, it) }
+            focusables(row).firstOrNull { it.isSelected && scrollerOf(it, row) != null }
+                ?: lastInRow[row.id]?.get()?.takeIf { it.isAttachedToWindow && it.isShown && isInside(row, it) }
                 ?: focusables(row).filter { scrollerOf(it, row) != null }.minByOrNull { windowX(it) }
 
         /** The row's header button (See all), outside its posters' scroller; null when it has none. */
-        private fun headerOf(row: ViewGroup): View? = focusables(row).firstOrNull { scrollerOf(it, row) == null }
+        private fun headerOf(row: ViewGroup): View? {
+            val first = focusables(row).firstOrNull { scrollerOf(it, row) == null } ?: return null
+            // Section names (Continue watching, Saved for later) are a focus group: its entry, the chosen one.
+            val group = groupOf(first)?.takeIf { isInside(row, it) } ?: return first
+            return entryOf(row, groups.getValue(group.id).entry) ?: first
+        }
 
         private fun focusables(group: ViewGroup): List<View> =
             ArrayList<View>().also { group.addFocusables(it, View.FOCUS_DOWN) }.filter { it.isShown }
@@ -698,6 +715,44 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             val max = ((page.getChildAt(0)?.height ?: 0) - page.height).coerceAtLeast(0)
             val y = (top - (topDp * row.resources.displayMetrics.density).toInt()).coerceIn(0, max)
             if (page is ReactScrollView) page.reactSmoothScrollTo(0, y) else page.smoothScrollTo(0, y)
+        }
+
+        /**
+         * The remote never sits on the last item in sight: every list around it scrolls until about one more item
+         * shows on each side, or the list ends. Android alone scrolls only just enough to show the item itself.
+         * Not poster rows ([centre], [place]), nor a scroll view marked "tv-own-scroll", which moves itself.
+         */
+        private fun keepRoom(view: View) {
+            val row = rowOf(view)
+            val gap = (24 * view.resources.displayMetrics.density).toInt()
+            var p: Any? = view.parent
+            while (p is View) {
+                val s: View = p
+                p = s.parent
+                val across = s is HorizontalScrollView
+                if (!across && s !is ScrollView) continue
+                if (s.getTag(com.facebook.react.R.id.view_tag_native_id) == "tv-own-scroll") continue
+                if (row != null && (across || (rows[row.id] ?: -1) >= 0)) continue
+                val start = offsetIn(s, view, across) ?: continue
+                val size = if (across) view.width else view.height
+                val seen = if (across) s.width else s.height
+                val content = (s as ViewGroup).getChildAt(0) ?: continue
+                val max = ((if (across) content.width else content.height) - seen).coerceAtLeast(0)
+                if (max == 0 || size >= seen) continue
+                val room = minOf(size + gap, (seen - size) / 2)
+                val at = if (across) s.scrollX else s.scrollY
+                val to = at.coerceIn(start + size + room - seen, start - room).coerceIn(0, max)
+                if (to == at) continue
+                when (s) {
+                    is ReactScrollView -> {
+                        // Android's own scroll for the same key, under way when the next item was off screen: one at a time.
+                        s.abortAnimation()
+                        s.reactSmoothScrollTo(0, to)
+                    }
+                    is ReactHorizontalScrollView -> s.reactSmoothScrollTo(to, 0)
+                    else -> if (across) s.scrollTo(to, 0) else s.scrollTo(0, to)
+                }
+            }
         }
 
         /** The vertical scroll view a view is in (the page). */
@@ -845,6 +900,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             decor.viewTreeObserver.addOnGlobalFocusChangeListener { old, now ->
                 look(old, false)
                 look(now, true)
+                now?.let { keepRoom(it) }
                 if (isPic(old) || isPic(now)) dim(decor, now)
                 // A plain text never holds focus. One that took it (a 0-width text by the loading screen's
                 // Cancel, 2026-12-15) runs its accessibility helper, which asks for focus again inside
@@ -1172,25 +1228,30 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             val rail = reactApplicationContext.currentActivity?.findViewById<View>(railTag)
             val stale = if (sameTab || rail == null) emptyList()
                 else (pageFocus + pageStarts).mapNotNull { it.get()?.takeIf { v -> v.isShown && !isInside(rail, v) } }
-            enterPageTry(railTag, PAGE_TRIES, stale)
+            val chosen = reactApplicationContext.currentActivity?.currentFocus?.takeIf { rail != null && isInside(rail, it) }
+            enterPageTry(railTag, ENTER_TRIES, stale, ENTER_TRIES - ENTER_START_TRIES, chosen)
         }
     }
 
-    /** Into the page: where the viewer was in it last, else its top; waits while the old page is up. */
-    private fun enterPageTry(railTag: Int, tries: Int, stale: List<View>) {
+    /**
+     * Into the page: where the viewer was in it last, else its start, else (with [topAt] tries left) its top;
+     * waits while the old page is up. [from]: the rail item chosen; the remote moved off it, so it stays there.
+     */
+    private fun enterPageTry(railTag: Int, tries: Int, stale: List<View>, topAt: Int = PAGE_TRIES - START_WAIT_TRIES, from: View? = null) {
         val root = reactApplicationContext.currentActivity?.window?.decorView as? ViewGroup ?: return
         val rail = root.findViewById<View>(railTag) ?: return
         val focus = root.findFocus()
         if (focus != null && !isInside(rail, focus)) return
+        if (from != null && focus != null && focus !== from) return
         if (stale.none { it.isShown }) {
             val start = rememberedPage(rail, stale) ?: pageStart(rail, stale)
             // No start yet: wait a moment for the page to draw its own, then its top (the start
             // takes over when it comes, unless the viewer moved).
-            val page = start ?: if (tries <= PAGE_TRIES - START_WAIT_TRIES) fallback(root, rail) else null
+            val page = start ?: if (tries <= topAt) fallback(root, rail) else null
             if (page != null && own(page)) return
         }
         if (tries > 0) {
-            UiThreadUtil.runOnUiThread({ enterPageTry(railTag, tries - 1, stale) }, FOCUS_RETRY_MS)
+            UiThreadUtil.runOnUiThread({ enterPageTry(railTag, tries - 1, stale, topAt, from) }, FOCUS_RETRY_MS)
         }
     }
 

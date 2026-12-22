@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
     side: {
         top: 0,
         bottom: 0,
-        backgroundColor: playerColors.card,
+        backgroundColor: playerColors.panel,
         borderTopLeftRadius: metrics.radius.lg,
         borderTopRightRadius: 0,
         borderBottomLeftRadius: metrics.radius.lg,
@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
     sheet: {
         top: 'auto',
         bottom: 0,
-        backgroundColor: playerColors.cardElevated,
+        backgroundColor: playerColors.panel,
         borderTopLeftRadius: metrics.radius.sheet,
         borderTopRightRadius: metrics.radius.sheet,
         borderBottomLeftRadius: 0,

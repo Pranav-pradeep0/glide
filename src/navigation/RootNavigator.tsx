@@ -8,15 +8,15 @@ import { useTheme } from '../hooks/useTheme';
 import { Feather } from '@react-native-vector-icons/feather';
 import { DeepLinkService } from '../services/DeepLinkService';
 import { StyleSheet, Text, View, useWindowDimensions, type HostInstance } from 'react-native';
-import Animated, { Easing, interpolateColor, ReducedMotionConfig, ReduceMotion, SharedValue, useAnimatedReaction, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
-import { Button, DialogHost, Touchable, SnackbarHost, useSnackbarClearance, useTvFocused } from '@/components/ui';
+import Animated, { Easing, interpolate, interpolateColor, ReducedMotionConfig, ReduceMotion, SharedValue, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Button, DialogHost, Touchable, SnackbarHost, useSnackbarClearance } from '@/components/ui';
 import { ErrorBoundary } from '../../ErrorBoundary';
 import { SystemBars } from 'react-native-edge-to-edge';
-import { metrics, motion, type } from '@/theme/theme';
+import { metrics, type } from '@/theme/theme';
 import { darkColors } from '@/theme/colors';
 import { IS_TV } from '@/utils/tv';
 import { tvEnterPage, useTvFocusGroup } from '@/hooks/video-player/useTvRemote';
-import { useLessMotion } from '@/hooks/useLessMotion';
+import { useAskedLessMotion, useLessMotion } from '@/hooks/useLessMotion';
 import { useActivityBackButton } from './useActivityBackButton';
 import { screenChanged } from '@/utils/trace';
 
@@ -81,15 +81,19 @@ const TAB_HEIGHT = 76;
 // React Navigation calls `tabBar` as a plain function, so TabBar must be rendered as an element to use hooks.
 const renderTabBar = (props: BottomTabBarProps) => (IS_TV ? <SideRail {...props} /> : <TabBar {...props} />);
 
-const RAIL = { collapsed: 80, expanded: 260 };
+const RAIL = { collapsed: 80, expanded: 260, item: 50, pad: 15 };
+/** The mark: a line under the current page's icon while the rail is closed, the white highlight while it is open. */
+const MARK = { w: RAIL.expanded - 2 * RAIL.pad, line: 16, lineH: 3, lineTop: 43 };
+const RAIL_MOVE = { duration: 240, easing: Easing.bezier(0.2, 0, 0, 1) };
 /** The rail's strip: the Settings cards' grey (owner's pick after #1C1C1F and #161618 felt too strong). */
 const RAIL_GREY = darkColors.surface;
 
 /**
  * TV: the side rail (§12.8, board pages 1 and 3). Slim icons on a dark fade over the page, a
  * short line under the current page's. When D-pad focus enters it (Left from the page), it
- * widens over the page to 260 dp with labels and the page dims; the focused item is white, the
- * current page has a dot. Search first, then the tabs, Settings at the bottom. Selecting a tab
+ * opens over the page to 260 dp with labels and the page dims; the line grows into the white
+ * highlight, which slides from item to item, and shrinks back under the current page's icon as
+ * the rail closes (board "Glide TV polish", section 5). Transforms and opacity only. Search first, then the tabs, Settings at the bottom. Selecting a tab
  * opens it and focus goes into the page; Right goes back to the page; Back from the page opens the rail. No mini player: TV is videos only.
  */
 function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
@@ -104,38 +108,94 @@ function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
     const activeRef = useRef<HostInstance>(null);
     const railRef = useRef<HostInstance>(null);
     useTvFocusGroup(railRef, activeRef, { enterFrom: ['left'], trap: ['up', 'down', 'left'], rail: true }, state.index);
-    const lessMotion = useLessMotion();
-    const onFocusChange = useCallback((delta: 1 | -1) => {
-        focusCount.current = Math.max(0, focusCount.current + delta);
-        const open = focusCount.current > 0 ? 1 : 0;
-        expanded.value = lessMotion ? open : withSpring(open, motion.spatial);
-    }, [expanded, lessMotion]);
-    const panelStyle = useAnimatedStyle(() => ({
-        width: RAIL.collapsed + (RAIL.expanded - RAIL.collapsed) * expanded.value,
+    const less = useAskedLessMotion();
+    // Where each item is, and where the mark is.
+    const tops = useRef<Record<string, number>>({});
+    const markTop = useSharedValue(0);
+    const itemTops = useSharedValue<Record<string, number>>({});
+    const currentKey = state.routes[state.index].key;
+    const place = (key: string, y: number) => {
+        tops.current = { ...tops.current, [key]: y };
+        itemTops.value = tops.current;
+        if (key === currentKey && focusCount.current === 0) { markTop.value = y; }
+    };
+    const moveMark = (key: string) => {
+        const y = tops.current[key];
+        if (y !== undefined) { markTop.value = less ? y : withTiming(y, RAIL_MOVE); }
+    };
+    const setOpen = (open: 0 | 1) => { expanded.value = less ? open : withTiming(open, RAIL_MOVE); };
+    // A tab chosen: the rail closes at once, while its item keeps the remote until the page has drawn (up to
+    // a few seconds). Should the page never take it, the rail opens again, so the focus is never out of sight.
+    const reopen = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => () => clearTimeout(reopen.current), []);
+    const closeOnto = (key: string) => {
+        setOpen(0);
+        moveMark(key);
+        clearTimeout(reopen.current);
+        reopen.current = setTimeout(() => { if (focusCount.current > 0) { setOpen(1); } }, 4500);
+    };
+    const focusItem = (key: string) => {
+        clearTimeout(reopen.current);
+        focusCount.current += 1;
+        setOpen(1);
+        moveMark(key);
+    };
+    const blurItem = () => {
+        focusCount.current = Math.max(0, focusCount.current - 1);
+        if (focusCount.current > 0) { return; }
+        setOpen(0);
+        moveMark(currentKey);
+    };
+    // The page can change with the rail closed (a link, Back).
+    useEffect(() => {
+        if (focusCount.current === 0 && tops.current[currentKey] !== undefined) { markTop.value = tops.current[currentKey]; }
+    }, [currentKey, markTop]);
+    // One step, not a slide: a changing width would lay the rail out on every frame. The grey behind it fades.
+    const panelStyle = useAnimatedStyle(() => ({ width: expanded.value > 0 ? RAIL.expanded : RAIL.collapsed }));
+    const lineStyle = useAnimatedStyle(() => ({
+        opacity: expanded.value < 0.05 ? 1 : 0,
+        transform: [{ translateY: markTop.value + MARK.lineTop }],
+    }));
+    const markStyle = useAnimatedStyle(() => ({
+        opacity: expanded.value < 0.05 ? 0 : 1,
+        transform: [
+            { translateX: (1 - expanded.value) * (RAIL.collapsed / 2 - RAIL.pad - MARK.w / 2) },
+            { translateY: markTop.value + (1 - expanded.value) * (MARK.lineTop + MARK.lineH / 2 - RAIL.item / 2) },
+            { scaleX: interpolate(expanded.value, [0, 1], [MARK.line / MARK.w, 1]) },
+            { scaleY: interpolate(expanded.value, [0, 1], [MARK.lineH / RAIL.item, 1]) },
+        ],
     }));
     const openStyle = useAnimatedStyle(() => ({ opacity: expanded.value }));
+    const settings = state.routes.findIndex(r => r.name === 'Settings');
     const tab = (route: (typeof state.routes)[number], index: number) => {
         const { options } = descriptors[route.key];
         const current = state.index === index;
         const onPress = () => {
+            closeOnto(route.key);
             const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
             if (!current && !event.defaultPrevented) { navigation.navigate(route.name, route.params); }
             tvEnterPage(railRef, current);
         };
         return (
-            <View key={route.key} ref={current ? activeRef : undefined} collapsable={false}>
+            <View
+                key={route.key} ref={current ? activeRef : undefined} collapsable={false}
+                onLayout={index === settings ? undefined : e => place(route.key, e.nativeEvent.layout.y)}
+            >
                 <RailItem
                     label={options.title ?? route.name}
                     icon={options.tabBarIcon}
                     current={current}
                     expanded={expanded}
+                    markTop={markTop}
+                    tops={itemTops}
+                    id={route.key}
                     onPress={onPress}
-                    onFocusChange={onFocusChange}
+                    onFocus={() => focusItem(route.key)}
+                    onBlur={blurItem}
                 />
             </View>
         );
     };
-    const settings = state.routes.findIndex(r => r.name === 'Settings');
     return (
         <View ref={railRef} collapsable={false} style={styles.rail}>
             {/* Its own grey strip, so it stands apart on plain black pages too; open, a 260 dp grey panel over the dimmed page. */}
@@ -143,59 +203,77 @@ function SideRail({ state, descriptors, navigation }: BottomTabBarProps) {
             <View pointerEvents="none" style={[styles.railStrip, { width: RAIL.collapsed }]} />
             <Animated.View pointerEvents="none" style={[styles.railStrip, styles.railStripOpen, openStyle]} />
             <Animated.View style={[styles.railPanel, panelStyle]}>
-                <RailItem
+                <Animated.View pointerEvents="none" style={[styles.railLine, lineStyle]} />
+                <Animated.View pointerEvents="none" style={[styles.railMark, markStyle]} />
+                <View collapsable={false} onLayout={e => place(RAIL_SEARCH, e.nativeEvent.layout.y)}>
+                    <RailItem
                     label="Search"
                     icon={railSearchIcon}
                     current={false}
                     expanded={expanded}
+                    markTop={markTop}
+                    tops={itemTops}
+                    id={RAIL_SEARCH}
                     onPress={() => navigation.getParent()?.navigate(addonSearch ? 'DiscoverSearch' : 'Search')}
-                    onFocusChange={onFocusChange}
+                    onFocus={() => focusItem(RAIL_SEARCH)}
+                    onBlur={blurItem}
                 />
+                </View>
                 <View style={styles.railRule} />
                 {state.routes.map((route, index) => index !== settings && tab(route, index))}
-                {settings >= 0 && <View style={styles.railEnd}>{tab(state.routes[settings], settings)}</View>}
+                {settings >= 0 && <View
+                    style={styles.railEnd}
+                    onLayout={e => place(state.routes[settings].key, e.nativeEvent.layout.y + e.nativeEvent.layout.height - RAIL.item)}
+                >{tab(state.routes[settings], settings)}</View>}
             </Animated.View>
         </View>
     );
 }
 
+const RAIL_SEARCH = 'rail-search';
 const railSearchIcon = ({ color }: { color: string }) => <Feather name="search" size={22} color={color} />;
 
-function RailItem({ label, icon, current, expanded, onPress, onFocusChange }: {
+/** Two layers, grey and black: the black one shows where the white mark is, so the words never turn before it arrives. */
+function RailItem({ label, icon, current, expanded, markTop, tops, id, onPress, onFocus, onBlur }: {
     label: string;
     icon: BottomTabBarProps['descriptors'][string]['options']['tabBarIcon'];
     current: boolean;
     expanded: SharedValue<number>;
+    markTop: SharedValue<number>;
+    tops: SharedValue<Record<string, number>>;
+    id: string;
     onPress: () => void;
-    onFocusChange: (delta: 1 | -1) => void;
+    onFocus: () => void;
+    onBlur: () => void;
 }) {
     // Dark whatever the theme: the rail always sits on a black fade.
     const colors = darkColors;
-    // The rail only exists on TV: the same focus store as the Touchable.
-    const itemRef = useRef<React.ComponentRef<typeof View>>(null);
-    const { focused: hasFocus } = useTvFocused(itemRef);
-    const color = hasFocus ? colors.onPrimary : current ? colors.text : colors.textSecondary;
+    const color = current ? colors.text : colors.textSecondary;
+    const covered = useDerivedValue(() => expanded.value * Math.max(0, 1 - Math.abs(markTop.value - (tops.value[id] ?? -RAIL.item)) / RAIL.item));
     const openStyle = useAnimatedStyle(() => ({ opacity: expanded.value }));
-    const closedStyle = useAnimatedStyle(() => ({ opacity: 1 - expanded.value }));
+    const offStyle = useAnimatedStyle(() => ({ opacity: 1 - covered.value }));
+    const onStyle = useAnimatedStyle(() => ({ opacity: covered.value }));
     return (
         <Touchable
             onPress={onPress}
-            ref={itemRef}
-            onFocus={() => onFocusChange(1)}
-            onBlur={() => onFocusChange(-1)}
+            onFocus={onFocus}
+            onBlur={onBlur}
             scaleTo={1}
-            // The rail draws its own focused look: the item turns white, without a grow.
+            // The rail draws its own focused look: the white mark slides under the item.
             tvFocus="none"
             accessibilityRole="tab"
             accessibilityLabel={label}
             accessibilityState={{ selected: current }}
-            // Always with a background, so Fabric keeps the pill's corners when focus turns it white.
-            style={[styles.railItem, { backgroundColor: hasFocus ? colors.primary : 'transparent' }]}
+            style={styles.railItem}
         >
-            {icon?.({ focused: current, color, size: 22 })}
-            <Animated.Text numberOfLines={1} style={[styles.railLabel, { color }, (hasFocus || current) && styles.railLabelOn, openStyle]}>{label}</Animated.Text>
-            {current && <Animated.View style={[styles.railDot, { backgroundColor: color }, openStyle]} />}
-            {current && <Animated.View style={[styles.railLine, { backgroundColor: colors.text }, closedStyle]} />}
+            <Animated.View style={[styles.railFace, offStyle]}>
+                {icon?.({ focused: current, color, size: 22 })}
+                <Animated.Text numberOfLines={1} style={[styles.railLabel, { color }, openStyle]}>{label}</Animated.Text>
+            </Animated.View>
+            <Animated.View style={[styles.railFace, onStyle]}>
+                {icon?.({ focused: current, color: colors.onPrimary, size: 22 })}
+                <Text numberOfLines={1} style={[styles.railLabel, { color: colors.onPrimary }]}>{label}</Text>
+            </Animated.View>
         </Touchable>
     );
 }
@@ -746,18 +824,14 @@ const styles = StyleSheet.create({
     // No elevation: on Android it lifts the strip above the rail's items, hiding them.
     railStripOpen: { width: RAIL.expanded },
     // Icons stay put as it opens: 15 dp in, then each item's 14 dp centre the glyph in a 50 dp circle.
-    railPanel: { position: 'absolute', top: 0, bottom: 0, left: 0, overflow: 'hidden', paddingTop: 30, paddingBottom: 26, paddingHorizontal: 15, gap: 4 },
-    railItem: {
-        flexDirection: 'row', alignItems: 'center', gap: 16,
-        // No right padding: closed, the item is 50 dp and the glyph needs 14 + 22 of it (the dot keeps its own margin).
-        height: 50, paddingLeft: 14, borderRadius: metrics.radius.pill,
-    },
-    // Fixed size, not TV-scaled: the board's 18 dp. Doesn't shrink while the rail opens (the panel clips it).
-    railLabel: { fontSize: 18, lineHeight: 24, fontWeight: '500', flexShrink: 0 },
-    railLabelOn: { fontWeight: '600' },
-    railDot: { width: 6, height: 6, borderRadius: 3, marginLeft: 'auto', marginRight: 18 },
-    // Under the glyph: 14 dp padding + 11 dp to its centre - 8.
-    railLine: { position: 'absolute', left: 17, bottom: 4, width: 16, height: 3, borderRadius: 2 },
+    railPanel: { position: 'absolute', top: 0, bottom: 0, left: 0, overflow: 'hidden', paddingTop: 30, paddingBottom: 26, paddingHorizontal: RAIL.pad, gap: 4 },
+    railItem: { height: RAIL.item },
+    // No right padding: closed, the item is 50 dp and the glyph needs 14 + 22 of it.
+    railFace: { position: 'absolute', left: 0, top: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 14 },
+    // Fixed size, not TV-scaled: the board's 18 dp. One weight for all, so the two layers line up.
+    railLabel: { fontSize: 18, lineHeight: 24, fontWeight: '600', flexShrink: 0 },
+    railMark: { position: 'absolute', left: RAIL.pad, top: 0, width: MARK.w, height: RAIL.item, borderRadius: RAIL.item / 2, backgroundColor: darkColors.primary },
+    railLine: { position: 'absolute', left: (RAIL.collapsed - MARK.line) / 2, top: 0, width: MARK.line, height: MARK.lineH, borderRadius: 2, backgroundColor: darkColors.text },
     railRule: { height: 1, backgroundColor: 'rgba(255, 255, 255, 0.12)', marginVertical: 6, marginHorizontal: 14 },
     railEnd: { flex: 1, justifyContent: 'flex-end' },
     tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: metrics.space.xs },

@@ -115,8 +115,8 @@ export function QueueList({ items, currentIndex, accentColor, canReorder, onPlay
     }, [listRef, startIndex]);
 
     const CellRendererComponent = useCallback(
-        (props: CellProps) => <QueueCell {...props} drag={stableDrag} background={colors.cardElevated} />,
-        [stableDrag, colors.cardElevated],
+        (props: CellProps) => <QueueCell {...props} drag={stableDrag} background={colors.panel} />,
+        [stableDrag, colors.panel],
     );
 
     return (

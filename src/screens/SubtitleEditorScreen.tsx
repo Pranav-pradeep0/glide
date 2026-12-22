@@ -68,7 +68,7 @@ const styles = StyleSheet.create({
         top: 0,
         bottom: 0,
         right: 0,
-        backgroundColor: playerColors.card,
+        backgroundColor: playerColors.panel,
         borderTopLeftRadius: metrics.radius.lg,
         borderBottomLeftRadius: metrics.radius.lg,
     },

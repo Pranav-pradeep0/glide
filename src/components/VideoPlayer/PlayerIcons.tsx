@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
 import Svg, { Rect, Path, Circle, G } from 'react-native-svg';
-import Animated, { Easing, useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, SharedValue, useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 import { playerTheme } from '@/theme/theme';
 
 const DEFAULT_COLOR = playerTheme.colors.text;
@@ -192,6 +192,25 @@ export const BookmarkListIcon = ({ size = 20, color = DEFAULT_COLOR }: { size?: 
 
 const RING = 2 * Math.PI * 10;
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+const AnimatedPath = Animated.createAnimatedComponent(Path);
+
+// Corner points of the two halves, in the same order for both shapes, so one slides into the other.
+const PLAY = [6, 4, 13, 8, 13, 16, 6, 20, 13, 8, 20, 12, 20, 12, 13, 16];
+const PAUSE = [6, 4.5, 9.5, 4.5, 9.5, 19.5, 6, 19.5, 14.5, 4.5, 18, 4.5, 18, 19.5, 14.5, 19.5];
+
+/** Play splits into pause's two bars and back (board "Glide TV polish"). `playing`: 0 shows play, 1 pause. */
+export function PlayPauseIcon({ playing, size, color }: { playing: SharedValue<number>; size: number; color: string }) {
+    const animatedProps = useAnimatedProps(() => {
+        const p = PLAY.map((v, i) => v + (PAUSE[i] - v) * playing.value);
+        const half = (i: number) => `M${p[i]} ${p[i + 1]}L${p[i + 2]} ${p[i + 3]}L${p[i + 4]} ${p[i + 5]}L${p[i + 6]} ${p[i + 7]}Z`;
+        return { d: half(0) + half(8) };
+    });
+    return (
+        <Svg width={size} height={size} viewBox="0 0 24 24">
+            <AnimatedPath animatedProps={animatedProps} fill={color} stroke={color} strokeWidth={1.2} strokeLinejoin="round" />
+        </Svg>
+    );
+}
 
 /**
  * Telegram download, one circle in every state: outlined (not saved), filling clockwise as it

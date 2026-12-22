@@ -18,8 +18,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
+    PlayPauseIcon,
     PipIcon, AudioIcon, DownloadIcon, SubtitleIcon, BookmarkListIcon, VisualEnhancementIcon, OrientationLockIcon, NightModeIcon, SkipRingIcon, getResizeModeIcon, getResizeModeLabel, formatRate,
 } from './PlayerIcons';
+import { MOVE } from '@/components/LineTabs';
+import { useAskedLessMotion } from '@/hooks/useLessMotion';
 import { Button, focusColors, Gradient, IconButton, Touchable } from '@/components/ui';
 import { haptic } from '@/native/HapticModule';
 import { CLOCK_24 } from '@/native/GlideNative';
@@ -143,41 +146,57 @@ const SNAP_MAX_VELOCITY = (2 * SNAP_PX) / 0.14; // ≈ 127 dp/s
 const SEGMENT_INSET = 1.5;
 
 /**
- * One chapter's stretch of the track, from..to as fractions of the duration, with its own
- * rounded ends. Placed by time, not flexed, so the gaps never push the fill off the thumb.
+ * The track's stretches, one per chapter, each with its own rounded ends (Android fits the radius to
+ * the height). Placed by time, not flexed, so the gaps never push the fill off the thumb. Plain views:
+ * what moves is the one window the coloured copy is seen through (PlayedTrack). Each stretch used to
+ * animate itself, three animated styles each, all built as the picture came: the largest part of
+ * that redraw on a TV (profile, 2026-12-19).
  */
-const TrackSegment: FC<{
-    from: number;
-    to: number;
-    progress: SharedValue<number>;
-    grow: SharedValue<number>;
-    loading: SharedValue<number>;
-    buffering: boolean;
-}> = ({ from, to, progress, grow, loading, buffering }) => {
-    const len = to - from;
-    const shapeStyle = useAnimatedStyle(() => ({ borderRadius: (4 + 4 * grow.value) / 2 }));
-    // Scaled, not shifted by the measured width: trackWidth only updates in onLayout, a
-    // frame after a rotation resizes the bar, and a shift by the old width showed the
-    // difference as a white block.
-    const fillStyle = useAnimatedStyle(() => ({
-        transform: [{ scaleX: Math.max(0, Math.min(1, (progress.value - from) / len)) }],
-    }));
-    // The one sweep across the whole bar, seen through this segment.
-    const loadingStyle = useAnimatedStyle(() => ({
-        opacity: buffering ? 1 : 0,
-        left: `${((loading.value * 1.3 - 0.3 - from) / len) * 100}%`,
-        width: `${(0.3 / len) * 100}%`,
-    }));
-    const placement = {
-        left: `${from * 100}%` as const,
-        right: `${(1 - to) * 100}%` as const,
-        marginLeft: from > 0 ? SEGMENT_INSET : 0,
-        marginRight: to < 1 ? SEGMENT_INSET : 0,
-    };
+const TrackSegments = React.memo<{ edges: number[]; filled?: boolean }>(({ edges, filled }) => (
+    <>
+        {edges.slice(1).map((to, i) => {
+            const from = edges[i];
+            return (
+                <View
+                    key={from}
+                    style={[styles.track, filled && styles.trackFilled, {
+                        left: `${from * 100}%`,
+                        right: `${(1 - to) * 100}%`,
+                        marginLeft: from > 0 ? SEGMENT_INSET : 0,
+                        marginRight: to < 1 ? SEGMENT_INSET : 0,
+                    }]}
+                />
+            );
+        })}
+    </>
+));
+TrackSegments.displayName = 'TrackSegments';
+
+/** The loading sweep's width, as a fraction of the bar. */
+const SWEEP = 0.3;
+
+/**
+ * The coloured track, seen through a window that moves while the track inside stands still. In
+ * percents of their own width, not the measured one: that only updates in onLayout, a frame after a
+ * rotation resizes the bar, and the difference showed as a white block.
+ */
+const PlayedTrack: FC<{ edges: number[]; progress: SharedValue<number> }> = ({ edges, progress }) => {
+    const windowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: `${(progress.value - 1) * 100}%` as const }] }));
+    const trackStyle = useAnimatedStyle(() => ({ transform: [{ translateX: `${(1 - progress.value) * 100}%` as const }] }));
     return (
-        <Animated.View style={[styles.track, placement, shapeStyle]}>
-            <Animated.View style={[styles.fill, fillStyle]} />
-            {buffering && <Animated.View style={[styles.loading, loadingStyle]} />}
+        <Animated.View style={[StyleSheet.absoluteFill, styles.window, windowStyle]}>
+            <Animated.View style={[StyleSheet.absoluteFill, trackStyle]}><TrackSegments edges={edges} filled /></Animated.View>
+        </Animated.View>
+    );
+};
+
+/** Loading: a short window sweeping along the same track. */
+const LoadingSweep: FC<{ edges: number[]; loading: SharedValue<number> }> = ({ edges, loading }) => {
+    const windowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: `${((loading.value * (1 + SWEEP) - SWEEP) / SWEEP) * 100}%` as const }] }));
+    const trackStyle = useAnimatedStyle(() => ({ transform: [{ translateX: `${(SWEEP - loading.value * (1 + SWEEP)) * 100}%` as const }] }));
+    return (
+        <Animated.View style={[styles.sweep, styles.window, windowStyle]}>
+            <Animated.View style={[styles.sweepTrack, trackStyle]}><TrackSegments edges={edges} filled /></Animated.View>
         </Animated.View>
     );
 };
@@ -341,7 +360,8 @@ const SeekBar: React.FC<SeekBarProps> = ({
         return Math.max(0, Math.min(1, x / trackWidth.value)) * duration.value;
     };
 
-    const pan = Gesture.Pan()
+    // Touch only: on a TV the remote scrubs (TvRemoteModule), and each redraw built and sent this again.
+    const pan = IS_TV ? null : Gesture.Pan()
         .minDistance(0)
         .onBegin((e) => {
             'worklet';
@@ -383,57 +403,48 @@ const SeekBar: React.FC<SeekBarProps> = ({
             runOnJS(onSeekComplete)(seekPreviewTime.value);
         });
 
-    return (
-        <GestureDetector gesture={pan}>
-            <Animated.View
-                ref={focusRef}
-                focusable={IS_TV || undefined}
-                onFocus={IS_TV ? () => setTvFocused(true) : undefined}
-                onBlur={IS_TV ? () => setTvFocused(false) : undefined}
-                style={[styles.seekBar, readinessStyle]}
-                onLayout={(e) => { trackWidth.value = e.nativeEvent.layout.width; }}
-                hitSlop={{ top: 16, bottom: 16 }}
-                accessible
-                accessibilityRole="adjustable"
-                accessibilityLabel="Seek"
-                accessibilityValue={{ text: a11yValue }}
-                accessibilityActions={SEEK_ACTIONS}
-                onAccessibilityAction={(e) => {
-                    if (e.nativeEvent.actionName === 'increment') {onStepForward();}
-                    if (e.nativeEvent.actionName === 'decrement') {onStepBackward();}
-                }}
-            >
-                <Animated.View style={[styles.bubble, bubbleStyle]} pointerEvents="none">
-                    <ReanimatedText value={seekPreviewTime} formatter={behindLive ? liveTime : formatClock} style={styles.bubbleTime} />
-                    <ReanimatedText value={delta} formatter={formatDelta} style={styles.bubbleDelta} />
-                    {chapters.length > 0 && (
-                        <ReanimatedText value={seekPreviewTime} formatter={chapterAt} style={styles.bubbleChapter} numberOfLines={1} />
-                    )}
-                </Animated.View>
-                <Animated.View style={trackStyle}>
-                    {edges.slice(1).map((to, i) => (
-                        <TrackSegment
-                            key={edges[i]}
-                            from={edges[i]}
-                            to={to}
-                            progress={progress}
-                            grow={grow}
-                            loading={loading}
-                            buffering={buffering}
-                        />
-                    ))}
-                </Animated.View>
-                {durationSeconds > 0 && bookmarks.map(t => (
-                    <View
-                        key={t}
-                        pointerEvents="none"
-                        style={[styles.dot, { left: `${(t / durationSeconds) * 100}%` }]}
-                    />
-                ))}
-                <Animated.View style={[styles.thumb, tvFocused && styles.thumbFocused, thumbStyle]} pointerEvents="none" />
+    const bar = (
+        <Animated.View
+            ref={focusRef}
+            focusable={IS_TV || undefined}
+            onFocus={IS_TV ? () => setTvFocused(true) : undefined}
+            onBlur={IS_TV ? () => setTvFocused(false) : undefined}
+            style={[styles.seekBar, readinessStyle]}
+            onLayout={(e) => { trackWidth.value = e.nativeEvent.layout.width; }}
+            hitSlop={{ top: 16, bottom: 16 }}
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel="Seek"
+            accessibilityValue={{ text: a11yValue }}
+            accessibilityActions={SEEK_ACTIONS}
+            onAccessibilityAction={(e) => {
+                if (e.nativeEvent.actionName === 'increment') {onStepForward();}
+                if (e.nativeEvent.actionName === 'decrement') {onStepBackward();}
+            }}
+        >
+            <Animated.View style={[styles.bubble, bubbleStyle]} pointerEvents="none">
+                <ReanimatedText value={seekPreviewTime} formatter={behindLive ? liveTime : formatClock} style={styles.bubbleTime} />
+                <ReanimatedText value={delta} formatter={formatDelta} style={styles.bubbleDelta} />
+                {chapters.length > 0 && (
+                    <ReanimatedText value={seekPreviewTime} formatter={chapterAt} style={styles.bubbleChapter} numberOfLines={1} />
+                )}
             </Animated.View>
-        </GestureDetector>
+            <Animated.View style={trackStyle}>
+                <TrackSegments edges={edges} />
+                <PlayedTrack edges={edges} progress={progress} />
+                {buffering && <LoadingSweep edges={edges} loading={loading} />}
+            </Animated.View>
+            {durationSeconds > 0 && bookmarks.map(t => (
+                <View
+                    key={t}
+                    pointerEvents="none"
+                    style={[styles.dot, { left: `${(t / durationSeconds) * 100}%` }]}
+                />
+            ))}
+            <Animated.View style={[styles.thumb, tvFocused && styles.thumbFocused, thumbStyle]} pointerEvents="none" />
+        </Animated.View>
     );
+    return pan ? <GestureDetector gesture={pan}>{bar}</GestureDetector> : bar;
 };
 
 // ============================================================================
@@ -444,7 +455,7 @@ const SeekBar: React.FC<SeekBarProps> = ({
  * ±N seconds. The ring kicks a quarter-turn-ish the way time moves and springs back, so each
  * tap is felt as motion in the direction of the seek; the number stays still and readable.
  */
-const SkipButton: FC<{ seconds: number; forward?: boolean; onPress: () => void }> = ({ seconds, forward = false, onPress }) => {
+const SkipButton = React.memo<{ seconds: number; forward?: boolean; onPress: () => void }>(({ seconds, forward = false, onPress }) => {
     const spin = useSharedValue(0);
     const ringStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${spin.value}deg` }] }));
     return (
@@ -467,7 +478,8 @@ const SkipButton: FC<{ seconds: number; forward?: boolean; onPress: () => void }
             </>)}
         </Touchable>
     );
-};
+});
+SkipButton.displayName = 'SkipButton';
 
 const GlyphButton: FC<{
     onPress: () => void;
@@ -662,9 +674,8 @@ const ControlsBody: FC<ControlsBodyProps> = React.memo((allProps: ControlsBodyPr
     // The time labels re-render through React, so they only update while their row can be seen.
     const timeRowLive = useDerivedValue(() => shown.value && grow.value < 1);
 
-    const playing = useDerivedValue(() => withTiming(paused ? 0 : 1, { duration: motion.fadeIn }), [paused]);
-    const playGlyphStyle = useAnimatedStyle(() => ({ opacity: 1 - playing.value }));
-    const pauseGlyphStyle = useAnimatedStyle(() => ({ opacity: playing.value }));
+    const lessMotion = useAskedLessMotion();
+    const playing = useDerivedValue<number>(() => (lessMotion ? (paused ? 0 : 1) : withTiming(paused ? 0 : 1, MOVE)), [paused, lessMotion]);
 
     // -1 until a duration exists, so the labels read --:-- rather than a confident 00:00.
     const elapsed = useDerivedValue(() => {
@@ -708,6 +719,130 @@ const ControlsBody: FC<ControlsBodyProps> = React.memo((allProps: ControlsBodyPr
     const bottomBarTop = windowHeight - 130 - bottomPad;
     const railMiddle = windowHeight / 2;
 
+    // Kept between redraws: the first frame and each pause change none of these, and redrawing a button
+    // is what costs on a TV (10-20 ms each).
+    const topButtons = useMemo(() => (
+        <>
+            {/* Portrait keeps the title room; enhancement is in the Playback panel too. */}
+            {onToggleVideoEnhancement && (
+                <GlyphButton onPress={onToggleVideoEnhancement} label="Colour enhancement" active={videoEnhancement}>
+                    {c => <VisualEnhancementIcon size={22} color={c} active={videoEnhancement} />}
+                </GlyphButton>
+            )}
+            {onDownload && download !== undefined && (
+                <GlyphButton
+                    onPress={onDownload}
+                    label={download === 'saved' ? 'Downloaded' : download === null ? 'Download' : `${downloadPaused ? 'Paused' : 'Downloading'} ${download}%`}
+                >
+                    {c => <DownloadIcon size={22} color={c} progress={typeof download === 'number' ? download : undefined} done={download === 'saved'} />}
+                </GlyphButton>
+            )}
+            <GlyphButton onPress={onOpenAudio} label="Audio track">
+                {c => <AudioIcon size={22} color={c} />}
+            </GlyphButton>
+            <GlyphButton onPress={onOpenSubtitles} label="Subtitles">
+                {c => <SubtitleIcon size={22} color={c} />}
+            </GlyphButton>
+            {onAddBookmark && isLandscape && (
+                <IconButton icon="bookmark" onPress={onAddBookmark} accessibilityLabel="Add bookmark" onPlayer />
+            )}
+            {/* Portrait: ⋮ opens the same panel, and the title needs the room. */}
+            {/* Live plays at 1x: no speed to show. */}
+            {isLandscape && !isLive && (
+                <Touchable
+                    onPress={onOpenPlayback}
+                    onPlayer
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Playback speed ${formatRate(playbackRate)}`}
+                    style={styles.speedChip}
+                >
+                    {tvFocused => <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[styles.speedText, { color: focusColors(colors, tvFocused).text }]}>{formatRate(playbackRate)}</Text>}
+                </Touchable>
+            )}
+            <IconButton
+                icon="more-vertical"
+                onPress={onOpenPlayback}
+                accessibilityLabel="Playback settings"
+                onPlayer
+            />
+        </>
+    ), [isLandscape, isLive, onToggleVideoEnhancement, videoEnhancement, onDownload, download, downloadPaused, onOpenAudio, onOpenSubtitles, onAddBookmark, onOpenPlayback, playbackRate]);
+    const tools = useMemo(() => (
+        <>
+            {/* Landscape: Previous and Next bracket the row, one at each end. */}
+            {onPrevious && isLandscape && (
+                <Button
+                    label="Previous"
+                    icon="skip-back"
+                    variant="secondary"
+                    onPress={onPrevious}
+                    onPlayer
+                    style={styles.previous}
+                />
+            )}
+            {!isLandscape && onLockScreen && (
+                <IconButton icon="lock" iconSize={18} onPress={onLockScreen} accessibilityLabel="Lock screen" onPlayer />
+            )}
+            {onToggleNightMode && (
+                <GlyphButton onPress={onToggleNightMode} label="Night mode" active={nightModeActive}>
+                    {c => <NightModeIcon size={20} color={c} active={nightModeActive} />}
+                </GlyphButton>
+            )}
+            {onToggleMute && (
+                <GlyphButton onPress={onToggleMute} label={muted ? 'Unmute' : 'Mute'} active={muted}>
+                    {c => <Feather name={muted ? 'volume-x' : 'volume-2'} size={22} color={c} />}
+                </GlyphButton>
+            )}
+            {onOpenPlaylist && (
+                <IconButton icon="list" onPress={onOpenPlaylist} accessibilityLabel="Playlist" onPlayer />
+            )}
+            {onOpenBookmarks && isLandscape && (
+                <GlyphButton onPress={onOpenBookmarks} label="Bookmarks">
+                    {c => <BookmarkListIcon size={22} color={c} />}
+                </GlyphButton>
+            )}
+            {onOpenChapters && isLandscape && (
+                <IconButton icon="align-left" onPress={onOpenChapters} accessibilityLabel="Chapters" onPlayer />
+            )}
+            <View style={styles.flex} />
+            {onToggleOrientationLock && (
+                <GlyphButton onPress={onToggleOrientationLock} label="Lock rotation" active={orientationLocked}>
+                    {c => <OrientationLockIcon size={20} color={c} locked={orientationLocked} />}
+                </GlyphButton>
+            )}
+            {/* Icon and name, like Next: the current mode is readable without cycling through them.
+                Not on TV: its video plane ignores display modes (docs/android-tv.md). */}
+            {!IS_TV && <Touchable
+                onPress={onToggleResizeMode}
+                onPlayer
+                scaleTo={0.94}
+                accessibilityRole="button"
+                accessibilityLabel={`Display mode: ${getResizeModeLabel(resizeMode)}. Tap to change`}
+                style={[styles.modePill, !isLandscape && styles.modePillIcon]}
+            >
+                <ResizeModeIcon size={18} color={colors.text} />
+                {/* Portrait's row has room for the icon only; a change still names the mode in the HUD. */}
+                {isLandscape && <Text maxFontSizeMultiplier={metrics.playerFontScale} style={styles.modeText}>{getResizeModeLabel(resizeMode)}</Text>}
+            </Touchable>}
+            {onEnterPip && (
+                <GlyphButton onPress={onEnterPip} label="Picture in picture">
+                    {c => <PipIcon size={20} color={c} />}
+                </GlyphButton>
+            )}
+            {onNext && isLandscape && (
+                <Button
+                    label="Next"
+                    icon="skip-forward"
+                    variant="secondary"
+                    onPress={onNext}
+                    onPlayer
+                    style={styles.next}
+                />
+            )}
+        </>
+    ), [isLandscape, onPrevious, onNext, onLockScreen, onToggleNightMode, nightModeActive, onToggleMute, muted, onOpenPlaylist, onOpenBookmarks, onOpenChapters, onToggleOrientationLock, orientationLocked, onToggleResizeMode, resizeMode, ResizeModeIcon, onEnterPip]);
+
     return (
         <>
             <Animated.View style={[styles.topScrim, othersStyle]} pointerEvents="none">
@@ -724,49 +859,7 @@ const ControlsBody: FC<ControlsBodyProps> = React.memo((allProps: ControlsBodyPr
                     <Text maxFontSizeMultiplier={metrics.playerFontScale} numberOfLines={1} style={styles.title}>{title || 'Video'}</Text>
                     {!!subtitle && <Text maxFontSizeMultiplier={metrics.playerFontScale} numberOfLines={1} style={styles.subtitle}>{subtitle}</Text>}
                 </View>
-                {/* Portrait keeps the title room; enhancement is in the Playback panel too. */}
-                {onToggleVideoEnhancement && (
-                    <GlyphButton onPress={onToggleVideoEnhancement} label="Colour enhancement" active={videoEnhancement}>
-                        {c => <VisualEnhancementIcon size={22} color={c} active={videoEnhancement} />}
-                    </GlyphButton>
-                )}
-                {onDownload && download !== undefined && (
-                    <GlyphButton
-                        onPress={onDownload}
-                        label={download === 'saved' ? 'Downloaded' : download === null ? 'Download' : `${downloadPaused ? 'Paused' : 'Downloading'} ${download}%`}
-                    >
-                        {c => <DownloadIcon size={22} color={c} progress={typeof download === 'number' ? download : undefined} done={download === 'saved'} />}
-                    </GlyphButton>
-                )}
-                <GlyphButton onPress={onOpenAudio} label="Audio track">
-                    {c => <AudioIcon size={22} color={c} />}
-                </GlyphButton>
-                <GlyphButton onPress={onOpenSubtitles} label="Subtitles">
-                    {c => <SubtitleIcon size={22} color={c} />}
-                </GlyphButton>
-                {onAddBookmark && isLandscape && (
-                    <IconButton icon="bookmark" onPress={onAddBookmark} accessibilityLabel="Add bookmark" onPlayer />
-                )}
-                {/* Portrait: ⋮ opens the same panel, and the title needs the room. */}
-                {/* Live plays at 1x: no speed to show. */}
-                {isLandscape && !isLive && (
-                    <Touchable
-                        onPress={onOpenPlayback}
-                        onPlayer
-                        hitSlop={8}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Playback speed ${formatRate(playbackRate)}`}
-                        style={styles.speedChip}
-                    >
-                        {tvFocused => <Text maxFontSizeMultiplier={metrics.playerFontScale} style={[styles.speedText, { color: focusColors(colors, tvFocused).text }]}>{formatRate(playbackRate)}</Text>}
-                    </Touchable>
-                )}
-                <IconButton
-                    icon="more-vertical"
-                    onPress={onOpenPlayback}
-                    accessibilityLabel="Playback settings"
-                    onPlayer
-                />
+                {topButtons}
             </Animated.View>
 
             {/* Lock, alone on the left edge (clear of a landscape camera cutout), vertically centred where the thumb rests */}
@@ -787,14 +880,7 @@ const ControlsBody: FC<ControlsBodyProps> = React.memo((allProps: ControlsBodyPr
                 <View ref={playRef} collapsable={false}>
                     {/* TV: focused as it mounts, before Android hands the new screen's focus to its first view, the back arrow. */}
                     <Touchable onPress={onTogglePlayPause} onPlayer scaleTo={0.9} preferFocus style={[styles.play, IS_TV && styles.playTv]} accessibilityRole="button" accessibilityLabel={paused ? 'Play' : 'Pause'}>
-                        {tvFocused => (<>
-                            <Animated.View style={[styles.glyphLayer, playGlyphStyle]}>
-                                <Feather name="play" size={46} color={focusColors(colors, tvFocused).text} />
-                            </Animated.View>
-                            <Animated.View style={[styles.glyphLayer, pauseGlyphStyle]}>
-                                <Feather name="pause" size={46} color={focusColors(colors, tvFocused).text} />
-                            </Animated.View>
-                        </>)}
+                        {tvFocused => <PlayPauseIcon playing={playing} size={46} color={focusColors(colors, tvFocused).text} />}
                     </Touchable>
                 </View>
                 {showSeekButtons && !noSeekBar && (
@@ -874,76 +960,7 @@ const ControlsBody: FC<ControlsBodyProps> = React.memo((allProps: ControlsBodyPr
                 />}
 
                 <Animated.View style={[styles.tools, othersStyle]}>
-                    {/* Landscape: Previous and Next bracket the row, one at each end. */}
-                    {onPrevious && isLandscape && (
-                        <Button
-                            label="Previous"
-                            icon="skip-back"
-                            variant="secondary"
-                            onPress={onPrevious}
-                            onPlayer
-                            style={styles.previous}
-                        />
-                    )}
-                    {!isLandscape && onLockScreen && (
-                        <IconButton icon="lock" iconSize={18} onPress={onLockScreen} accessibilityLabel="Lock screen" onPlayer />
-                    )}
-                    {onToggleNightMode && (
-                        <GlyphButton onPress={onToggleNightMode} label="Night mode" active={nightModeActive}>
-                            {c => <NightModeIcon size={20} color={c} active={nightModeActive} />}
-                        </GlyphButton>
-                    )}
-                    {onToggleMute && (
-                        <GlyphButton onPress={onToggleMute} label={muted ? 'Unmute' : 'Mute'} active={muted}>
-                            {c => <Feather name={muted ? 'volume-x' : 'volume-2'} size={22} color={c} />}
-                        </GlyphButton>
-                    )}
-                    {onOpenPlaylist && (
-                        <IconButton icon="list" onPress={onOpenPlaylist} accessibilityLabel="Playlist" onPlayer />
-                    )}
-                    {onOpenBookmarks && isLandscape && (
-                        <GlyphButton onPress={onOpenBookmarks} label="Bookmarks">
-                            {c => <BookmarkListIcon size={22} color={c} />}
-                        </GlyphButton>
-                    )}
-                    {onOpenChapters && isLandscape && (
-                        <IconButton icon="align-left" onPress={onOpenChapters} accessibilityLabel="Chapters" onPlayer />
-                    )}
-                    <View style={styles.flex} />
-                    {onToggleOrientationLock && (
-                        <GlyphButton onPress={onToggleOrientationLock} label="Lock rotation" active={orientationLocked}>
-                            {c => <OrientationLockIcon size={20} color={c} locked={orientationLocked} />}
-                        </GlyphButton>
-                    )}
-                    {/* Icon and name, like Next: the current mode is readable without cycling through them.
-                        Not on TV: its video plane ignores display modes (docs/android-tv.md). */}
-                    {!IS_TV && <Touchable
-                        onPress={onToggleResizeMode}
-                        onPlayer
-                        scaleTo={0.94}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Display mode: ${getResizeModeLabel(resizeMode)}. Tap to change`}
-                        style={[styles.modePill, !isLandscape && styles.modePillIcon]}
-                    >
-                        <ResizeModeIcon size={18} color={colors.text} />
-                        {/* Portrait's row has room for the icon only; a change still names the mode in the HUD. */}
-                        {isLandscape && <Text maxFontSizeMultiplier={metrics.playerFontScale} style={styles.modeText}>{getResizeModeLabel(resizeMode)}</Text>}
-                    </Touchable>}
-                    {onEnterPip && (
-                        <GlyphButton onPress={onEnterPip} label="Picture in picture">
-                            {c => <PipIcon size={20} color={c} />}
-                        </GlyphButton>
-                    )}
-                    {onNext && isLandscape && (
-                        <Button
-                            label="Next"
-                            icon="skip-forward"
-                            variant="secondary"
-                            onPress={onNext}
-                            onPlayer
-                            style={styles.next}
-                        />
-                    )}
+                    {tools}
                 </Animated.View>
             </View>
         </>
@@ -1018,7 +1035,6 @@ const styles = StyleSheet.create({
     },
     play: { width: 72, height: 72, alignItems: 'center', justifyContent: 'center' },
     playTv: { borderRadius: 22, backgroundColor: colors.fill },
-    glyphLayer: { position: 'absolute' },
     bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 },
     timeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     time: { ...type.caption, color: colors.text, fontVariant: ['tabular-nums'], includeFontPadding: false, ...TEXT_SHADOW },
@@ -1027,9 +1043,12 @@ const styles = StyleSheet.create({
     liveBadge: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.xs, minHeight: 28 },
     liveDot: { width: 8, height: 8, borderRadius: 4 },
     seekBar: { height: 28, justifyContent: 'center' },
-    track: { position: 'absolute', top: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.28)', overflow: 'hidden' },
-    fill: { ...StyleSheet.absoluteFill, backgroundColor: colors.primary, transformOrigin: 'left' },
-    loading: { position: 'absolute', top: 0, bottom: 0, width: '30%', backgroundColor: colors.primary },
+    track: { position: 'absolute', top: 0, bottom: 0, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.28)' },
+    trackFilled: { backgroundColor: colors.primary },
+    window: { overflow: 'hidden' },
+    sweep: { position: 'absolute', top: 0, bottom: 0, left: 0, width: `${SWEEP * 100}%` },
+    /** As wide as the whole bar again, inside the window. */
+    sweepTrack: { position: 'absolute', top: 0, bottom: 0, left: 0, width: `${100 / SWEEP}%` },
     // A tick taller than the track, outlined so it reads on both the played and unplayed parts.
     dot: {
         position: 'absolute',

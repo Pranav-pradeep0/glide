@@ -10,7 +10,7 @@
  * Everything here is a no-op off TV.
  */
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { DeviceEventEmitter, NativeModules, findNodeHandle } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { IS_TV } from '@/utils/tv';
@@ -90,7 +90,10 @@ export function tvPrefer(ref: RefObject<unknown>) {
  */
 export function useTvFocusScope(ref: RefObject<unknown>, open: boolean, focusRef?: RefObject<unknown>) {
     const current = useIsFocused();
-    useEffect(() => {
+    // A layout effect: native notes what has focus as the opener, so it must hear this before the
+    // chosen row inside takes the focus (Touchable's preferFocus, an effect). It came second, so
+    // closing Audio or Subtitles went "back" to that row and ended on Play.
+    useLayoutEffect(() => {
         if (!IS_TV || !open || !current) { return; }
         const tag = tagOf(ref);
         if (tag === -1) { return; }
