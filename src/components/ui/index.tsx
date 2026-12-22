@@ -136,6 +136,14 @@ export function PictureRow({ children }: { children: React.ReactNode }) {
     return <PictureRowContext.Provider value>{children}</PictureRowContext.Provider>;
 }
 
+/** TV: true inside a Sheet or dialog, which is an Android window of its own. */
+const TvWindowContext = React.createContext(false);
+/**
+ * TV: the sheet's or dialog's box as a focus guide (what TVFocusGuideView sets, without another view in
+ * the layout): focus never leaves it, and comes back to the control it was last on.
+ */
+const TV_WINDOW = IS_TV ? { autoFocus: true, trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true } : undefined;
+
 /**
  * The one pressable. Long-press gets the system long-press haptic. A button to TalkBack unless told otherwise.
  *
@@ -166,7 +174,10 @@ export function Touchable({
     // TV: a marked item is its page's start. Native decides whether it takes focus (a loading page's
     // late item must not pull focus from where the viewer moved); not hasTVPreferredFocus.
     const startRef = useRef<React.ComponentRef<typeof View> | null>(null);
-    const startsPage = IS_TV && !!preferFocus;
+    // In a sheet or dialog (its own window, out of tvPrefer's reach) it is hasTVPreferredFocus after all.
+    const inWindow = useContext(TvWindowContext);
+    const startsWindow = inWindow && !!preferFocus;
+    const startsPage = IS_TV && !!preferFocus && !inWindow;
     const setRef = useCallback((node: React.ComponentRef<typeof View> | null) => {
         startRef.current = node;
         if (typeof ref === 'function') { ref(node); } else if (ref) { (ref as React.RefObject<unknown>).current = node; }
@@ -218,6 +229,7 @@ export function Touchable({
     return (
         <AnimatedPressable
             {...rest}
+            {...(startsWindow && { hasTVPreferredFocus: wantsFocus })}
             ref={setRef}
             nativeID={rest.nativeID ?? (tvPic ? (inRow ? 'tv-pic-dim' : 'tv-pic') : tvRow ? 'tv-row' : undefined)}
             // Foreground, so it draws over the row's own fill and art. Its mask is a rectangle;
@@ -1116,6 +1128,7 @@ export function Sheet({ visible, onClose, title, onBack, children, onPlayer, max
     if (!mounted) { return null; }
 
     return (
+        <TvWindowContext.Provider value={IS_TV}>
         <Modal transparent visible onRequestClose={onBack ?? onClose} statusBarTranslucent navigationBarTranslucent animationType="none">
             <GestureHandlerRootView style={styles.flex}>
                 <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, scrimStyle]}>
@@ -1133,6 +1146,7 @@ export function Sheet({ visible, onClose, title, onBack, children, onPlayer, max
                         }
                     }}
                     accessibilityViewIsModal
+                    {...TV_WINDOW}
                     style={[
                         styles.sheet,
                         {
@@ -1157,6 +1171,7 @@ export function Sheet({ visible, onClose, title, onBack, children, onPlayer, max
                 <KeyboardInset style={styles.keyboardInset} onKeyboard={e => { keyboard.value = e.nativeEvent.height; }} />
             </GestureHandlerRootView>
         </Modal>
+        </TvWindowContext.Provider>
     );
 }
 
@@ -1414,6 +1429,7 @@ export function DialogHost() {
     const dismiss = dialog.actions.find(a => a.style === 'cancel') ?? (dialog.actions.length === 1 ? dialog.actions[0] : undefined);
     const close = () => dismiss && press(dismiss);
     return (
+        <TvWindowContext.Provider value={IS_TV}>
         <Modal transparent visible onRequestClose={close} statusBarTranslucent navigationBarTranslucent animationType="none">
             <View style={[styles.dialogScrim, { backgroundColor: colors.scrim }]}>
                 {/* TV: its presence gets this window's focus watched (KeyboardInsetView.kt). */}
@@ -1422,6 +1438,7 @@ export function DialogHost() {
                 <Animated.View
                     entering={FadeIn.duration(motion.fadeIn)}
                     accessibilityViewIsModal
+                    {...TV_WINDOW}
                     style={[styles.dialog, { backgroundColor: colors.cardElevated }]}
                 >
                     <SheetHeader title={dialog.title} onClose={IS_TV ? undefined : dismiss && close} />
@@ -1443,6 +1460,7 @@ export function DialogHost() {
                 </Animated.View>
             </View>
         </Modal>
+        </TvWindowContext.Provider>
     );
 }
 

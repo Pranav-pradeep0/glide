@@ -815,7 +815,13 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                     decor.post { posted = false; sync() }
                 }
             }
-            decor.viewTreeObserver.addOnWindowFocusChangeListener { has -> if (has) sync() }
+            // A Modal's first view can take focus before this listens, or before it has a size: its look now.
+            fun start() { decor.findFocus()?.let { look(it, true); if (isPic(it)) dim(decor, it) }; sync() }
+            decor.viewTreeObserver.addOnWindowFocusChangeListener { has -> if (has) start() }
+            // A Modal filled after its window got focus hears neither: once, laid out and before it is drawn.
+            decor.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean { decor.viewTreeObserver.removeOnPreDrawListener(this); start(); return true }
+            })
         }
 
         /**
