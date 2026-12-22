@@ -52,6 +52,13 @@ class SyncTest {
     }
 
     @Test
+    fun theCameraLinkInTheManifestIsTheCodes() {
+        val prefix = URL(SyncCode.PREFIX)
+        val manifest = java.io.File("src/main/AndroidManifest.xml").readText()
+        assertTrue(manifest.contains("android:host=\"${prefix.host}\" android:path=\"${prefix.path}\""))
+    }
+
+    @Test
     fun aCodeWorksOnce() {
         startTv()
         val code = SyncCode.parse(tv.code.link)

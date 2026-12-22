@@ -4,7 +4,7 @@ jest.mock('react-native-mmkv', () => ({
     createMMKV: () => ({ set: () => {}, getString: () => undefined, remove: () => {} }),
 }));
 
-import { HISTORY_ROOM, mergeSaved, mergeShares, mergeWatched, needsPassword, newAddons } from '../../src/services/sync/merge';
+import { HISTORY_ROOM, mergeSaved, mergeShares, mergeWatched, newAddons } from '../../src/services/sync/merge';
 import { everything, readCopy, toText, type PhoneData, type SyncCopy } from '../../src/services/sync/payload';
 import { DEFAULT_APP_SETTINGS } from '../../src/store/appStore';
 import { prune } from '../../src/store/videoHistoryStore';
@@ -166,13 +166,12 @@ describe('Saved', () => {
 describe('Network shares', () => {
     const own = { host: 'pc', share: 'Films', user: 'me', domain: '', secret: 'S' };
     it('are added without a password', () => {
-        const { servers, added } = mergeShares([own], [{ host: 'nas', share: 'TV', user: 'bob', domain: 'D' }, { host: 'PC', share: 'films', user: 'x', domain: '' }]);
-        expect(servers).toEqual([own, { host: 'nas', share: 'TV', user: 'bob', domain: 'D', secret: '' }]);
-        expect(added.map(needsPassword)).toEqual([true]);
+        const added = mergeShares([own], [{ host: 'nas', share: 'TV', user: 'bob', domain: 'D' }, { host: 'PC', share: 'films', user: 'x', domain: '' }]);
+        expect(added).toEqual([{ host: 'nas', share: 'TV', user: 'bob', domain: 'D', secret: '', needsPassword: true }]);
+        expect(mergeShares([], [{ host: 'nas', share: 'TV', user: '', domain: '' }])[0].needsPassword).toBeUndefined();
     });
     it('use the TV\'s login for a computer it already knows', () => {
-        const { added } = mergeShares([own], [{ host: 'pc', share: 'Shows', user: 'other', domain: '' }]);
+        const added = mergeShares([own], [{ host: 'pc', share: 'Shows', user: 'other', domain: '' }]);
         expect(added).toEqual([{ ...own, share: 'Shows' }]);
-        expect(needsPassword(added[0])).toBe(false);
     });
 });

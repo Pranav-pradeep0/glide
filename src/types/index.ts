@@ -182,6 +182,8 @@ export type RootStackParamList = {
     /** Telegram, phones only: TV has it in the rail (MainTabParamList). */
     TelegramHome: undefined;
     TelegramChat: { chatId: number; title: string };
+    /** Phones only: the TV's "Sync from device" code was scanned. The link holds its key: never log it. */
+    SendToTv: { link: string };
     NowPlaying: undefined;
     AlbumDetail: {
         albumId: string;

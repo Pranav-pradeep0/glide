@@ -93,6 +93,15 @@
             <category android:name="android.intent.category.DEFAULT" />
             <data android:mimeType="text/plain" />
         </intent-filter>
+        <!-- The TV's "Sync from device" code, scanned with the phone's camera (sync/SyncModule.kt).
+             The address is SyncCode.PREFIX; SyncTest fails if the two differ. Opens without a
+             chooser once site/ is online and vouches for this app. -->
+        <intent-filter android:autoVerify="true">
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" android:host="glide.glidemediaplayer.workers.dev" android:path="/tv" />
+        </intent-filter>
       </activity>
 
       <!-- Media3 owns the notification, media buttons and lock-screen controls, derived

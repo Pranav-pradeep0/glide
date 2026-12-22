@@ -14,6 +14,7 @@ class GlidePlayerPackage : ReactPackage {
             MediaStoreVideoModule(context),
             TvRemoteModule(context),
             com.glide.app.smb.SmbModule(context),
+            com.glide.app.sync.SyncModule(context),
             com.glide.app.telegram.TelegramModule(context)
         )
 

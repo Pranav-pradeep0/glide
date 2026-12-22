@@ -40,6 +40,7 @@ import { TELEGRAM_AVAILABLE } from '@/services/TelegramService';
 import { ADDONS_ENABLED } from '@/utils/constants';
 import { onSharedAddonLink } from '@/native/GlideNative';
 import { linkHandoff } from '@/services/addons/handoff';
+import { onSyncLink } from '@/services/sync/SyncService';
 import { discoverShown } from '@/services/addons/discover';
 import { useAddonStore } from '@/store/addonStore';
 
@@ -584,26 +585,40 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
         addonLinks.current = handoff;
         return onSharedAddonLink(handoff.offer);
     }, []);
-    const flushAddonLink = useCallback(() => addonLinks.current?.flush(), []);
+
+    // The TV's "Sync from device" code, scanned with the camera, opens Send to TV. Held the same way.
+    const syncLinks = useRef<ReturnType<typeof linkHandoff> | null>(null);
+    useEffect(() => {
+        if (IS_TV) { return; }
+        const handoff = linkHandoff((link) => {
+            const nav = navigationRef.current;
+            if (!nav?.isReady() || !nav.getRootState()?.routeNames.includes('SendToTv')) { return false; }
+            nav.navigate('SendToTv', { link });
+            return true;
+        });
+        syncLinks.current = handoff;
+        return onSyncLink(handoff.offer);
+    }, []);
+    const flushLinks = useCallback(() => { addonLinks.current?.flush(); syncLinks.current?.flush(); }, []);
 
     const mountedAt = useRef(performance.now());
     const onNavigationReady = useCallback(() => {
         screenChanged(navigationRef.current?.getCurrentRoute()?.name ?? '-', mountedAt.current);
         if (__DEV__) { console.log('[RootNavigator] Navigation ready'); }
         if (pendingNowPlaying.current) { openNowPlaying(); }
-        flushAddonLink();
+        flushLinks();
         // Wait for one frame to ensure paint has started
         requestAnimationFrame(() => {
             onReady?.();
         });
-    }, [onReady, openNowPlaying, flushAddonLink]);
+    }, [onReady, openNowPlaying, flushLinks]);
 
     return (
         <BaseNavigationContainer
             ref={navigationRef}
             onReady={onNavigationReady}
             // Onboarding finishing (Addons appears) is a state change too.
-            onStateChange={() => { flushAddonLink(); screenChanged(navigationRef.current?.getCurrentRoute()?.name ?? '-'); }}
+            onStateChange={() => { flushLinks(); screenChanged(navigationRef.current?.getCurrentRoute()?.name ?? '-'); }}
             theme={{
                 ...DefaultTheme,
                 dark: theme.dark,
@@ -726,9 +741,14 @@ export default function RootNavigator({ onReady }: RootNavigatorProps) {
                                 freezeOnBlur: true,
                             }}
                         />
-                        {/* Music-only; TV is videos only for now. */}
+                        {/* Sending to a TV, and music; TV is videos only for now. */}
                         {!IS_TV && (
                             <>
+                                <Stack.Screen
+                                    name="SendToTv"
+                                    getComponent={() => require('@/screens/SendToTvScreen').default}
+                                    options={{ headerShown: false, animation: slide }}
+                                />
                                 <Stack.Screen
                                     name="NowPlaying"
                                     getComponent={() => require('@/screens/NowPlayingScreen').default}

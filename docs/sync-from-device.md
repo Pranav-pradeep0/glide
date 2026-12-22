@@ -23,10 +23,10 @@ building it, what must happen before release, and the check list for a phone and
 
 ## Before release
 
-- The owner's yes to the address. It is in `SyncCode.kt` (`PREFIX`), `AndroidManifest.xml` and `site/`.
+- The address, the owner's choice (2026-12-22), is in `SyncCode.kt` (`PREFIX`), `AndroidManifest.xml` and `site/`.
 - Put the Play signing fingerprint (Play Console > App integrity > App signing key certificate, SHA-256)
   in `site/public/.well-known/assetlinks.json`. Never add the test build: its signing key is public.
-- Deploy the page: `npx wrangler deploy` from `site/`.
+- Ask the owner, then deploy the page: `npx wrangler deploy` from `site/`.
 
 ## Device check
 

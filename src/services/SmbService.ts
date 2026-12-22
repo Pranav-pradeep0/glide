@@ -11,6 +11,8 @@ export interface SmbServer {
     domain: string;
     /** The password, sealed by GlideSmb.encrypt (AndroidKeyStore AES-GCM). Never stored in the clear. */
     secret: string;
+    /** Copied from a phone, which never sends passwords (`addCopied`): signing in clears it. */
+    needsPassword?: true;
 }
 
 /** A server found on the network. */
@@ -118,13 +120,13 @@ export const SmbService = {
      * Signs in and lists the share before saving, so a typo fails here and not on first play.
      * A new login for a host replaces it on that host's other shares too.
      */
-    async add(input: Omit<SmbServer, 'secret'> & { password: string }): Promise<SmbServer> {
+    async add(input: Omit<SmbServer, 'secret' | 'needsPassword'> & { password: string }): Promise<SmbServer> {
         const { password, ...rest } = input;
         const server: SmbServer = { ...rest, secret: password ? await native!.encrypt(password) : '' };
         const old = SmbService.servers();
         const next = [
             ...old.filter(s => !(s.host === server.host && s.share === server.share))
-                .map(s => (s.host === server.host ? { ...s, user: server.user, domain: server.domain, secret: server.secret } : s)),
+                .map(s => (s.host === server.host ? { ...s, user: server.user, domain: server.domain, secret: server.secret, needsPassword: undefined } : s)),
             server,
         ];
         await native!.setServers(next);
@@ -136,6 +138,16 @@ export const SmbService = {
         }
         await save(next);
         return server;
+    },
+
+    /**
+     * Saves shares copied from a phone ("Sync from device") as they are, without signing in: they may
+     * still need their password. Those already here are never touched. Every other share comes through `add`.
+     */
+    addCopied(shares: SmbServer[]) {
+        const old = SmbService.servers();
+        const isHere = (s: SmbServer) => old.some(o => o.host === s.host && o.share === s.share);
+        return save([...old, ...shares.filter(s => !isHere(s))]);
     },
 
     remove(server: SmbServer) {

@@ -2,16 +2,13 @@
 // (docs/after-addons.md section 9). SyncModule.kt carries it, sealed with the QR code's key; what it
 // holds is payload.ts, how it joins the TV's own is merge.ts. A link holds the key: never log one.
 import { DeviceEventEmitter, NativeModules } from 'react-native';
-import { SmbService as Smb, type SmbServer } from '@/services/SmbService';
+import { SmbService } from '@/services/SmbService';
 import { shownAddons, useAddonStore } from '@/store/addonStore';
 import { useAppStore } from '@/store/appStore';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { trace } from '@/utils/trace';
-import { mergeSaved, mergeShares, mergeWatched, needsPassword, newAddons } from './merge';
+import { mergeSaved, mergeShares, mergeWatched, newAddons } from './merge';
 import { everything, readCopy, SYNC_VERSION, toText, type SyncAnswer, type SyncCopy } from './payload';
-
-// Until the hook-up commit gives SmbService its saveAll; nothing opens this before then.
-const SmbService = Smb as typeof Smb & { saveAll(servers: SmbServer[]): void };
 
 const native = NativeModules.GlideSync as
     | {
@@ -100,13 +97,13 @@ export async function save(copy: SyncCopy): Promise<SyncResult> {
             result.addons = fresh.length;
         }
         if (copy.shares) {
-            const before = SmbService.servers();
-            const { servers, added } = mergeShares(before, copy.shares);
+            const added = mergeShares(SmbService.servers(), copy.shares);
             if (added.length) {
-                undo.push(() => SmbService.saveAll(before));
-                SmbService.saveAll(servers);
+                // Saved once this returns; the promise is only the native side taking the logins.
+                undo.push(() => added.forEach(s => { SmbService.remove(s).catch(() => {}); }));
+                SmbService.addCopied(added).catch(() => {});
             }
-            result.shares = { added: added.length, needsPassword: added.some(needsPassword) };
+            result.shares = { added: added.length, needsPassword: added.some(s => s.needsPassword) };
         }
         if (copy.watched || copy.saved) {
             const store = useVideoHistoryStore;

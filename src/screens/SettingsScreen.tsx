@@ -26,6 +26,8 @@ import Animated, { SharedValue, runOnJS, useAnimatedScrollHandler, useSharedValu
 import { useLessMotion } from '@/hooks/useLessMotion';
 import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
 import { LicencesSheet } from '@/components/LicencesSheet';
+import { SyncSettings } from '@/components/sync/SyncSettings';
+import { SYNC_AVAILABLE } from '@/services/sync/SyncService';
 import { SliderRow, ChipRow, SubtitleControls, SubtitleSample, RESET_LABEL, useFontSizeSV } from '@/components/settings/SubtitleControls';
 import { Chip, focusColors, groupItemStyle, IconButton, ListGroup, ListRow, SectionLabel, Segmented, Sheet, showDialog, showSnackbar, Touchable } from '@/components/ui';
 import { useSideLine } from '@/components/LineTabs';
@@ -49,7 +51,7 @@ import { useHiddenFolders } from '@/storage/prefs';
 const RAIL_W = 56;
 const RAIL_ICONS: Record<string, React.ComponentProps<typeof Feather>['name']> = {
     addons: 'package', playback: 'play-circle', display: 'sun', home: 'home', gestures: 'smartphone',
-    subtitles: 'message-square', music: 'music', storage: 'archive', about: 'info',
+    subtitles: 'message-square', music: 'music', sync: 'refresh-cw', storage: 'archive', about: 'info',
 };
 
 const RailButton = React.memo(function RailButton({ id, title, lit, onJump }: { id: string; title: string; lit: boolean; onJump: (id: string) => void }) {
@@ -550,6 +552,7 @@ export default function SettingsScreen() {
         </>
     ) },
         ] : []),
+        ...(SYNC_AVAILABLE ? [{ key: 'sync', title: 'Sync', body: <SyncSettings /> }] : []),
     { key: 'storage', title: 'Storage', body: (
         <>
             <ListGroup>

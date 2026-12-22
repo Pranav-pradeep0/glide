@@ -49,8 +49,11 @@ export default function NetworkScreen() {
     }, []);
     useEffect(search, [search]);
 
-    const open = (s: SmbServer) => navigation.navigate('NetworkFolder', { uri: SmbService.uri(s), title: s.share });
     const signIn = (h: SmbHost) => { setTarget(h); setOpened(n => n + 1); setSigningIn(true); };
+    // A share copied from a phone comes without its password ("Sync from device").
+    const open = (s: SmbServer) => (s.needsPassword
+        ? signIn({ host: s.host, name: null })
+        : navigation.navigate('NetworkFolder', { uri: SmbService.uri(s), title: s.share }));
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>

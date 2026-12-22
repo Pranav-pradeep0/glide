@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 // Saving on the TV against the real stores, and both sides' answers, with the native part faked.
 const mockDisk = new Map<string, string>();
+const mockFull = { id: '' };
 jest.mock('react-native-mmkv', () => ({
     createMMKV: ({ id }: { id: string }) => ({
-        set: (k: string, v: string) => mockDisk.set(`${id}/${k}`, v),
+        set: (k: string, v: string) => {
+            if (id === mockFull.id) { throw new Error('disk full'); }
+            mockDisk.set(`${id}/${k}`, v);
+        },
         getString: (k: string) => mockDisk.get(`${id}/${k}`),
         remove: (k: string) => mockDisk.delete(`${id}/${k}`),
     }),
@@ -30,17 +34,14 @@ const native = {
 };
 NativeModules.GlideSync = native;
 
-const mockShares = { list: [] as object[], fail: false };
-jest.mock('@/services/SmbService', () => ({
-    SmbService: {
-        servers: () => mockShares.list,
-        saveAll: (s: object[]) => {
-            if (mockShares.fail) { throw new Error('disk full'); }
-            mockShares.list = s;
-        },
-    },
-}));
+const smb = {
+    encrypt: async (plain: string) => `sealed:${plain}`,
+    setServers: jest.fn(async (_: object[]) => []),
+    list: jest.fn(async (_: string): Promise<object[]> => []),
+};
+NativeModules.GlideSmb = smb;
 
+const { SmbService } = require('../../src/services/SmbService');
 const { findTv, save, sendCopy, showCode, whatToSend } = require('../../src/services/sync/SyncService');
 const { toText } = require('../../src/services/sync/payload');
 const { useAddonStore } = require('../../src/store/addonStore');
@@ -62,15 +63,15 @@ const copy = () => ({
     shares: [share], settings: { subtitleFontSize: 33 },
 });
 const state = () => JSON.stringify([
-    useAddonStore.getState().addons, [...useVideoHistoryStore.getState().history.values()], mockShares.list, useAppStore.getState().settings,
+    useAddonStore.getState().addons, [...useVideoHistoryStore.getState().history.values()], SmbService.servers(), useAppStore.getState().settings,
 ]);
 const settle = async () => { for (let i = 0; i < 20; i++) { await Promise.resolve(); } };
 
 beforeEach(async () => {
     jest.clearAllMocks();
     failSealing = false;
-    mockShares.fail = false;
-    mockShares.list = [];
+    mockFull.id = '';
+    mockDisk.delete('glide_smb_v1/servers');
     useAddonStore.setState({ addons: [], urls: {}, broken: [], allowAdult: false });
     await useAddonStore.getState().add('https://mine.example/manifest.json', manifest('mine'));
     useVideoHistoryStore.setState({ history: new Map([['addon://movie/mine', film('mine')]]) });
@@ -84,7 +85,7 @@ describe('saving a copy on the TV', () => {
         expect(useAppStore.getState().settings).toEqual({ ...DEFAULT_APP_SETTINGS, subtitleFontSize: 33 });
         const written = JSON.parse(mockDisk.get('video_history_v1/@video_history_v1')!).map((e: any) => e.videoPath);
         expect(written.sort()).toEqual(['addon://movie/later', 'addon://movie/mine', 'addon://movie/new']);
-        expect(mockShares.list).toHaveLength(1);
+        expect(SmbService.servers()).toEqual([{ ...share, secret: '', needsPassword: true }]);
     });
 
     it('changes nothing the second time', async () => {
@@ -101,14 +102,36 @@ describe('saving a copy on the TV', () => {
 
     it.each([
         ['an addon link can\'t be sealed', () => { failSealing = true; }],
-        ['the shares can\'t be written', () => { mockShares.fail = true; }],
+        ['the shares can\'t be written', () => { mockFull.id = 'glide_smb_v1'; }],
         ['the settings can\'t be written', () => { jest.spyOn(useAppStore.getState(), 'updateSettings').mockImplementationOnce(() => { throw new Error('disk full'); }); }],
     ])('puts everything back when %s', async (_, breakIt) => {
         const before = state();
         breakIt();
         await expect(save(copy())).rejects.toThrow();
-        mockShares.fail = false;
+        mockFull.id = '';
         expect(state()).toBe(before);
+    });
+});
+
+describe('network shares on the TV', () => {
+    const typed = { host: 'nas', share: 'TV', user: 'tv', domain: '', password: 'pw' };
+    it('still need a working login when added by hand', async () => {
+        smb.list.mockRejectedValueOnce(new Error('Wrong password'));
+        await expect(SmbService.add(typed)).rejects.toThrow('Wrong password');
+        expect(SmbService.servers()).toEqual([]);
+    });
+    it('keep their password when a copy brings the same share or another on that computer', async () => {
+        const own = await SmbService.add(typed);
+        await save({ shares: [{ ...share, share: 'TV' }, share] });
+        expect(SmbService.servers()).toEqual([own, { ...own, share: 'Films' }]);
+        SmbService.addCopied([{ ...own, user: 'x', secret: '' }]);
+        expect(SmbService.servers()[0]).toEqual(own);
+    });
+    it('ask for a copied share\'s password until signed in once', async () => {
+        await save({ shares: [share, { ...share, share: 'Shows' }] });
+        expect(SmbService.servers().map((s: any) => s.needsPassword)).toEqual([true, true]);
+        await SmbService.add({ ...share, password: 'pw' });
+        expect(SmbService.servers().map((s: any) => [s.secret, s.needsPassword])).toEqual([['sealed:pw', undefined], ['sealed:pw', undefined]]);
     });
 });
 

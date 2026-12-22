@@ -70,24 +70,18 @@ export function mergeSaved(tv: History, sent: VideoHistoryEntry[], now: number):
 const lower = (s: string) => s.toLowerCase();
 
 /**
- * Shares the TV doesn't have, after its own. Logins are kept per computer, so a new share on one the
+ * The shares the TV doesn't have, to add after its own. Logins are kept per computer, so a new share on one the
  * TV already signs in to takes that login; an empty one would break the shares it has there.
  */
-export function mergeShares(tv: SmbServer[], sent: SyncShare[]): { servers: SmbServer[]; added: SmbServer[] } {
-    const servers = [...tv];
+export function mergeShares(tv: SmbServer[], sent: SyncShare[]): SmbServer[] {
     const added: SmbServer[] = [];
     for (const s of sent) {
-        const sameHost = servers.filter(o => lower(o.host) === lower(s.host));
+        const sameHost = [...tv, ...added].filter(o => lower(o.host) === lower(s.host));
         if (sameHost.some(o => lower(o.share) === lower(s.share))) { continue; }
         const login = tv.find(o => lower(o.host) === lower(s.host));
-        const server: SmbServer = login
+        added.push(login
             ? { ...login, share: s.share }
-            : { host: s.host, share: s.share, user: s.user, domain: s.domain, secret: '' };
-        servers.push(server);
-        added.push(server);
+            : { host: s.host, share: s.share, user: s.user, domain: s.domain, secret: '', ...(s.user && { needsPassword: true as const }) });
     }
-    return { servers, added };
+    return added;
 }
-
-/** Signed in as someone, but without the password: it is asked for when the share is opened. */
-export const needsPassword = (s: SmbServer) => !!s.user && !s.secret;
