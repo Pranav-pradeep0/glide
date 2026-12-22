@@ -26,6 +26,8 @@ interface VideoOptionsProps {
     onShare?: () => void;
     onDelete?: () => void;
     onClearHistory?: () => void;
+    /** Opened from Saved for later: Remove takes it off that list and leaves its place in the film. */
+    fromSaved?: boolean;
     /** Start over: plays from the beginning. Left out: the saved place goes to 0, then Play. */
     onStartOver?: () => void;
 }
@@ -39,11 +41,12 @@ interface ExtendedMeta {
 }
 
 
-/** Remove from Recents, asking first (Recents' own words). */
-export function confirmRemove(path: string, name: string) {
-    showDialog(`Remove "${name}" from Recents?`, undefined, [
+/** Remove from Recents, or from Saved for later, asking first (Recents' own words). */
+export function confirmRemove(path: string, name: string, fromSaved = false) {
+    const store = useVideoHistoryStore.getState();
+    showDialog(`Remove "${name}" from ${fromSaved ? 'Saved for later' : 'Recents'}?`, undefined, [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => useVideoHistoryStore.getState().clearVideoHistory(path) },
+        { text: 'Remove', style: 'destructive', onPress: () => (fromSaved ? store.setSaved(path, name, undefined, false) : store.clearVideoHistory(path)) },
     ]);
 }
 
@@ -59,7 +62,17 @@ export function confirmUnsave(path: string, saved: boolean) {
     );
 }
 
-export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
+/**
+ * Built on first opening: it follows the watch history, and one never opened, on the page behind the
+ * player, redrew for 150-190 ms at every pause on a TV.
+ */
+export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = props => {
+    const [used, setUsed] = useState(props.visible);
+    if (props.visible && !used) { setUsed(true); }
+    return used ? <OptionsSheet {...props} /> : null;
+};
+
+const OptionsSheet: React.FC<VideoOptionsProps> = ({
     visible,
     video,
     onClose,
@@ -67,6 +80,7 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
     onShare,
     onDelete,
     onClearHistory,
+    fromSaved,
     onStartOver,
 }) => {
     const { colors } = useTheme();
@@ -232,7 +246,7 @@ export const VideoOptionsBottomSheet: React.FC<VideoOptionsProps> = ({
                     )}
                     {onShare && !IS_TV && <ListRow icon="share-2" title="Share" onPress={() => handleAction(onShare)} />}
                     {onClearHistory && (
-                        <ListRow icon="x-circle" title="Remove from Recents" onPress={() => handleAction(onClearHistory)} />
+                        <ListRow icon="x-circle" title={`Remove from ${fromSaved ? 'Saved for later' : 'Recents'}`} onPress={() => handleAction(onClearHistory)} />
                     )}
                     {onDelete && <ListRow icon="trash-2" title="Delete from device" destructive onPress={() => handleAction(onDelete)} />}
                 </ListGroup>

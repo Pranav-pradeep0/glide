@@ -1,18 +1,22 @@
 // Discover (docs/addons.md S4, S8): rows from the user's addons, type chips, search, See all. On TV
 // the focused poster's details sit above the rows.
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Chip, IconButton, Touchable } from '@/components/ui';
+import { LineTabs } from '@/components/LineTabs';
+import { useHeldHistory } from '@/hooks/useHeldHistory';
+import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
+import { Button, IconButton } from '@/components/ui';
 import Feather from '@react-native-vector-icons/feather';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, STILL_TOP, TvSelectedTop, selectedOf, type TvSelected } from '@/components/addons/DiscoverHero';
-import { ContinueRow, TvRowBox, type ContinueItem } from '@/components/ContinueRow';
+import { ContinueSections, TvRowBox, type ContinueItem } from '@/components/ContinueRow';
 import { runtimeOf } from '@/components/addons/TvSeries';
-import { TvDiscoverWheel } from '@/components/addons/TvDiscoverWheel';
+import { TvTypeBar } from '@/components/addons/TvTypeBar';
+import { TvDiscoverWheel, type WheelRow } from '@/components/addons/TvDiscoverWheel';
 import { DiscoverLayoutCard, type DiscoverLayout } from '@/components/addons/DiscoverLayoutPick';
 import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { minutesLeft } from '@/utils/playbackResume';
@@ -21,10 +25,9 @@ import { useTheme } from '@/hooks/useTheme';
 import { AddonService, type Pager } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
 import { rowId, tileShape, typeChips } from '@/services/addons/discover';
-import { continueWatching } from '@/services/addons/play';
+import { continueWatching, savedTitles } from '@/services/addons/play';
 import { discoverRows } from '@/services/addons/route';
 import { NavigationService } from '@/services/NavigationService';
-import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import type { MetaPreview, Row } from '@/services/addons/types';
 import { useAppStore } from '@/store/appStore';
 import { useActiveAddons } from '@/store/addonStore';
@@ -32,7 +35,6 @@ import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
-import { useTvFocusGroup } from '@/hooks/video-player/useTvRemote';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 const FIRST_PAGES_AT_ONCE = 3;
@@ -88,46 +90,56 @@ export default function DiscoverScreen() {
     // row and the name under its focused poster are always whole.
     const tvList = useRef<React.ComponentRef<typeof FlashList<Row>>>(null);
     const asked = useRef(new Set<string>());
-    const history = useVideoHistoryStore(s => s.history);
+    // Phone: a second tap on the Discover tab goes back up. (TV's list is tvList.)
+    const phoneList = useRef<React.ComponentRef<typeof FlashList<Row>>>(null);
+    useTabScrollToTop(() => phoneList.current);
+    const history = useHeldHistory(useIsFocused());
     // A Continue watching card's More (phone: on the picture; TV: hold OK): Start over, Mark as watched, Remove.
-    const [moreKey, setMoreKey] = useState<string | null>(null);
-    const moreEntry = moreKey ? history.get(moreKey) ?? null : null;
+    const [moreFor, setMoreFor] = useState<{ key: string; saved: boolean } | null>(null);
+    const openMore = useCallback((key: string, inSaved = false) => setMoreFor({ key, saved: inSaved }), []);
+    const moreEntry = moreFor ? history.get(moreFor.key) ?? null : null;
     const moreSheet = (
         <VideoOptionsBottomSheet
             visible={!!moreEntry}
             video={moreEntry}
-            onClose={() => setMoreKey(null)}
+            onClose={() => setMoreFor(null)}
             onPlay={() => moreEntry && NavigationService.handleVideoNavigation(navigation, moreEntry.videoPath)}
             onStartOver={() => moreEntry && NavigationService.handleVideoNavigation(navigation, moreEntry.videoPath, { startOver: true })}
-            onClearHistory={() => moreEntry && confirmRemove(moreEntry.videoPath, moreEntry.videoName)}
+            fromSaved={moreFor?.saved}
+            onClearHistory={() => moreEntry && confirmRemove(moreEntry.videoPath, moreEntry.videoName, moreFor?.saved)}
         />
     );
-    // Continue watching (8.4): addon titles from history, newest first, saved ones too.
+    // Continue watching (8.4): addon titles from history, newest first; beside it, Saved for later.
     const resume = useMemo(() => continueWatching([...history.values()]), [history]);
-    const resumeItems = useMemo(() => resume.map((e): MetaPreview => {
+    const saved = useMemo(() => savedTitles([...history.values()]), [history]);
+    const resumeItems = useMemo(() => new Map([...saved, ...resume].map((e): [string, MetaPreview] => {
         const a = e.addon!;
-        return {
+        return [e.videoPath, {
             id: a.metaId, type: a.type, name: a.title, poster: a.poster, background: a.background, posterShape: 'poster', genres: [],
             releaseInfo: joinMeta(a.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, timeLabel(e.duration, e.lastPausedPosition)) || undefined,
-        };
-    }), [resume]);
+        }];
+    })), [resume, saved]);
     const openResume = useCallback((key: string) => NavigationService.handleVideoNavigation(navigation, key), [navigation]);
     // TV: a Continue watching card in the still top: year, genre, length and story from the same
     // title in a row if one has it (nothing new to load), then time left in place of the rating.
-    const onResumeFocus = useCallback((key: string) => {
-        setZone('rows');
-        const item = resumeItems[resume.findIndex(e => e.videoPath === key)];
-        if (!item) { return; }
+    const resumeTop = useCallback((key: string): TvSelected | null => {
+        const item = resumeItems.get(key);
+        if (!item) { return null; }
         let found: MetaPreview | undefined;
         for (const l of Object.values(loadedNow.current)) {
             found = 'items' in l ? l.items.find(i => i.id === item.id && i.type === item.type) : undefined;
             if (found) { break; }
         }
-        select.current({
+        return {
             name: item.name, story: found?.description, picture: item.background ?? item.poster,
             info: joinMeta(found?.releaseInfo, found?.genres[0] ?? typeLabel(item.type), found && runtimeOf(found), item.releaseInfo),
-        });
-    }, [resume, resumeItems]);
+        };
+    }, [resumeItems]);
+    const onResumeFocus = useCallback((key: string) => {
+        setZone('rows');
+        const top = resumeTop(key);
+        if (top) { select.current(top); }
+    }, [resumeTop]);
     const abort = useRef(new AbortController());
 
     // At most once a day per addon; a changed manifest updates the rows through the store.
@@ -203,14 +215,14 @@ export default function DiscoverScreen() {
     // A type that's gone (its addon switched off) falls back to All.
     const shownType = chips.some(c => c.key === kind) ? kind : null;
     // The type chip narrows Continue watching too: Series shows no films.
-    const cards = useMemo(() => resume.filter(e => !shownType || e.addon!.type === shownType).map((e): ContinueItem => {
+    const [cards, savedCards] = useMemo(() => [resume, saved].map(list => list.filter(e => !shownType || e.addon!.type === shownType).map((e): ContinueItem => {
         const a = e.addon!;
         return {
-            key: e.videoPath, name: a.title, picture: a.background ?? a.poster,
+            key: e.videoPath, saved: list === saved, name: a.title, picture: a.background ?? a.poster,
             line: joinMeta(a.episode !== undefined && `S${a.season ?? 1} E${a.episode}`, minutesLeft(e.lastPausedPosition, e.duration)),
             progress: progressOf(e.duration, e.lastPausedPosition),
         };
-    }), [resume, shownType]);
+    })), [resume, saved, shownType]);
     // Rows that answered with nothing are left out; loading and failed rows stay.
     const shown = useMemo(() => (rows ?? []).filter(r => {
         const l = loaded[rowId(r)];
@@ -233,7 +245,7 @@ export default function DiscoverScreen() {
         return 'items' in l && l.items.length > 0;
     });
     // Empty rows alone don't empty the page: Continue watching (and Search) stay, the note under them.
-    const nothing = noRows && resumeItems.length === 0;
+    const nothing = noRows && resumeItems.size === 0;
 
     // One addon: its name under every row says nothing.
     const oneAddon = new Set((rows ?? []).map(r => r.addonId)).size <= 1;
@@ -242,6 +254,25 @@ export default function DiscoverScreen() {
         const names = (rows ?? []).map(r => r.catalog.name);
         return new Set(names.filter((n, i) => names.indexOf(n) !== i));
     }, [rows]);
+    // The wheel's rows: Continue watching, Saved for later, then the addons' rows.
+    const wheelRows = useMemo((): WheelRow[] => {
+        if (!IS_TV || layout !== 'wheel') { return []; }
+        const mine = (id: string, name: string, list: ContinueItem[]): WheelRow[] =>
+            (list.length ? [{ id, name, cards: list, items: list.map(c => resumeItems.get(c.key)!) }] : []);
+        return [
+            ...mine('watching', 'Continue watching', cards),
+            ...mine('saved', 'Saved for later', savedCards),
+            ...shown.map((row): WheelRow => {
+                const l = loaded[rowId(row)];
+                return {
+                    id: rowId(row), row, items: l && 'items' in l ? l.items : NO_ITEMS,
+                    name: joinMeta(row.catalog.name, sharedNames.has(row.catalog.name) && typeLabel(row.catalog.type)),
+                };
+            }),
+        ];
+    }, [layout, cards, savedCards, resumeItems, shown, loaded, sharedNames]);
+    const onWheelSelect = useCallback((row: WheelRow, at: number) =>
+        select.current((row.cards && resumeTop(row.cards[at].key)) || selectedOf(row.items[at])), [resumeTop]);
     // A load re-renders only the row whose entry changed (the others get equal props and bail out).
     const renderRow = useCallback(({ item: row }: { item: Row }) => (
         <DiscoverRow
@@ -259,7 +290,7 @@ export default function DiscoverScreen() {
 
     // TV: the page is scrolled by the remote's row moves (TvRemoteModule.place); the top scrolls back here.
     const toTop = () => tvList.current?.scrollToOffset({ offset: 0, animated: true });
-    const resumeRow = <ContinueRow items={cards} onOpen={openResume} onMore={setMoreKey} onFocusItem={onResumeFocus} />;
+    const resumeRow = <ContinueSections watching={cards} saved={savedCards} onOpen={openResume} onMore={openMore} onFocusItem={onResumeFocus} />;
     const empty = (
         <EmptyState
             icon="compass"
@@ -300,7 +331,7 @@ export default function DiscoverScreen() {
     // time at the top, Search and the type chips above them, then Continue watching, then the rows.
     // It all scrolls: going down moves the top away.
     if (IS_TV) {
-        const wheel = layout === 'wheel' && shown.length > 0;
+        const wheel = wheelRows.length > 0 && !noRows;
         const chipLine = <TvTypeBar types={chips} value={shownType} onPick={setKind} onSearch={() => navigation.navigate('DiscoverSearch')} onFocus={() => { setZone('top'); toTop(); }} />;
         const still = zone === 'rows' && !wheel;
         return (
@@ -308,11 +339,12 @@ export default function DiscoverScreen() {
                 {still && <TvSelectedTop bind={bindSelect} />}
                 {nothing ? <View style={styles.flex}>{chipLine}{empty}</View> : wheel ? (
                     <TvDiscoverWheel
-                        rows={shown}
+                        rows={wheelRows}
                         type={shownType}
-                        itemsOf={row => { const l = loaded[rowId(row)]; return l && 'items' in l ? l.items : NO_ITEMS; }}
-                        nameOf={row => joinMeta(row.catalog.name, sharedNames.has(row.catalog.name) && typeLabel(row.catalog.type))}
-                        onOpen={openTitle}
+                        bind={bindSelect}
+                        onSelect={onWheelSelect}
+                        onOpen={(row, at) => (row.cards ? openResume(row.cards[at].key) : openTitle(row.items[at]))}
+                        onMore={c => openMore(c.key, c.saved)}
                         onEnd={more}
                         chips={chipLine}
                     />
@@ -321,6 +353,7 @@ export default function DiscoverScreen() {
                     <View style={[styles.rowsBox, still && styles.rowsCut]}><View style={[styles.rowsIn, still && styles.rowsInCut]}><FlashList
                         ref={tvList}
                         scrollsChildToFocus={false}
+                        nativeID="tv-own-scroll"
                         // The page is scrolled to the focused row; FlashList's own keeping-in-place moved it off.
                         maintainVisibleContentPosition={{ disabled: true }}
                         data={rows === null ? [] : shown}
@@ -361,11 +394,9 @@ export default function DiscoverScreen() {
                 )}
             {/* Under the picture, not over it: there they covered faces (owner, 2026-12-09). */}
             {chips.length > 1 && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, styles.chipsCentred]}>
-                    {chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} />)}
-                </ScrollView>
+                <LineTabs options={chips} value={shownType} onChange={setKind} centred />
             )}
-            <ContinueRow items={cards} onOpen={openResume} onMore={setMoreKey} />
+            <ContinueSections watching={cards} saved={savedCards} onOpen={openResume} onMore={openMore} />
         </View>
     );
 
@@ -373,6 +404,7 @@ export default function DiscoverScreen() {
         <View style={[styles.flex, { backgroundColor: colors.background }]}>
             {nothing ? <View style={[styles.flex, { paddingTop: insets.top }]}><ListHeader title="Discover" />{empty}</View> : (
                 <FlashList
+                    ref={phoneList}
                     data={rows === null ? [] : shown}
                     keyExtractor={rowId}
                     renderItem={renderRow}
@@ -416,80 +448,7 @@ const DiscoverRow = React.memo(function DiscoverRow({ row, l, sharedNames, oneAd
     );
 });
 
-/** The rest before the type the remote is on is shown: passing over one doesn't load its page. */
-const PICK_MS = 250;
-const SEARCH = 'search';
-
-/**
- * TV: Search and the types over the picture (board "Glide TV polish", owner 2026-12-22): plain words and one
- * line under one of them, never a fill. The line goes with the remote, and the type under it is shown after a
- * short rest (or OK). Coming in lands on the type shown, so passing through changes nothing.
- */
-function TvTypeBar({ types, value, onPick, onSearch, onFocus }: {
-    types: ReturnType<typeof typeChips>; value: string | null; onPick: (type: string | null) => void; onSearch: () => void; onFocus: () => void;
-}) {
-    // Where the line is: ahead of `value` while the remote moves.
-    const [at, setAt] = useState(value);
-    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-    useEffect(() => setAt(value), [value]);
-    useEffect(() => () => clearTimeout(timer.current), []);
-    const bar = useRef<React.ComponentRef<typeof View>>(null);
-    // Each type keeps its own ref for good: Touchable's animated view forwards only the one it mounted with.
-    const tabs = useRef(new Map<string | null, React.ComponentRef<typeof View> | null>());
-    const shown = useRef<React.ComponentRef<typeof View>>(null);
-    useLayoutEffect(() => { shown.current = tabs.current.get(value) ?? null; }, [value, types]);
-    useTvFocusGroup(bar, shown, { enterFrom: ['up', 'left', 'right'], trap: [] }, `${value} ${types.length}`);
-    const go = (to: string | null, wait: number) => {
-        clearTimeout(timer.current);
-        setAt(to);
-        if (to !== value) { timer.current = setTimeout(() => onPick(to), wait); }
-    };
-    return (
-        <View ref={bar} collapsable={false} style={styles.typeBar}>
-            <TypeTab
-                icon="search" label="Search" spoken="Search films and shows" on={at === SEARCH} onPress={onSearch}
-                onFocus={() => { onFocus(); clearTimeout(timer.current); setAt(SEARCH); }}
-                onBlur={() => setAt(a => (a === SEARCH ? value : a))}
-            />
-            {types.map(t => (
-                <TypeTab
-                    key={t.label} ref={v => { tabs.current.set(t.key, v); }} label={t.label} on={at === t.key} selected={t.key === value}
-                    onPress={() => go(t.key, 0)} onFocus={() => { onFocus(); go(t.key, PICK_MS); }}
-                />
-            ))}
-        </View>
-    );
-}
-
-/** The line is as wide as the word while the remote is on it, short once it has left (as the rail marks its page). */
-function TypeTab({ ref, icon, label, spoken = label, on, selected, onPress, onFocus, onBlur }: {
-    ref?: React.Ref<React.ComponentRef<typeof View>>; icon?: 'search'; label: string; spoken?: string; on: boolean; selected?: boolean;
-    onPress: () => void; onFocus: () => void; onBlur?: () => void;
-}) {
-    const { colors } = useTheme();
-    const color = on ? colors.text : colors.textSecondary;
-    return (
-        <Touchable ref={ref} tvFocus="none" onPress={onPress} onFocus={onFocus} onBlur={onBlur} scaleTo={0.94} accessibilityLabel={spoken} accessibilityState={{ selected: !!selected }} style={styles.tab}>
-            {focused => (
-                <View style={styles.tabIn}>
-                    {icon && <Feather name={icon} size={20} color={color} />}
-                    {(!icon || focused) && <Text style={[styles.tabText, { color }]} numberOfLines={1}>{label}</Text>}
-                    {on && <View style={[styles.tabLine, focused ? styles.tabLineWide : styles.tabLineShort, { backgroundColor: colors.primary }]} />}
-                </View>
-            )}
-        </Touchable>
-    );
-}
-
 const styles = StyleSheet.create({
-    typeBar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingLeft: metrics.gutter - 14 },
-    tab: { height: 40, paddingHorizontal: 14, justifyContent: 'center' },
-    tabIn: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-    // One weight for all: bold for the chosen one moved its neighbours.
-    tabText: { fontSize: 18, lineHeight: 24, fontWeight: '600' },
-    tabLine: { position: 'absolute', bottom: 0, height: 3, borderRadius: 2 },
-    tabLineWide: { left: 0, right: 0 },
-    tabLineShort: { left: '50%', marginLeft: -9, width: 18 },
     rowsBox: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' },
     rowsCut: { top: STILL_TOP },
     rowsIn: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
@@ -507,9 +466,6 @@ const styles = StyleSheet.create({
     list: { paddingBottom: metrics.space.xxl + metrics.overscanY },
     // TV: room under the last row, so even a short one (Retry) can rise to TV_ROW_TOP.
     listTv: { paddingBottom: 300 },
-    chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },
-    // Phone, under the centred title and buttons: centred too (left-aligned looked off, owner 2026-12-09).
-    chipsCentred: { flexGrow: 1, justifyContent: 'center' },
     // Board: 12 from a row's title to its pictures, 26 from the pictures to the next title.
     row: { gap: IS_TV ? metrics.space.sm : metrics.space.md, paddingBottom: metrics.space.xl },
 });

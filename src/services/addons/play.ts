@@ -227,17 +227,24 @@ export function mainButton(meta: AnyMeta, entries: VideoHistoryEntry[]): { label
 /** "Save for later" (8.4) keeps the title itself: a film's video, a show's own id. */
 export const savedKey = (meta: AnyMeta) => historyKey(meta.type, isFilm(meta) ? filmVideoId(meta) : meta.id);
 
-/** Discover's Continue watching: one entry per title, newest first; finished films and channels drop out. */
+/** Saved for later and never played: a title of the user's list, not history. */
+const onlySaved = (e: VideoHistoryEntry) => !!e.saved && e.viewCount === 0 && !e.lastPausedPosition;
+
+/** Discover's Saved for later, newest first; a title stays in it, played or not, until it is unsaved. */
+export const savedTitles = (entries: VideoHistoryEntry[]) =>
+    entries.filter(e => e.saved && e.addon && isAddonKey(e.videoPath)).sort((a, b) => b.lastWatchedTime - a.lastWatchedTime);
+
+/** Discover's Continue watching: one entry per title, newest first; finished films, channels and titles only saved drop out. */
 export function continueWatching(entries: VideoHistoryEntry[]): VideoHistoryEntry[] {
     const seen = new Set<string>();
     return [...entries]
-        .filter(e => isAddonKey(e.videoPath) && e.addon && !isChannel(e.addon))
+        .filter(e => isAddonKey(e.videoPath) && e.addon && !isChannel(e.addon) && !onlySaved(e))
         .sort((a, b) => b.lastWatchedTime - a.lastWatchedTime)
         .filter(e => {
             const k = `${e.addon!.type}/${e.addon!.metaId}`;
             return !seen.has(k) && !!seen.add(k);
         })
-        .filter(e => e.saved || !(e.addon!.videoId === e.addon!.metaId && isFinished(e.lastPausedPosition, e.duration)));
+        .filter(e => !(e.addon!.videoId === e.addon!.metaId && isFinished(e.lastPausedPosition, e.duration)));
 }
 
 /**

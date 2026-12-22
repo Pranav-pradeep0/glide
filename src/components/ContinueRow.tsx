@@ -1,10 +1,11 @@
 // Continue watching, one look for Discover and Telegram (board 3). Phone: wide cards with the picture
 // and a small Resume pill. TV: the same card at the TV size, hold OK for More.
-import React, { useRef } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Polygon } from 'react-native-svg';
-import { Gradient, IconButton, PictureRow, Touchable } from '@/components/ui';
+import { Gradient, IconButton, PictureRow, Segmented, Touchable } from '@/components/ui';
 import { RowHeader } from '@/components/addons/Posters';
+import { LineTabs } from '@/components/LineTabs';
 import { TV_ROW_TOP } from '@/components/addons/DiscoverHero';
 import { useTheme } from '@/hooks/useTheme';
 import { useThumbnail } from '@/hooks/useThumbnails';
@@ -19,6 +20,8 @@ export type ContinueItem = {
     /** "S1 E2 · 6 min left"; empty when there is nothing to say. */
     line: string;
     progress: number;
+    /** Saved for later: no Resume pill. */
+    saved?: boolean;
     /** An image address (an addon's picture), or else a frame of the local video. */
     picture?: string;
     videoPath?: string;
@@ -28,7 +31,7 @@ export type ContinueItem = {
 type Handlers = {
     onOpen: (key: string) => void;
     /** More on the picture (phone) or hold OK (TV): Start over, Mark as watched, Remove. */
-    onMore: (key: string) => void;
+    onMore: (key: string, saved?: boolean) => void;
     onFocusItem?: (key: string) => void;
 };
 
@@ -41,18 +44,20 @@ function CardPicture({ item }: { item: ContinueItem }) {
 
 export const PhoneCard = React.memo(function PhoneCard({ item, onOpen, onMore, onFocusItem, preferFocus }: { item: ContinueItem; preferFocus?: boolean } & Handlers) {
     const { colors } = useTheme();
-    const line = item.line || 'Resume';
+    const line = item.line || (item.saved ? '' : 'Resume');
     return (
-        <Touchable onPress={() => onOpen(item.key)} onLongPress={() => onMore(item.key)} onFocus={IS_TV ? () => onFocusItem?.(item.key) : undefined} tvFocus={IS_TV ? 'picture' : undefined} preferFocus={preferFocus} accessibilityLabel={`${item.name}, ${line}`} style={styles.card}>
+        <Touchable onPress={() => onOpen(item.key)} onLongPress={() => onMore(item.key, item.saved)} onFocus={IS_TV ? () => onFocusItem?.(item.key) : undefined} tvFocus={IS_TV ? 'picture' : undefined} preferFocus={preferFocus} accessibilityLabel={line ? `${item.name}, ${line}` : item.name} style={styles.card}>
             <View style={[styles.cardPicture, { backgroundColor: colors.surfaceVariant }]}>
                 <CardPicture item={item} />
                 <Gradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']} locations={[0, 0.35]} style={StyleSheet.absoluteFill} pointerEvents="none" />
                 {/* TV: hold OK is More; a second button would be a second focus stop in the card. */}
-                {!IS_TV && <IconButton icon="more-horizontal" iconSize={20} color="#fff" onPress={() => onMore(item.key)} accessibilityLabel="More" style={styles.cardMore} />}
-                <View style={styles.pill}>
-                    <Ring progress={item.progress} />
-                    <Text style={styles.pillText} numberOfLines={1}>{line}</Text>
-                </View>
+                {!IS_TV && <IconButton icon="more-horizontal" iconSize={20} color="#fff" onPress={() => onMore(item.key, item.saved)} accessibilityLabel="More" style={styles.cardMore} />}
+                {!item.saved && (
+                    <View style={styles.pill}>
+                        <Ring progress={item.progress} />
+                        <Text style={styles.pillText} numberOfLines={1}>{line}</Text>
+                    </View>
+                )}
             </View>
             <Text style={[type.row, styles.cardName, { color: colors.text }]} numberOfLines={1}>{item.name}</Text>
         </Touchable>
@@ -85,14 +90,14 @@ export function TvRowBox({ posters, top = TV_ROW_TOP, flush, children }: { poste
 }
 
 /** "Continue watching" with its title line; nothing when there are no items. */
-export const ContinueRow = React.memo(function ContinueRow({ items, onOpen, onMore, onFocusItem, top, flush, preferFocus }: { items: ContinueItem[]; top?: number; /** In a list that spaces its own sections (Telegram): 32 above the title and below the cards. */ flush?: boolean; /** TV: the first card takes the focus on mount. */ preferFocus?: boolean } & Handlers) {
+export const ContinueRow = React.memo(function ContinueRow({ items, header = <RowHeader title="Continue watching" />, section, onOpen, onMore, onFocusItem, top, flush, preferFocus }: { items: ContinueItem[]; /** In place of the title line. */ header?: React.ReactNode; /** Which list this is: another one starts at its first card. */ section?: string; top?: number; /** In a list that spaces its own sections (Telegram): 32 above the title and below the cards. */ flush?: boolean; /** TV: the first card takes the focus on mount. */ preferFocus?: boolean } & Handlers) {
     if (items.length === 0) { return null; }
     if (IS_TV) {
         return (
             <TvRowBox posters={true} top={top} flush={flush}>
-                <RowHeader title="Continue watching" />
+                {header}
                 <PictureRow>
-                    <ScrollView scrollsChildToFocus={false} horizontal showsHorizontalScrollIndicator={false} style={[styles.cardsTv, flush && styles.cardsTvFlush]} contentContainerStyle={styles.cardsTvBody}>
+                    <ScrollView key={section} scrollsChildToFocus={false} horizontal showsHorizontalScrollIndicator={false} style={[styles.cardsTv, flush && styles.cardsTvFlush]} contentContainerStyle={styles.cardsTvBody}>
                         {items.map((i, n) => <PhoneCard key={i.key} item={i} onOpen={onOpen} onMore={onMore} onFocusItem={onFocusItem} preferFocus={preferFocus && n === 0} />)}
                     </ScrollView>
                 </PictureRow>
@@ -101,12 +106,38 @@ export const ContinueRow = React.memo(function ContinueRow({ items, onOpen, onMo
     }
     return (
         <View style={[styles.row, flush && styles.flush]}>
-            <RowHeader title="Continue watching" />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cards}>
+            {header}
+            <ScrollView key={section} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cards}>
                 {items.map(i => <PhoneCard key={i.key} item={i} onOpen={onOpen} onMore={onMore} />)}
             </ScrollView>
         </View>
     );
+});
+
+type Section = 'watching' | 'saved';
+const SECTIONS: { key: Section; label: string }[] = [{ key: 'watching', label: 'Continue watching' }, { key: 'saved', label: 'Saved for later' }];
+
+/**
+ * Discover's row: Continue watching and Saved for later in one place, switched by their names (owner,
+ * 2026-12-22). With only one of them there is nothing to switch: its title alone. The choice lives here,
+ * so switching redraws this row and not the page.
+ */
+export const ContinueSections = React.memo(function ContinueSections({ watching, saved, ...on }: { watching: ContinueItem[]; saved: ContinueItem[] } & Handlers) {
+    const [at, setAt] = useState<Section>('watching');
+    const both = watching.length > 0 && saved.length > 0;
+    const section: Section = both ? at : saved.length > 0 ? 'saved' : 'watching';
+    const items = section === 'saved' ? saved : watching;
+    const { onFocusItem } = on;
+    const pick = useCallback((to: Section) => {
+        setAt(to);
+        // TV: the still top shows the section's first title.
+        const first = (to === 'saved' ? saved : watching)[0];
+        if (IS_TV && first) { onFocusItem?.(first.key); }
+    }, [saved, watching, onFocusItem]);
+    const header = !both ? <RowHeader title={SECTIONS.find(s => s.key === section)!.label} />
+        : IS_TV ? <LineTabs options={SECTIONS} value={section} onChange={pick} place="names" />
+        : <Segmented options={SECTIONS} value={section} onChange={pick} style={styles.switch} />;
+    return <ContinueRow items={items} header={header} section={section} {...on} />;
 });
 
 const CARD = IS_TV ? { w: 240, h: 135 } : { w: 250, h: 141 };
@@ -120,6 +151,7 @@ const styles = StyleSheet.create({
     // (title to cards). Above: the chips' 8 below them, the list's TV 12, then this; below: this
     // and the next title's own 24.
     flush: { paddingTop: IS_TV ? metrics.space.md : metrics.space.xl, paddingBottom: metrics.space.sm },
+    switch: { marginHorizontal: metrics.gutter },
     cards: { gap: 12, paddingHorizontal: metrics.gutter },
     card: { width: CARD.w, gap: 8 },
     cardPicture: { width: CARD.w, height: CARD.h, borderRadius: 16, overflow: 'hidden' },

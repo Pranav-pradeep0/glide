@@ -17,6 +17,7 @@ import { metrics, type } from '@/theme/theme';
 import { runtimeOf } from '@/components/addons/TvSeries';
 import { Bones } from '@/components/Skeleton';
 import { CountdownDots, dotsHeight } from '@/components/addons/CountdownDots';
+import { WORDS } from '@/components/addons/wheelGeometry';
 
 /**
  * "Discover" and the search circle over the picture. A tap stretches the circle sideways into the
@@ -352,6 +353,8 @@ export function TvSelectedTop({ bind, wheel }: { bind: (set: (s: TvSelected) => 
     const w = Math.max(1, useWindowDimensions().width - 80);
     const [sel, setSel] = useState<TvSelected | null>(null);
     useEffect(() => bind(setSel), [bind]);
+    // Wheel: the name that needs two lines; its story gets one, so the words end above the card.
+    const [longName, setLongName] = useState<string | null>(null);
     // The pictures shown: the last one over the one before, fading in once loaded.
     const [layers, setLayers] = useState<string[]>([]);
     // The shown picture fades out as soon as the selection moves on, so the top never shows one
@@ -387,9 +390,9 @@ export function TvSelectedTop({ bind, wheel }: { bind: (set: (s: TvSelected) => 
             ) : <SlantShade />}
             {sel && (
                 <View style={wheel ? styles.wheelText : styles.stillText}>
-                    <Text style={[styles.stillName, { color: colors.text }]} numberOfLines={wheel ? 2 : 1}>{sel.name}</Text>
+                    <Text style={[styles.stillName, { color: colors.text }]} numberOfLines={wheel ? 2 : 1} onTextLayout={wheel ? e => setLongName(e.nativeEvent.lines.length > 1 ? sel.name : null) : undefined}>{sel.name}</Text>
                     {!!sel.info && <Text style={[type.caption, styles.tvInfo]} numberOfLines={1}>{sel.info}</Text>}
-                    {!!sel.story && <Text style={[type.body, styles.tvStory]} numberOfLines={wheel ? 2 : 3}>{sel.story}</Text>}
+                    {!!sel.story && <Text style={[type.body, styles.tvStory]} numberOfLines={!wheel ? 3 : longName === sel.name ? 1 : 2}>{sel.story}</Text>}
                 </View>
             )}
         </View>
@@ -451,8 +454,8 @@ const styles = StyleSheet.create({
     // edge, the strip cutting its bottom, so heads stay in (it showed the middle band).
     stillPicture: { position: 'absolute', top: 0, left: 0, right: 0, aspectRatio: 16 / 9 },
     stillText: { position: 'absolute', left: metrics.gutter, top: 56, width: 470, gap: 10 },
-    // Wheel: board text block at (48, 44) local, 460 wide; the corner shade is the bottom-left 60% x 70%.
-    wheelText: { position: 'absolute', left: 48, top: 44, width: 460, gap: 8 },
+    // Wheel: the words, between the type bar and the card (wheelGeometry).
+    wheelText: { position: 'absolute', left: metrics.gutter, top: WORDS.top, height: WORDS.height, overflow: 'hidden', width: 460, gap: 8 },
     wheelCorner: { position: 'absolute', left: 0, bottom: 0, width: '60%', height: '70%' },
     stillName: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.5 },
 });

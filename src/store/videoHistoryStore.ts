@@ -442,7 +442,11 @@ export const useVideoHistoryStore = create<VideoHistoryState>((set, get) => ({
 
             const videoId = generateVideoId(videoName || videoPath.split('/').pop() || videoPath);
             const match = findHistoryEntry(newHistory, videoPath, videoId);
-            if (match) {
+            const entry = match && newHistory.get(match.key);
+            // Saved for later is the user's list: a played title leaves history but stays saved.
+            if (match && entry?.saved && (entry.viewCount > 0 || entry.lastPausedPosition > 0)) {
+                newHistory.set(match.key, { ...entry, lastPausedPosition: 0, viewCount: 0 });
+            } else if (match) {
                 newHistory.delete(match.key);
             }
 
@@ -474,8 +478,15 @@ export const useVideoHistoryStore = create<VideoHistoryState>((set, get) => ({
     },
 
     clearAllHistory: () => {
-        set({ history: new Map() });
-        mmkv.remove(HISTORY_KEY);
+        // Saved for later is the user's list, not history: those stay, as if never played.
+        const saved = [...get().history.values()].filter(e => e.saved);
+        set({
+            history: new Map(saved.map(({ videoPath, videoName, videoId, addon, lastWatchedTime }) => [videoPath, {
+                videoPath, videoName, videoId, addon, saved: true, lastWatchedTime,
+                lastPausedPosition: 0, duration: 0, viewCount: 0, bookmarks: [],
+            }])),
+        });
+        if (saved.length) { get().persistNow(); } else { mmkv.remove(HISTORY_KEY); }
     },
 
     relinkMoved: (moves) => {

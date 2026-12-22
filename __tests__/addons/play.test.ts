@@ -7,7 +7,7 @@ jest.mock('react-native-mmkv', () => ({
 import {
     sameFile, refreshedParams,
     autoPick, bestSource, checkProgress, continueWatching, linksToCheck, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction, mainButton,
-    features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, seasonEpisodes, seasons, sourcesView, storedContext,
+    features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, savedTitles, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
 import { deviceProblem, UHD_TV_ROWS } from '../../src/services/addons/rank';
@@ -73,7 +73,7 @@ describe('history keys (8.4)', () => {
 
 describe('history store with addon entries', () => {
     const store = () => useVideoHistoryStore.getState();
-    beforeEach(() => store().clearAllHistory());
+    beforeEach(() => useVideoHistoryStore.setState({ history: new Map() }));
 
     it('keeps the addon play by its key with its title, not its headers', () => {
         const key = historyKey('series', 'tt1:1:1');
@@ -85,6 +85,16 @@ describe('history store with addon entries', () => {
         expect(store().getAllHistory().map(x => x.videoPath)).toEqual([key]);
     });
 
+    it('clearing the watch history keeps Saved for later, as never played', () => {
+        const key = savedKey(film);
+        store().setSaved(key, 'A Film', ctx('tt9', { type: 'movie', metaId: 'tt9' }), true);
+        store().incrementViewCount(key, 'A Film');
+        store().incrementViewCount(historyKey('movie', 'tt8'), 'B');
+        store().clearAllHistory();
+        expect([...store().history.keys()]).toEqual([key]);
+        expect(store().history.get(key)).toMatchObject({ saved: true, viewCount: 0, lastPausedPosition: 0, addon: { metaId: 'tt9' } });
+    });
+
     it('saves for later at 0, out of Recents until played; unsaving an unplayed title removes it', () => {
         const key = savedKey(film);
         store().setSaved(key, 'A Film', ctx('tt9', { type: 'movie', metaId: 'tt9' }), true);
@@ -92,6 +102,11 @@ describe('history store with addon entries', () => {
         expect(store().getAllHistory()).toEqual([]);
         store().incrementViewCount(key, 'A Film');
         expect(store().getAllHistory().map(x => x.videoPath)).toEqual([key]);
+        // Removed from Recents: out of history, still saved.
+        store().clearVideoHistory(key);
+        expect(store().getAllHistory()).toEqual([]);
+        expect(store().history.get(key)).toMatchObject({ saved: true, viewCount: 0 });
+        store().incrementViewCount(key, 'A Film');
         store().setSaved(key, 'A Film', undefined, false);
         expect(store().history.get(key)?.saved).toBe(false);
 
@@ -573,16 +588,21 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
 });
 
 describe('Continue watching (8.4)', () => {
-    it('one card per title, newest first; saved titles stay, finished films drop out', () => {
+    it('one card per title, newest first; finished films drop out; titles only saved have their own list', () => {
         const filmCtx = (id: string) => ctx(id, { type: 'movie', metaId: id });
-        const list = continueWatching([
+        const all = [
             entry('tt1:1:1', 1200, 1200, 1),
             entry('tt1:1:2', 300, 1200, 5),
             entry('tt7', 600, 600, 4, { videoPath: historyKey('movie', 'tt7'), addon: filmCtx('tt7') }),
             entry('tt8', 0, 0, 3, { videoPath: historyKey('movie', 'tt8'), addon: filmCtx('tt8'), saved: true, viewCount: 0 }),
             { ...entry('x', 10, 100, 9), videoPath: '/storage/a.mkv', addon: undefined },
-        ]);
-        expect(list.map(e => e.addon!.videoId)).toEqual(['tt1:1:2', 'tt8']);
+            // Started and saved: in both.
+            entry('tt9', 60, 600, 2, { videoPath: historyKey('movie', 'tt9'), addon: filmCtx('tt9'), saved: true }),
+            // A show saved after an episode was started doesn't hide that episode.
+            entry('tt1', 0, 0, 8, { videoPath: historyKey('series', 'tt1'), addon: ctx('tt1', { metaId: 'tt1' }), saved: true, viewCount: 0 }),
+        ];
+        expect(continueWatching(all).map(e => e.addon!.videoId)).toEqual(['tt1:1:2', 'tt9']);
+        expect(savedTitles(all).map(e => e.addon!.videoId)).toEqual(['tt1', 'tt8', 'tt9']);
     });
 
     it('live channels stay out (Recents keeps them); opening one plays live, with no position kept', () => {
