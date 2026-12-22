@@ -21,8 +21,8 @@ doc. Check `git log` before answering "what's next": work may be newer than this
    idle and that a slow film offers a lighter 1080p or 720p, not 480p. Then the rest of "Still open" in
    `reports/focus-session-2026-12-18.md`, "2026-12-22 night".
 2. **Phone check:** nothing from 2026-12-22 has been tried on a phone. The list is in the same report, "Try on the phone".
-3. **Owner's OK on new words** (same report, "New words"). The owner's own softer corner shade for the Discover wheel
-   (`DiscoverHero.tsx`, `wheelCorner`) stays uncommitted.
+3. **The owner's own edit**, a softer corner shade for the Discover wheel (`DiscoverHero.tsx`, `wheelCorner`), stays
+   uncommitted until the owner says.
 4. **Focus rebuild,** steps 3–12 of `reports/focus-map-2026-12-18.md` §4 (step 1 done; step 2 built, waiting for the
    owner). The owner tries each step on the TV; a second Opus review comes before step 12.
 5. **Telegram playback** (`reports/plan-2026-12-17.md` §E): built; the chat list works on the TV, a film is not tried.

@@ -171,7 +171,7 @@ Committed 2026-12-22 (3892126 to e890e97). Results on the TV: the next section. 
 - The Odyssey for over a minute, then the `mkv index` log lines; a film with only 4K copies in Recommended.
 **Try on the phone:** A-Z drag, search in a folder, tap the open tab, Settings sliders, volume keys in a film, seek bar with
 chapters, tab lines, Telegram swipe.
-**New words, waiting for the owner's OK:** "Saved for later" (button when saved), "Remove from Saved for later", "Search this
+**New words, approved by the owner 2026-12-22 (the last one as "Colour enhancement on / off"):** "Saved for later" (button when saved), "Remove from Saved for later", "Search this
 folder", "Type a name to search this folder", "Reset subtitle appearance", "This will reset subtitle appearance to default.
 Continue?", "Couldn't clear the subtitle cache", "Colour enhancement enabled / disabled".
 
