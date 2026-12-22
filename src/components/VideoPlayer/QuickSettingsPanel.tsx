@@ -476,7 +476,8 @@ const styles = StyleSheet.create({
     speedValue: { color: colors.text, fontVariant: ['tabular-nums'] },
     chips: { flexDirection: 'row', flexWrap: 'wrap', gap: metrics.space.sm },
     // Chips stretch to fill each line, so a row of them spans the card like the theme switch.
-    chipFill: { flexGrow: 1 },
+    // Narrow sides, so all six speeds fit one line on a phone held upright.
+    chipFill: { flexGrow: 1, paddingHorizontal: 6 },
     slider: { height: 40, marginTop: metrics.space.xs },
     sliderFlex: { flex: 1 },
     group: { marginTop: metrics.space.lg },

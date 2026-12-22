@@ -13,7 +13,7 @@ import { metrics } from '@/theme/theme';
 
 /**
  * Phone only. The still full screen in landscape with the subtitle at true size (k = 1) at its
- * saved position, and the controls in a dark panel on the right. The size slider moves a shared
+ * saved height, centred beside the panel, and the controls in a dark panel on the right. The size slider moves a shared
  * value, so the sample follows on the UI thread.
  */
 export default function SubtitleEditorScreen() {
@@ -36,7 +36,7 @@ export default function SubtitleEditorScreen() {
     return (
         <View style={styles.root}>
             <SystemBars style="light" hidden />
-            <SubtitleSample fontSizeSV={fontSizeSV} settings={settings} frameW={width} playerW={width} playerH={height} fill />
+            <SubtitleSample fontSizeSV={fontSizeSV} settings={settings} frameW={width} playerW={width} playerH={height} fill coverRight={panelWidth} />
             <View style={[styles.panel, { width: panelWidth }]}>
                 <ScrollView
                     contentContainerStyle={{

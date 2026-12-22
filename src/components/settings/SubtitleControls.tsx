@@ -147,9 +147,11 @@ function toRgba(hex: string, opacity: number) {
  * k = frameW / playerW (1 in the editor, less in the Settings card). Only the slider's shared
  * value moves while dragging.
  */
-export const SubtitleSample = React.memo(({ fontSizeSV, settings: saved, frameW, playerW, playerH, fill }: {
+export const SubtitleSample = React.memo(({ fontSizeSV, settings: saved, frameW, playerW, playerH, fill, coverRight = 0 }: {
     /** The editor: the still covers (crops) the whole frame instead of fitting inside it. */
     fill?: boolean;
+    /** The editor: how much of the right its panel covers; the line is centred in the rest. */
+    coverRight?: number;
     fontSizeSV: SharedValue<number>;
     settings: AppSettings;
     frameW: number;
@@ -183,7 +185,7 @@ export const SubtitleSample = React.memo(({ fontSizeSV, settings: saved, frameW,
                 style={{ width: frameW, height: g.frameH }}
                 resizeMode={fill ? 'cover' : 'contain'}
             />
-            <View style={[styles.previewLayer, { paddingHorizontal: g.sideMargin, transform: [{ translateY: g.offsetY }] }]}>
+            <View style={[styles.previewLayer, { paddingLeft: g.sideMargin, paddingRight: g.sideMargin + coverRight, transform: [{ translateY: g.offsetY }] }]}>
                 <Animated.View style={[
                     {
                         backgroundColor: boxColor,
