@@ -20,7 +20,7 @@ class SyncCode(val address: Inet4Address, val port: Int, private val key: ByteAr
         require(address.isSiteLocalAddress && port in 1..65535 && key.size == KEY_BYTES)
     }
 
-    /** `https://HOST/tv#1.` and base64url of address (4 bytes), port (2) and key (16). */
+    /** `https://HOST/sync#1.` and base64url of address (4 bytes), port (2) and key (16). */
     val link: String
         get() = "$PREFIX#$VERSION." + Base64.getUrlEncoder().withoutPadding()
             .encodeToString(address.address + byteArrayOf((port shr 8).toByte(), port.toByte()) + key)
@@ -52,7 +52,7 @@ class SyncCode(val address: Inet4Address, val port: Int, private val key: ByteAr
 
     companion object {
         /** Also in AndroidManifest.xml (the link's intent filter) and site/ (the page behind it). */
-        const val PREFIX = "https://glide.glidemediaplayer.workers.dev/tv"
+        const val PREFIX = "https://glide.glidemediaplayer.workers.dev/sync"
         private const val VERSION = 1
         private const val KEY_BYTES = 16
         private const val IV_BYTES = 12

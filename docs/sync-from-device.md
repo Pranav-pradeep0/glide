@@ -5,7 +5,7 @@ building it, what must happen before release, and the check list for a phone and
 
 ## How it works
 
-1. The TV shows a QR code: `https://glide.glidemediaplayer.workers.dev/tv#1.<address, port, key>`.
+1. The TV shows a QR code: `https://glide.glidemediaplayer.workers.dev/sync#1.<address, port, key>`.
    The key is random, made for this one code. Browsers never send what follows `#`.
 2. The phone's camera opens that link in Glide (a verified Android App Link). Without Glide, or with an
    older one, the page in `site/` opens instead: a button for Glide and a Google Play link.

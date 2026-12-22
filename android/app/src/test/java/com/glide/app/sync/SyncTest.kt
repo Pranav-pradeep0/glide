@@ -171,7 +171,7 @@ class SyncTest {
             byteArrayOf(8, 8, 8, 8) + java.util.Base64.getUrlDecoder().decode(data).drop(4).toByteArray())
         for (bad in listOf(
             "${SyncCode.PREFIX}#1.$public", "${SyncCode.PREFIX}#1.${data.dropLast(4)}", "${SyncCode.PREFIX}#0.$data",
-            "${SyncCode.PREFIX}#", "${SyncCode.PREFIX}#1.%%", "https://evil.example/tv#1.$data", "http://glide.glidemediaplayer.workers.dev/tv#1.$data",
+            "${SyncCode.PREFIX}#", "${SyncCode.PREFIX}#1.%%", "https://evil.example/sync#1.$data", "http://glide.glidemediaplayer.workers.dev/sync#1.$data",
         )) assertThrows(bad, IllegalArgumentException::class.java) { SyncCode.parse(bad) }
     }
 }
