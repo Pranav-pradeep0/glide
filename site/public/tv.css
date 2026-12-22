@@ -27,6 +27,8 @@ main { padding: 0 16px 40px }
 .button svg { width: 18px; height: 18px }
 .button:active { scale: .97 }
 .button[hidden] { display: none }
+/* Under "Open Glide" it steps back; alone, it is the main button. */
+#open:not([hidden]) + .get { margin-top: 12px; background: rgb(255 255 255 / .14); color: #FFF }
 h2 { margin: 32px 4px 10px; font-size: 17px; line-height: 22px; font-weight: 600 }
 ul { list-style: none; padding: 0; border-radius: 20px; background: var(--surface); overflow: hidden }
 li { position: relative }
