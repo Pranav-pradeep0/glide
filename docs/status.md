@@ -62,8 +62,10 @@ doc. Check `git log` before answering "what's next": work may be newer than this
 ## For the 4.0.0 release
 
 **Plan (owner, 2026-12-22), in this order.** It comes before the focus rebuild's remaining steps, unless the owner says otherwise.
-1. Leftovers: the repeated stall on a slow line, the wheel's grey tiles (both in `docs/improvements.md`), and "Colour" as
-   the one spelling in the app's text.
+Parts 1, 2, 3 and 5 are being built at the same time, one chat each (owner, 2026-12-22, late); search still waits for the
+owner's OK on the mockups. One build with all of it then goes through part 4.
+1. Leftovers: the repeated stall on a slow line, the wheel's grey tiles (both in `docs/improvements.md`). "Colour" is
+   already the one spelling in the app's text (searched 2026-12-22).
 2. Search: recent searches, typo tolerance, a better "Nothing found". The mockups exist (`docs/ux-overhaul.md`, "Search
    mockups on the board") and need the owner's OK before any code.
 3. Safe clean-up only: unused code and exact duplicates from `docs/ponytail-audit.md`. The player's gestures and HUD
@@ -84,7 +86,6 @@ Settings › About. Production access, which this release waited for, is granted
 - "Matches this video" and Original/Dubbed labels; no image fade-in on low-memory devices.
 - Film start (~0.7 s): preload the chosen link. The next episode's pick still reads all labels in one go
   (`autoPick` in `AddonService.ts`). Media3 1.12.0 once stable.
-- "Color" and "Colour" both appear in the app; pick one.
 - Brightness and volume sliders in the player's Playback panel (`docs/ux-overhaul.md`, Session 6).
 - Dim sources that didn't play, and test a link before recommending it (Session 3).
 
