@@ -15,7 +15,6 @@ import type { StreamCue } from '@/utils/mergeStreamCues';
 // ============================================================================
 
 export const PLAYER_CONSTANTS = {
-    BUFFER_EPS: 0.25,
     HUD_HIDE_MS: 800,
     RIPPLE_DURATION_MS: 800,
     SPEED_HUD_HIDE_MS: 1500,
@@ -26,7 +25,6 @@ export const PLAYER_CONSTANTS = {
     // whole history file, and exit, pause and backgrounding all save anyway, so the only
     // thing this interval protects against is the process being killed outright.
     PROGRESS_SAVE_INTERVAL_MS: 20000,
-    RESUME_DELAY_MS: 100,
     // Gesture thresholds
     SEEK_SENSITIVITY: 0.10,
     BRIGHTNESS_SENSITIVITY: 0.008, // Increased from 0.004

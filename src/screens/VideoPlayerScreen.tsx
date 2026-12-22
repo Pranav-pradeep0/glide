@@ -579,7 +579,6 @@ export default function VideoPlayerScreen({ route }: Props) {
     // Tracks hook
     const tracksHook = usePlayerTracks({
         videoPath,
-        currentTimeRef: player.currentTimeRef,
         findHapticCues: !IS_TV && playMode === 'with-haptics',
         videoName,
         imdbId,
@@ -590,7 +589,6 @@ export default function VideoPlayerScreen({ route }: Props) {
         initialSubtitleTrackIndex: carry?.subtitleTrack !== undefined ? undefined : initialSubtitleTrackIndex,
         carriedAudioTrack: carry?.audioTrack,
         carriedSubtitleTrack: carry?.subtitleTrack,
-        subtitleDelay: settingsHook.settings.subtitleDelay,
         defaultAudioLanguage: defaultAudioLanguage,
         openerSubtitles: external?.subtitles,
         isStream: isNetworkStream && !readsFile,

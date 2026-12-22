@@ -6,7 +6,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { SubtitleExtractor, SubtitleTrack } from '@/utils/SubtitleExtractor';
+import type { SubtitleTrack } from '@/utils/SubtitleExtractor';
 import { ExternalOpen, SubtitleCue } from '@/types';
 import {
     CarriedTrack,
@@ -73,7 +73,6 @@ async function findSDHCues(videoPath: string, videoName: string, imdbId: string 
 
 interface UsePlayerTracksOptions {
     videoPath: string;
-    currentTimeRef: React.MutableRefObject<number>;
 
     /** Look for an SDH subtitle in the background and hand its tags to haptics. */
     findHapticCues?: boolean;
@@ -85,7 +84,6 @@ interface UsePlayerTracksOptions {
     initialAudioLanguage?: string;
     initialSubtitleTrackIndex?: number;
 
-    subtitleDelay?: number; // in milliseconds
     defaultAudioLanguage?: string | null;
 
     /** The previous episode's choices (Next / Previous / autoplay); they beat this video's history. */
@@ -114,7 +112,7 @@ interface UsePlayerTracksOptions {
  * - SDH cues for haptic feedback
  */
 export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTracksReturn {
-    const { videoPath, currentTimeRef, findHapticCues, videoName, imdbId, initialAudioTrackId, initialAudioFormatId, initialAudioLanguage, initialSubtitleTrackIndex, subtitleDelay = 0, defaultAudioLanguage, carriedAudioTrack, carriedSubtitleTrack, openerSubtitles, isStream } = options;
+    const { videoPath, findHapticCues, videoName, imdbId, initialAudioTrackId, initialAudioFormatId, initialAudioLanguage, initialSubtitleTrackIndex, defaultAudioLanguage, carriedAudioTrack, carriedSubtitleTrack, openerSubtitles, isStream } = options;
 
     // ========================================================================
     // STATE
@@ -216,7 +214,6 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
     }, [findHapticCues, videoPath, videoName, imdbId, offerHapticCues]);
 
     // Refs
-    const extractedSubtitlePathRef = useRef<string | null>(null);
 
     // ========================================================================
     // AUDIO TRACK HANDLING
