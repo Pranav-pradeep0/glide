@@ -126,6 +126,24 @@ class MediaStoreAudioModule(private val reactContext: ReactApplicationContext) :
             }
         }
 
+        /** What [savePalette] wrote, or null when there is none to read. */
+        private fun readPalette(paletteFile: File): PaletteColors? {
+            if (!paletteFile.exists() || paletteFile.length() == 0L) return null
+            return try {
+                val parts = paletteFile.readText().split("|")
+                fun part(i: Int) = parts.getOrNull(i)?.takeIf { it.isNotEmpty() }
+                PaletteColors(part(0), part(1), part(2))
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        /** The cached cover for this album as a file:// address, or null when there is none yet. */
+        fun cachedArtUri(context: Context, albumId: String): String? =
+            File(context.cacheDir, "album_art/$albumId.jpg")
+                .takeIf { it.exists() && it.length() > 0 }
+                ?.let { "file://${it.absolutePath}" }
+
         fun savePalette(paletteFile: File, primary: String?, secondary: String?, onPrimary: String?) {
             try {
                 paletteFile.writeText("${primary ?: ""}|${secondary ?: ""}|${onPrimary ?: ""}")
@@ -153,23 +171,13 @@ class MediaStoreAudioModule(private val reactContext: ReactApplicationContext) :
             if (albumId <= 0 && songUriStr.isNullOrEmpty()) return ArtDetails(null, null, null, null)
 
             val cacheDir = File(context.cacheDir, "album_art")
-            if (!cacheDir.exists()) {
-                cacheDir.mkdirs()
-            }
+            cacheDir.mkdirs()
             val cacheFile = File(cacheDir, "$albumId.jpg")
             val paletteFile = File(cacheDir, "$albumId.palette")
 
             if (cacheFile.exists() && cacheFile.length() > 0) {
                 val uri = "file://${cacheFile.absolutePath}"
-                if (paletteFile.exists() && paletteFile.length() > 0) {
-                    try {
-                        val parts = paletteFile.readText().split("|")
-                        val primary = parts.getOrNull(0)?.takeIf { it.isNotEmpty() }
-                        val secondary = parts.getOrNull(1)?.takeIf { it.isNotEmpty() }
-                        val onPrimary = parts.getOrNull(2)?.takeIf { it.isNotEmpty() } ?: "#FFFFFF"
-                        return ArtDetails(uri, primary, secondary, onPrimary)
-                    } catch (_: Exception) {}
-                }
+                readPalette(paletteFile)?.let { return ArtDetails(uri, it.primary, it.secondary, it.onPrimary ?: "#FFFFFF") }
                 try {
                     val bitmap = decodeArt { BitmapFactory.decodeFile(cacheFile.absolutePath, it) }
                     if (bitmap != null) {
@@ -269,7 +277,6 @@ class MediaStoreAudioModule(private val reactContext: ReactApplicationContext) :
         private fun readRecord(context: Context, c: Cursor): SongRecord {
             val songId = c.getLong(c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
             val albumId = c.getLong(c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID))
-            val artFile = File(context.cacheDir, "album_art/$albumId.jpg")
             return SongRecord(
                 id = songId.toString(),
                 title = sanitizeMetadata(c.getString(c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)), "Unknown Track"),
@@ -278,7 +285,7 @@ class MediaStoreAudioModule(private val reactContext: ReactApplicationContext) :
                 albumId = albumId.toString(),
                 uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId).toString(),
                 durationMs = c.getLong(c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)),
-                artworkUri = if (artFile.exists() && artFile.length() > 0) "file://${artFile.absolutePath}" else null
+                artworkUri = cachedArtUri(context, albumId.toString())
             )
         }
 
@@ -367,13 +374,7 @@ class MediaStoreAudioModule(private val reactContext: ReactApplicationContext) :
 
                 val resultList = Arguments.createArray()
                 cursor?.use { c ->
-                    val idCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-                    val titleCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-                    val artistCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
                     val artistIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST_ID)
-                    val albumCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-                    val albumIdCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-                    val durationCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
                     val dataCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
                     val sizeCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
                     val trackCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
@@ -381,61 +382,28 @@ class MediaStoreAudioModule(private val reactContext: ReactApplicationContext) :
                     val dateAddedCol = c.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
 
                     while (c.moveToNext()) {
-                        val songId = c.getLong(idCol)
-                        val albumId = c.getLong(albumIdCol)
-                        val durationMs = c.getLong(durationCol)
-                        val contentUri = ContentUris.withAppendedId(
-                            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                            songId
-                        ).toString()
-
-                        val title = sanitizeMetadata(c.getString(titleCol), "Unknown Track")
-                        val artist = sanitizeMetadata(c.getString(artistCol), "Unknown Artist")
-                        val album = sanitizeMetadata(c.getString(albumCol), "Unknown Album")
-
-                        val artFile = File(reactContext.cacheDir, "album_art/$albumId.jpg")
-                        val artworkUri = if (artFile.exists() && artFile.length() > 0) {
-                            "file://${artFile.absolutePath}"
-                        } else null
-
-                        songCache[songId.toString()] = SongRecord(
-                            id = songId.toString(),
-                            title = title,
-                            artist = artist,
-                            album = album,
-                            albumId = albumId.toString(),
-                            uri = contentUri,
-                            durationMs = durationMs,
-                            artworkUri = artworkUri
-                        )
+                        val record = readRecord(reactContext, c)
+                        songCache[record.id] = record
 
                         val map = Arguments.createMap().apply {
-                            putString("id", songId.toString())
-                            putString("title", title)
-                            putString("artist", artist)
+                            putString("id", record.id)
+                            putString("title", record.title)
+                            putString("artist", record.artist)
                             putString("artistId", c.getLong(artistIdCol).toString())
-                            putString("album", album)
-                            putString("albumId", albumId.toString())
-                            putDouble("duration", durationMs / 1000.0) // seconds
+                            putString("album", record.album)
+                            putString("albumId", record.albumId)
+                            putDouble("duration", record.durationMs / 1000.0) // seconds
                             putString("path", c.getString(dataCol) ?: "")
-                            putString("uri", contentUri)
+                            putString("uri", record.uri)
                             putDouble("size", c.getLong(sizeCol).toDouble())
                             putInt("trackNumber", c.getInt(trackCol))
                             putInt("year", c.getInt(yearCol))
                             putDouble("dateAdded", c.getLong(dateAddedCol).toDouble())
 
-                            if (artworkUri != null) {
-                                putString("artworkUri", artworkUri)
-                                val paletteFile = File(reactContext.cacheDir, "album_art/$albumId.palette")
-                                if (paletteFile.exists() && paletteFile.length() > 0) {
-                                    try {
-                                        val parts = paletteFile.readText().split("|")
-                                        val primary = parts.getOrNull(0)?.takeIf { it.isNotEmpty() }
-                                        if (primary != null) {
-                                            putString("primaryColor", primary)
-                                        }
-                                    } catch (_: Exception) {}
-                                }
+                            if (record.artworkUri != null) {
+                                putString("artworkUri", record.artworkUri)
+                                val paletteFile = File(reactContext.cacheDir, "album_art/${record.albumId}.palette")
+                                readPalette(paletteFile)?.primary?.let { putString("primaryColor", it) }
                             } else {
                                 putNull("artworkUri")
                             }

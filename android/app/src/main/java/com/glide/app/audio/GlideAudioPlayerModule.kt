@@ -90,7 +90,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
         override fun run() {
             val p = player
             if (p != null && p.isPlaying) {
-                emitProgress(p.currentPosition / 1000.0, (if (p.duration > 0) p.duration else 0L) / 1000.0)
+                emitProgress(p.currentPosition / 1000.0, p.durationSeconds())
                 mainHandler.postDelayed(
                     this,
                     if (hostPaused) BACKGROUND_PROGRESS_INTERVAL_MS else PROGRESS_INTERVAL_MS
@@ -117,7 +117,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
         hostPaused = false
         val p = player ?: return
         // One position, so the UI is correct immediately rather than up to 500 ms stale.
-        emitProgress(p.currentPosition / 1000.0, (if (p.duration > 0) p.duration else 0L) / 1000.0)
+        emitProgress(p.currentPosition / 1000.0, p.durationSeconds())
         emitPlaybackState()
         // Back to the foreground rate now, not after the slow tick already queued.
         stopProgressUpdates()
@@ -218,6 +218,16 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
         queueExecutor.execute { mainHandler.post(block) }
     }
 
+    /** Runs [block] and answers true, or rejects with [code] when it throws. */
+    private inline fun settle(promise: Promise, code: String, block: () -> Unit) {
+        try {
+            block()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.reject(code, e.message, e)
+        }
+    }
+
     /** Queue indices in the order they play: the queue order, or the shuffle order. */
     private fun playOrder(p: ExoPlayer): List<Int> {
         val timeline = p.currentTimeline
@@ -253,6 +263,15 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
      */
     private fun Player.willPlay() = isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING)
 
+    /** The length in seconds; 0 while it is unknown. */
+    private fun Player.durationSeconds() = (if (duration > 0) duration else 0L) / 1000.0
+
+    private fun repeatModeOf(name: String) = when (name) {
+        "one" -> Player.REPEAT_MODE_ONE
+        "all" -> Player.REPEAT_MODE_ALL
+        else -> Player.REPEAT_MODE_OFF
+    }
+
     private fun emitPlaybackState() {
         val p = player ?: return
         val map = Arguments.createMap().apply {
@@ -261,7 +280,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
             putBoolean("isEnded", p.playbackState == Player.STATE_ENDED)
             putInt("currentIndex", p.currentMediaItemIndex)
             putDouble("position", p.currentPosition / 1000.0)
-            putDouble("duration", (if (p.duration > 0) p.duration else 0L) / 1000.0)
+            putDouble("duration", p.durationSeconds())
         }
         emitDeviceEvent("onAudioPlaybackStateChanged", map)
     }
@@ -272,7 +291,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
             putInt("currentIndex", p.currentMediaItemIndex)
             val currentItem = p.currentMediaItem
             putString("trackId", currentItem?.mediaId ?: "")
-            putDouble("duration", (if (p.duration > 0) p.duration else 0L) / 1000.0)
+            putDouble("duration", p.durationSeconds())
             putArray("queueIndices", getQueueIndices())
         }
         emitDeviceEvent("onAudioTrackChanged", map)
@@ -298,10 +317,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
         var artUri = map.getString("artworkUri")
 
         if (artUri.isNullOrEmpty() && albumId.isNotEmpty()) {
-            val artFile = File(reactContext.cacheDir, "album_art/$albumId.jpg")
-            if (artFile.exists() && artFile.length() > 0) {
-                artUri = "file://${artFile.absolutePath}"
-            }
+            artUri = MediaStoreAudioModule.cachedArtUri(reactContext, albumId)
         }
 
         val metaBuilder = MediaMetadata.Builder()
@@ -368,9 +384,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
             .setArtist(record.artist)
             .setAlbumTitle(record.album)
         // The record may predate the art being cached; look again, as buildMediaItem does.
-        val artUri = record.artworkUri ?: File(reactContext.cacheDir, "album_art/${record.albumId}.jpg")
-            .takeIf { record.albumId.isNotEmpty() && it.exists() && it.length() > 0 }
-            ?.let { "file://${it.absolutePath}" }
+        val artUri = record.artworkUri ?: MediaStoreAudioModule.cachedArtUri(reactContext, record.albumId)
         if (artUri != null) metaBuilder.setArtworkUri(Uri.parse(artUri))
         return MediaItem.Builder()
             .setMediaId(record.id)
@@ -432,11 +446,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
                     )
                     if (shuffle) startShuffleAt(p)
                     p.shuffleModeEnabled = shuffle
-                    p.repeatMode = when (repeatMode) {
-                        "one" -> Player.REPEAT_MODE_ONE
-                        "all" -> Player.REPEAT_MODE_ALL
-                        else -> Player.REPEAT_MODE_OFF
-                    }
+                    p.repeatMode = repeatModeOf(repeatMode)
 
                     MusicPlayback.setBands(p, bandLevels)
 
@@ -466,7 +476,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun addMediaItem(index: Int, track: ReadableMap, afterCurrent: Boolean, promise: Promise) {
         afterQueue {
-            try {
+            settle(promise, "E_ADD_MEDIA_ITEM") {
                 val p = ensurePlayer()
                 val targetIndex = index.coerceIn(0, p.mediaItemCount)
                 p.addMediaItem(targetIndex, buildMediaItem(track, targetIndex.toString()))
@@ -477,9 +487,6 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
                     p.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
                 }
                 emitTrackChanged()
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_ADD_MEDIA_ITEM", e.message, e)
             }
         }
     }
@@ -487,15 +494,12 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun removeMediaItem(index: Int, promise: Promise) {
         afterQueue {
-            try {
+            settle(promise, "E_REMOVE_MEDIA_ITEM") {
                 val p = player
                 if (p != null && index >= 0 && index < p.mediaItemCount) {
                     p.removeMediaItem(index)
                     emitTrackChanged()
                 }
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_REMOVE_MEDIA_ITEM", e.message, e)
             }
         }
     }
@@ -503,15 +507,12 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun moveMediaItem(fromIndex: Int, toIndex: Int, promise: Promise) {
         afterQueue {
-            try {
+            settle(promise, "E_MOVE_MEDIA_ITEM") {
                 val p = player
                 if (p != null && fromIndex >= 0 && fromIndex < p.mediaItemCount && toIndex >= 0 && toIndex < p.mediaItemCount) {
                     p.moveMediaItem(fromIndex, toIndex)
                     emitTrackChanged()
                 }
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_MOVE_MEDIA_ITEM", e.message, e)
             }
         }
     }
@@ -525,7 +526,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun moveInShuffleOrder(index: Int, toPosition: Int, promise: Promise) {
         afterQueue {
-            try {
+            settle(promise, "E_MOVE_SHUFFLED") {
                 val p = player
                 if (p != null && p.shuffleModeEnabled && index in 0 until p.mediaItemCount && toPosition in 0 until p.mediaItemCount) {
                     val order = playOrder(p).toMutableList()
@@ -534,9 +535,6 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
                     p.setShuffleOrder(ShuffleOrder.DefaultShuffleOrder(order.toIntArray(), System.nanoTime()))
                     emitTrackChanged()
                 }
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_MOVE_SHUFFLED", e.message, e)
             }
         }
     }
@@ -544,11 +542,8 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun setSleepTimer(minutes: Double, pauseAtEndOfMediaItem: Boolean, promise: Promise) {
         mainHandler.post {
-            try {
+            settle(promise, "E_SLEEP_TIMER") {
                 MusicPlayback.setSleepTimer(ensurePlayer(), minutes, pauseAtEndOfMediaItem)
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_SLEEP_TIMER", e.message, e)
             }
         }
     }
@@ -556,11 +551,8 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun clearSleepTimer(promise: Promise) {
         mainHandler.post {
-            try {
+            settle(promise, "E_CLEAR_SLEEP_TIMER") {
                 MusicPlayback.clearSleepTimer(ensurePlayer())
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_CLEAR_SLEEP_TIMER", e.message, e)
             }
         }
     }
@@ -568,7 +560,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun play(promise: Promise) {
         mainHandler.post {
-            try {
+            settle(promise, "E_PLAY") {
                 MusicPlayback.resetErrors()
                 val p = ensurePlayer()
                 GlidePlayerHolder.start(reactContext, p)
@@ -576,9 +568,6 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
                 // a bare play() does neither, so the button just flipped back.
                 Util.handlePlayButtonAction(p)
                 emitPlaybackState()
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_PLAY", e.message, e)
             }
         }
     }
@@ -586,13 +575,10 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun pause(promise: Promise) {
         mainHandler.post {
-            try {
+            settle(promise, "E_PAUSE") {
                 val p = player
                 p?.pause()
                 emitPlaybackState()
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_PAUSE", e.message, e)
             }
         }
     }
@@ -600,16 +586,13 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun stop(promise: Promise) {
         mainHandler.post {
-            try {
+            settle(promise, "E_STOP") {
                 // The listener stays: the player is never released, and music started later
                 // from Auto or a Bluetooth button still has to reach the UI.
                 MusicPlayback.clearSleepTimer(ensurePlayer())
                 stopProgressUpdates()
                 GlidePlayerHolder.clearAudio(reactContext)
                 emitPlaybackState()
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_STOP", e.message, e)
             }
         }
     }
@@ -617,13 +600,10 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun seekTo(positionSeconds: Double, promise: Promise) {
         mainHandler.post {
-            try {
+            settle(promise, "E_SEEK") {
                 val p = player
                 p?.seekTo((positionSeconds * 1000).toLong())
                 emitPlaybackState()
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_SEEK", e.message, e)
             }
         }
     }
@@ -631,11 +611,8 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun skipToNext(promise: Promise) {
         afterQueue {
-            try {
+            settle(promise, "E_SKIP_NEXT") {
                 player?.seekToNext()
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_SKIP_NEXT", e.message, e)
             }
         }
     }
@@ -643,11 +620,8 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun skipToPrevious(promise: Promise) {
         afterQueue {
-            try {
+            settle(promise, "E_SKIP_PREV") {
                 player?.seekToPrevious()
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_SKIP_PREV", e.message, e)
             }
         }
     }
@@ -655,7 +629,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun skipToIndex(index: Int, promise: Promise) {
         afterQueue {
-            try {
+            settle(promise, "E_SKIP_INDEX") {
                 MusicPlayback.resetErrors()
                 val p = player
                 if (p != null && index >= 0 && index < p.mediaItemCount) {
@@ -664,9 +638,6 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
                     emitTrackChanged()
                     emitPlaybackState()
                 }
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_SKIP_INDEX", e.message, e)
             }
         }
     }
@@ -674,16 +645,9 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun setRepeatMode(mode: String, promise: Promise) {
         mainHandler.post {
-            try {
+            settle(promise, "E_REPEAT_MODE") {
                 val p = player
-                p?.repeatMode = when (mode) {
-                    "one" -> Player.REPEAT_MODE_ONE
-                    "all" -> Player.REPEAT_MODE_ALL
-                    else -> Player.REPEAT_MODE_OFF
-                }
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_REPEAT_MODE", e.message, e)
+                p?.repeatMode = repeatModeOf(mode)
             }
         }
     }
@@ -691,14 +655,11 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun setShuffleMode(enabled: Boolean, promise: Promise) {
         mainHandler.post {
-            try {
+            settle(promise, "E_SHUFFLE_MODE") {
                 val p = player
                 if (p != null && enabled && !p.shuffleModeEnabled) startShuffleAt(p)
                 p?.shuffleModeEnabled = enabled
                 emitTrackChanged()
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_SHUFFLE_MODE", e.message, e)
             }
         }
     }
@@ -706,13 +667,10 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
     @ReactMethod
     fun setAudioEqualizer(levels: ReadableArray?, promise: Promise) {
         mainHandler.post {
-            try {
+            settle(promise, "E_EQUALIZER") {
                 val p = ensurePlayer()
                 val bands = GlideEqualizer.toBandLevels(levels)
                 if (bands == null) MusicPlayback.clearBands(p) else MusicPlayback.setBands(p, bands)
-                promise.resolve(true)
-            } catch (e: Exception) {
-                promise.reject("E_EQUALIZER", e.message, e)
             }
         }
     }
@@ -737,7 +695,7 @@ class GlideAudioPlayerModule(private val reactContext: ReactApplicationContext) 
                     putBoolean("isBuffering", p?.playbackState == Player.STATE_BUFFERING)
                     putInt("currentIndex", p?.currentMediaItemIndex ?: 0)
                     putDouble("position", (p?.currentPosition ?: 0L) / 1000.0)
-                    putDouble("duration", (if ((p?.duration ?: 0L) > 0) p?.duration ?: 0L else 0L) / 1000.0)
+                    putDouble("duration", p?.durationSeconds() ?: 0.0)
                     putString("trackId", p?.currentMediaItem?.mediaId ?: "")
                     putArray("queueIndices", getQueueIndices())
                     // Native owns the sleep timer and it outlives a JS reload, so JS reads it here.
