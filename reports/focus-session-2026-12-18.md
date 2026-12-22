@@ -135,3 +135,23 @@ Before-numbers from that log: player open 2161 / 1107 / 1494 ms JS blocked; choo
   Not seen: a dialog, and the other sheets.
 - Phones not checked: they share the title page change, the player's JS copies and `Trace.kt`.
 - `TraceTagTest` had failed since ffe6700 (15 December): `Trace` made a main-thread Handler when loaded. Lazy now.
+
+## 2026-12-22 evening: second round (API level 39), measured on the TV
+| | Before | After |
+|---|---|---|
+| Popular row, Right 4 s and Left 3 s: moves | 62 | 62 |
+| time between moves: shortest / median / 90% | 28 / 106 / 157 ms | 89 / 102 / 117 ms |
+| late frames | 66% | 70% |
+| Native heap after it | 81 MB | 81 MB |
+| Controls after a key | ~760 ms, all at once | first seen at ~0.1 s, whole at ~0.2 s (one press, screenrecord frames) |
+- The "spread" of `moves.js` counts the pause between the two holds, so it hides the change; read the 90%.
+- The log's "controls show" (526-659 ms) is React's redraw, now after the controls are on screen. The pause itself still
+  waits for it: 0.63 s from the key to the player's pause in that press, with the old time shown until then. NEXT: pause
+  natively in the key handler, before the redraw.
+- Animated components (Touchable) forward only the ref they mounted with: moving one ref between siblings does nothing. The
+  type bar keeps one per type.
+- `am` fails from a script whose output goes to /sdcard: send its output to /dev/null.
+- Films stalled in this test: the TV's Wi-Fi gave 1.3-6 Mbps. Not the app.
+- Not seen: the light theme, the grey tiles (a 9 s hold never reached them), the wheel with the new type bar, phones.
+- Design (owner, 2026-12-22): board "Glide TV polish", https://claude.ai/artifact/TxhBbPkWBBtF7eMxttkwBa. Approved and built:
+  slanted shade, type bar with one underline (no fill). Waiting for an answer: film page with one main button, source filters.
