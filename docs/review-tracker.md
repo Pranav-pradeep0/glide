@@ -1,6 +1,8 @@
 # Review tracker
 
-Written for: the next agent session fixing these items, and the owner. Start here.
+**Finished**, except React Compiler steps RC-4 (device test), RC-5 and RC-6 (see
+[React Compiler](#react-compiler-rc)). Kept for the owner decisions, ruled-out items, rejected
+refactors and risks. Current work is in `docs/status.md`.
 
 A full review of the app, done 2026-11-19 against `main` at `a9eefc0` plus the uncommitted
 MatroskaSkipper work. It covers bugs, UX, Android TV, visual design, simpler code and React
@@ -8,17 +10,18 @@ Compiler. Each item was found by one reviewer, then **re-checked by a second rev
 disprove it**. Where they disagreed, the second verdict stands. Items found wrong are kept under
 "Already ruled out" so nobody looks again.
 
-**You don't need to re-research anything here.** The file:line, evidence and fix in each row are
-the second reviewer's. Line numbers drift as code changes, so if one doesn't match, find the code
-by the function or variable name in the Evidence column.
+The file:line, evidence and fix in each row are the second reviewer's, as of the review. Line
+numbers have drifted; find code by the function or variable name in the Evidence column.
 
 ## How to work this tracker
 
-1. Take the first `TODO` in **Order of work** below. All owner decisions are made (see below).
+1. What is left is RC-4 to RC-6. All owner decisions are made (see below).
 2. Set its Status to `DOING`, apply the fix in the row, and keep the diff small.
 3. Logic changes leave one small test, in the style the repo already uses: jest in `__tests__/`
-   or a JVM test in `android/app/src/test/`. Run `npx tsc --noEmit`, `npx eslint src --quiet`,
-   `npx jest`, and `cd android && ./gradlew testDebugUnitTest` for Kotlin changes.
+   or a JVM test in `android/app/src/test/`. Run `npx tsc --noEmit`, `npx eslint .`,
+   `npx jest --ci`, and for Kotlin changes, from `android/`,
+   `./gradlew :app:testDebugUnitTest :react-native-simple-thumbnail:testDebugUnitTest` (the
+   unscoped task also runs third-party tests that fail).
 4. Commit per AGENTS.md (`fix(scope): …`), on `main`, staging files by name. No Claude
    co-author trailer.
 5. Set Status to `DONE <short sha>` in the same commit. If a fix turns out wrong or not worth it,
@@ -44,7 +47,8 @@ Status values: `TODO` · `DOING` · `DONE <sha>` · `ASK` (owner decides) · `WO
 
 ## Order of work
 
-Highest value per effort first. IDs link to the tables below.
+This order is finished apart from the React Compiler steps in item 7. IDs link to the tables
+below.
 
 1. **Quick correctness fixes (all S):** PL-2, PL-9, PL-12, SB-1 + SB-2 (one shared time parser; same as CM-N1),
    SB-5, SB-6, SB-11, SB-15, LB-1, LB-2 (also fixes LB-N1), LB-8, LB-10, LB-14, LB-20 (also fixes LB-N4),
@@ -239,7 +243,7 @@ were clean on 2026-11-19.
 
 ## React Compiler (RC)
 
-Status: `TODO`
+Status: RC-1 to RC-3 done; RC-4 to RC-6 `TODO`
 
 **Verdict: go, in stages.** React Compiler 1.0.0 (stable, Oct 2025) was run over every file in
 `src/` with Glide's real Babel setup (scratch run, repo untouched).

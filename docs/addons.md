@@ -22,7 +22,8 @@ service someone else runs. Depending on what that addon offers, Glide gains one 
 
 The addons use the open format Stremio made for its own app ("Stremio addons"). Glide only reads
 that format; it doesn't use Stremio's app, account or servers. **Glide ships with no addons,
-suggests none and lists none.** Without addons, Glide looks and behaves exactly as today.
+suggests none and lists none.** Without addons there are no rows, sources or addon subtitles
+(the Discover tab still shows unless switched off, decision 11).
 
 Glide already is an external player for Stremio (`VideoPlayerActivity.kt`: the MX Player / VLC
 contract). Stremio users who picked Glide as their player keep that; this feature is separate and
@@ -32,7 +33,7 @@ doesn't touch it.
 
 Stremio's account exists to sync the addon list, library and watch progress between devices. For
 Glide, an account would mean running a server holding every user's addon links, which often
-contain their passwords or keys for other services (section 6.4). That is a cost, a security
+contain their passwords or keys for other services (section 7.4). That is a cost, a security
 liability, a Data safety entry and a Play review flag, for a benefit we can get without it:
 
 - **Phone → TV:** the TV shows a QR code; the phone sends the addon link over home Wi-Fi straight
@@ -66,7 +67,7 @@ Status: **confirmed by the owner 2026-11-23** (questions asked one by one; answe
    Risk accepted: a reviewer opening that screen sees the name (section 7.1).
 5. **No account** (section 1).
 6. **Addon links are secrets**: encrypted on the device with the Android Keystore (the same
-   `Secrets` already used for SMB passwords, `smb/Smb.kt`), never logged, never sent to Glide's
+   `Secrets` used for SMB passwords, `android/app/src/main/java/com/glide/app/Secrets.kt`), never logged, never sent to Glide's
    proxy or crash reports, shown only as their host name.
 7. **Glide identifies itself honestly**: requests send `User-Agent: Glide/<version> (Android)`.
    Never pretend to be Stremio.
@@ -81,23 +82,26 @@ Status: **confirmed by the owner 2026-11-23** (questions asked one by one; answe
 9. **No WebView.** Addon setup pages open in the user's browser.
 10. **Phones and TV both get it.** D-pad usable everywhere (AGENTS.md "Android TV"); touch-only
     parts hidden with `IS_TV`.
-11. **Discover is a tab only once an installed, switched-on addon offers at least one row**;
-    otherwise there's no tab and phones look exactly as today.
+11. **Discover is a tab from the first run**, unless switched off with "Show Discover" in
+    Settings › Addons (`showDiscover`, on by default; changed in `5305350` from "only once an addon
+    offers a row"). TV Search uses addon search only when an addon offers a row
+    (`discoverShown()`).
 12. **Glide adds no metadata of its own to Discover.** It does not use its OMDB proxy to list or
     search films for addons. Titles come only from the user's addons. (Keeps Glide neutral, and
     keeps our proxy bill out of it.)
 13. **First release includes** (owner, 2026-11-23): subtitles from addons for local/SMB/Telegram
     films too (8.3), **live TV channels** (`tv` type, no programme guide; 8.6), and **phone → TV
-    by QR** (9.3). **Not now:** recap on addon plays, library/calendar, Trakt, auto-sync and
-    haptics on streams (section 8).
+    by QR** (9.3). **Not now:** recap on addon plays, library/calendar, Trakt and haptics on
+    streams (section 8). (Subtitle auto-sync on streams was also "not now"; it has since been
+    built, `d288a89`, `ba8a055`.)
 14. **Release: together with other features** in the next version (owner, 2026-11-23), not alone.
     Risk accepted: a Play rejection over addons holds back the rest of that release; be ready to
     ship a quick follow-up without addons if that happens (keep addons behind one flag,
     `ADDONS_ENABLED` in `src/utils/constants.ts`, so it can be switched off in a build).
 15. **Data safety: declare it** (owner, 2026-11-23): search words and opened titles sent to addons
     are declared as collected, for app functionality, not shared, not stored by Glide (7.1).
-16. **Discover is its own tab** (owner, 2026-11-23), between Recents and Music, only when rows exist
-    (decision 11).
+16. **Discover is its own tab** (owner, 2026-11-23), between Recents and Music; when it shows is
+    decision 11.
 
 ---
 
@@ -268,8 +272,8 @@ interface InstalledAddon {
 }
 ```
 
-- `Secrets.encrypt`/`decrypt` already exist natively (`smb/Smb.kt`, exposed as `SmbModule.encrypt`);
-  move `Secrets` to a shared place (`com.glide.app.Secrets`) and expose `GlideSecrets.encrypt/decrypt`.
+- `Secrets` is in `android/app/src/main/java/com/glide/app/Secrets.kt`, exposed to JS as
+  `GlideSecrets.encrypt/decrypt`.
   A link that can't be decrypted (data restored onto another phone) → the addon shows "Add it
   again" and stays off.
 - Decrypted links live in memory only, for the session.
@@ -287,6 +291,9 @@ Same rules as Stremio's own client (stremio-core):
   **Catalogues are never filtered by prefix.**
 - **Rows:** every enabled catalogue without a required `extra`, addons in user order, catalogues
   in manifest order, minus `hiddenRows`.
+- **A dead addon is skipped for 10 minutes:** after a network error or timeout on a catalogue page,
+  its pages fail at once without being asked (in memory; Retry skips the wait; `FAIL_MS` in
+  `AddonService.ts`). A failed daily manifest refresh also waits 10 minutes. Sources are still asked.
 - **Search:** every catalogue with a `search` extra; one row per catalogue (S4c), addons in order.
   Search-only catalogues (`search` required) appear only there.
 - **Title details:** ask, **in user order**, each addon that handles `meta` for (type, id); the
@@ -309,6 +316,8 @@ Same rules as Stremio's own client (stremio-core):
 
 ### 5.5 Sources list
 
+> **Replaced in part.** Source order and ranking: `reports/link-check-plan-2026-12-19.md` §2 and `reports/plan-2026-12-17.md` §C; the screen is `SourceSheet.tsx`.
+
 1. Drop: no `url` and no `externalUrl`; `url` not http/https; duplicates (same url).
 2. Group by addon (user order). Within an addon keep its order (addons sort best-first).
 3. Show per source: first line of `name` as quality (`4K`, `1080p` …; if none, "Source"), then
@@ -325,13 +334,16 @@ Same rules as Stremio's own client (stremio-core):
   max body 5 MB, `AbortController` on screen exit.
 - Retry once on network error or 5xx/429 after 1 s; never on 4xx.
 - Cache in memory: catalogue pages and metas for `cacheMaxAge` (default 1 h, min 5 min, max 24 h);
-  manifests in MMKV (5.2). **Streams are never cached** (debrid links expire).
+  manifests in MMKV (5.2). Stream requests are not HTTP-cached (debrid links expire), but each
+  title's source answers are kept 10 minutes in memory (`KEEP_ANSWERS_MS` in `SourceSheet.tsx`).
 - Errors per addon never break a screen: the row/addon shows its own small error (S6b).
 - Never log a full addon URL; log `host` + path after the config prefix.
 
 ---
 
 ## 6. Screens (final)
+
+> **Design of 2026-11-23, replaced in part.** Source list, order and ranking (S5, S6, S6b, S9): `reports/link-check-plan-2026-12-19.md` §2, `reports/plan-2026-12-17.md` §C and `SourceSheet.tsx` (phones list a film's sources under Play; TV uses a side panel). Discover tab: decision 11.
 
 Every screen uses the shared primitives in `src/components/ui` (`ListGroup`, `ListRow`, `Switch`,
 `Chip`, `Sheet`, `Button`, `Card`, `SectionLabel`) and the theme in `src/theme`. Posters 2:3
@@ -405,7 +417,7 @@ by someone who knows Play policy is worth it.
 ### 7.3 Addons themselves
 
 - Down, slow, rate-limited, Cloudflare challenges (HTML instead of JSON): treat any non-JSON or
-  non-2xx as "didn't answer" (S6b).
+  non-2xx as "didn't answer" (S6b). A dead addon's catalogue pages are skipped for 10 minutes (5.3).
 - Some refuse unknown clients (Comet 403 unconfigured). Nothing to do; show "didn't answer".
 - Debrid placeholders (4.1). Expired links on resume (8.4: never replay a stored source URL).
 - Huge catalogues / huge images: paging caps (5.4); images sized by the list, never full-res.
@@ -484,8 +496,8 @@ pick the same `bingeGroup` (else same addon + quality, else show S6 when the epi
   stream that means downloading the film. Off, as for all streams.
 - **Recap:** off for streams today (`usePlayerRecap.ts`: `isNetworkStream` → not eligible). It
   only needs subtitle cues + an IMDb id, so it **could** work with addon subtitles: later.
-- **Auto-sync of subtitles:** reads audio from local files only. Manual sync and "pick a line"
-  work.
+- **Auto-sync of subtitles** is not off: on streams it uses the built-in subtitle or the audio the
+  player plays (`useSubtitleAutoSync.ts`; `d288a89`, `ba8a055`). Manual sync and "pick a line" work.
 - Bookmarks/chapters: as for other streams.
 
 ### 8.6 Live TV channels (`tv` type)
@@ -511,6 +523,8 @@ pick the same `bingeGroup` (else same addon + quality, else show S6 when the epi
 ---
 
 ## 9. Code plan
+
+> **History** (9.1–9.3 are built; the code differs in places). 9.4's test tools are still usable.
 
 ### 9.1 New files (JS)
 
@@ -578,6 +592,8 @@ link or 5 minutes or leaving the screen. QR drawn with an existing dependency if
 
 ## 10. Steps (sessions)
 
+> **History.** Built; Session 8 was skipped. Current work: `docs/status.md`.
+
 Each session ends with: `npx tsc --noEmit`, `npx jest`, `./gradlew assembleDebug` (when native
 changed). Device checks are batched into the device sessions. Commit per session on `main`
 (AGENTS.md format, no Claude trailer).
@@ -636,6 +652,8 @@ never (needs a YouTube extractor; against YouTube terms).
 
 ## 11. Open questions
 
+> **History.** All answered.
+
 Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
 
 1. ~~Check in Session 6b: what the player does with a live HLS today (8.6).~~ Answered in
@@ -680,6 +698,8 @@ Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
 
 ## 12. Owner to-do
 
+> **History.** Current work: `docs/status.md`.
+
 - [x] Confirm section 2 decisions (2026-11-23).
 - [x] Confirm "no accounts" (section 1) (2026-11-23).
 - [ ] Have one or two of your own addon links ready for Session 8 (e.g. a media-server bridge or
@@ -689,6 +709,8 @@ Owner questions: all answered 2026-11-23 (section 2). Left for the sessions:
 ---
 
 ## 13. Status
+
+> **History**, except the Play plan, owner decisions and release checklist at the end. Old entries are as written: the Discover tab rule is now decision 11, addons ship in 4.0.0 (`release-notes/4.0.0.txt`; 3.3.0 shipped with them switched off), and `glide-play-screenshots` is a folder on the owner's Desktop, not in the repo. Current work: `docs/status.md`.
 
 **2026-11-23: research done, design final, plan written.** Nothing built yet.
 
@@ -1106,7 +1128,7 @@ and Network Abuse), 9859654 (Managed publishing), 9859655 (content rating), 1078
 safety), 9899234 (enforcement), 14151465 (production access); blog.stremio.com/were-back-on-google-play/.
 
 **Owner decisions on that plan (2026-12-01):**
-- Nothing goes to Play until production access is approved. Then addons ship with the bug fixes
+- Nothing goes to Play until production access is approved (it was: owner, 2026-12-22). Then addons ship with the bug fixes
   in one full release (4.0.0). No OTA switching-on.
 - Live TV ships in that release. If Play rejects the update over it, take live TV out of the
   Play build and send it again.
@@ -1117,9 +1139,10 @@ safety), 9899234 (enforcement), 14151465 (production access); blog.stremio.com/w
 
 **Play release checklist for the addons release (owner + agent, on the day):**
 1. Agent: copyright contact (glidemediaplayer@gmail.com) in Settings › About and on
-   `docs/privacy.html`; push the privacy page.
+   `docs/privacy.html`; push the privacy page. (2026-12-22: the address is under Contact on
+   `docs/privacy.html`; Settings › About is not done.)
 2. Owner, Play Console: turn on Managed publishing first.
-3. Owner: store listing from `glide-play-screenshots/store-listing.txt` (with the disclaimer
+3. Owner: store listing from `glide-play-screenshots/store-listing.txt` (on the owner's Desktop, with the disclaimer
    paragraph and the copyright email); screenshots Blender films only.
 4. Owner: Data safety and content rating, answers in the Session 9 status entry above.
 5. Upload the build (tag), then "Send for review" once for all of it.

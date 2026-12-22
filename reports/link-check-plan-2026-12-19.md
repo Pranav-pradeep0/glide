@@ -3,6 +3,9 @@
 Replaces reports/plan-2026-12-17.md §B, §C and §D where they differ. Owner asked: rebuild it natively,
 absolute performance, no patching, every past finding used.
 
+> Built. §4 says what changed on the way: 3 checks at once on low-memory devices (not 2), and the same file
+> from two addons is checked for each (not once). §4 wins over §2.
+
 ## 1. What the data says (sources: trace logs, ux-overhaul §9, plan 12-17, git history)
 - Checking is worth it: of 353 checks on 12-16, 76 dead + 19 refused (27%) — those would have cost a
   failed start (~15 s on the TV) each. No other app checks (Stremio, Nuvio, Umbrella sort by label and

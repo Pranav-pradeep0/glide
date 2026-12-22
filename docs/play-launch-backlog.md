@@ -7,7 +7,8 @@ RN layer, competitor gap). Line numbers are from that date; re-check before edit
 - Distribution: Google Play only for installs. Each tag still makes a GitHub Release in this repo
   (renamed `glide-public` → `glide` 2026-10-21), carrying the changelog plus the **Play-signed universal APK**
   downloaded from Play. One key: Google-generated app signing key + a new upload key in GitHub secrets.
-- Self-updater: removed (`c68a856`). No flavor split.
+- Self-updater: removed (`c68a856`). No flavor split in the code today; a second GitHub flavor was
+  decided 2026-11-25, not yet built (`docs/after-addons.md` §1).
 - v2.5.0 testers (old `glide-key`) uninstall once. Owner deleted the old `glide-ai-proxy` Worker
   2026-10-20, so their Recap is offline. The Worker is now `glide-proxy`
   (`https://glide-proxy.glidemediaplayer.workers.dev`, repo variable `AI_PROXY_URL` set).
@@ -16,6 +17,9 @@ RN layer, competitor gap). Line numbers are from that date; re-check before edit
 
 ## RESUME HERE (state at 2026-12-10)
 
+> **Old state.** Production access has since been granted (owner, 2026-12-22). Current state:
+> `docs/status.md`.
+
 - 3.3.0 tagged 2026-12-10 with `ADDONS_ENABLED = false` (main switched back on right after).
   The AAB is the tag run's workflow artifact; the owner uploads it to Closed testing from the
   phone with `release-notes/3.3.0.txt`. Production access not applied for yet: let testers use
@@ -23,6 +27,8 @@ RN layer, competitor gap). Line numbers are from that date; re-check before edit
   drafted answers (dates, tester count, real feedback; no addons).
 
 ## Earlier plan (state at 2026-12-01)
+
+> **History.** Current work: `docs/status.md`.
 
 Order of next tasks (owner agreed 2026-12-01):
 1. **Tester feedback (from 2026-12-02).** Owner asks testers what is broken or annoying; agent
@@ -44,6 +50,8 @@ sign-in screen. All on main, not pushed.
 
 ## State at 2026-11-25
 
+> **History.** Current work: `docs/status.md`.
+
 - **2026-11-26: production access refused** ("testers not engaged", "act on feedback through
   updates"). Likely cause: opt-ins 11-11 but no new build until 3.2.0/3.2.1 on 11-22/23.
   New 14 days from 11-26 → re-apply **≥ 2026-12-10**. Meanwhile: testers open Glide every few
@@ -56,6 +64,8 @@ sign-in screen. All on main, not pushed.
   build with donations and P2P sources). It reverses "Play only, no flavor split" above.
 
 ## State at 2026-11-13
+
+> **History.** Current work: `docs/status.md`.
 
 - 3.1.1 is in Closed testing: 12 testers opted in since 2026-11-11; apply for production
   ~2026-11-25 (owner adds 2-3 spare testers so one drop-out doesn't reset the 14 days).
@@ -71,6 +81,8 @@ sign-in screen. All on main, not pushed.
 
 ## State at end of 2026-10-23
 
+> **History.** Current work: `docs/status.md`.
+
 - v2.6.0: version bumped, pushed, tagged. CI keeps the AAB as a workflow artifact (no
   `PLAY_SERVICE_ACCOUNT_JSON` yet): upload it to Closed testing by hand. `PLAY_RELEASE_STATUS=draft` set.
 - Store listing done: 7 captioned screenshots, feature graphic, 512 icon, text (owner's Desktop
@@ -85,6 +97,8 @@ sign-in screen. All on main, not pushed.
 - Old keys revoked (owner, confirmed 2026-11-13). Still open: Console forms (Data safety, permissions).
 
 ## State at end of 2026-10-22
+
+> **History.** Its push and tag tasks are done (`v3.3.0` is tagged).
 
 **Not pushed:** ~30 local commits (2026-10-22 work below + another session's haptics commits).
 Push only on the owner's go-ahead.
@@ -117,6 +131,8 @@ with `.nomedia` + rescan, use Blender open movies); first tag needs `release-not
 
 ## State at end of 2026-10-21
 
+> **History.** Its push and release tasks under "Next" are done (`v3.3.0` is tagged).
+
 Pushed to origin/main 2026-10-21 on the owner's go-ahead. Done that day:
 - D4 finished: navigation 7.5 (69f1fa7), safe-area 5.10.1, flash-list 2.3.3, Kotlin 2.4.21 +
   ACRA 5.14.2 (74af186; Gradle Metaspace raised to 1 GB for the Kotlin 2.4 plugin).
@@ -147,7 +163,7 @@ Next:
   may call native code the live app lacks.
 - Fix on main first; `release/X.Y` branch from tag `vX.Y.Z`; cherry-pick the fix.
 - JS-only guard: `git diff --name-only vX.Y.Z..release/X.Y -- android libs package.json
-  package-lock.json app.json` must be empty. `.env` changes are native too (baked into BuildConfig).
+  package-lock.json app.json react-native.config.js` must be empty. `.env` changes are native too (baked into BuildConfig).
 - Release only to the current Play version (`release-bundle --app-version X.Y.Z`), small rollout,
   then 100%. Older versions update through Play. Stallion drops a bundle on any versionName change
   (`validateAppVersion` → `fallbackProd`). Auto-rollback only covers crashes before mount; later
@@ -157,12 +173,14 @@ Next:
   tsc/jest, signed `publish-bundle`, tag `ota/X.Y.Z.N`), then the printed `release-bundle` and
   `update-release --rollout-percent` commands. The app applies a bundle on its second launch.
 
+> **History** from here to the end of this section (the OTA plan above is current).
+
 Done 2026-10-20 outside the code: Worker `glide-proxy` live (old glide-ai-proxy deleted),
 new Groq/SubDL/OMDb keys, SubDL key stripped from download links. Stallion moved to a new
 account (glidemediaplayer@gmail.com): GitHub secrets STALLION_PROJECT_ID / STALLION_APP_TOKEN
 and .env updated; bundle path glide-media-player/glide-media-player/glide-media-player-bucket.
 OTA bundles must be signed (public key in res/values/stallion.xml). Secrets backup:
-C:UsersPranavDesktopGlide-secrets-backup.txt.
+C:\Users\Pranav\Desktop\Glide-secrets-backup.txt.
 
 Done 2026-10-21: upload key `Desktop\Glide-secrets\glide-upload.p12` (alias `upload`) + 4 ANDROID_*
 secrets; `npx stallion login`; Stallion key pair backed up in `Desktop\Glide-secrets\stallion-keys`
@@ -173,6 +191,8 @@ account JSON; `PLAY_RELEASE_STATUS=draft`; 12 testers; Console forms (Data
 safety adds Crash logs, Diagnostics, Email address — optional).
 
 ## A. Play blockers (code)
+
+> **History.** Done.
 
 All done 2026-10-19. Not yet run for real: the tag job (no tag cut since), the Play upload (no
 `PLAY_SERVICE_ACCOUNT_JSON` yet), and the Worker changes (not deployed). Follow-ups:
@@ -202,6 +222,8 @@ All done 2026-10-19. Not yet run for real: the tag job (no tag cut since), the P
 - [x] **A8** Comments fixed.
 
 ## B. Bugs — playback engine (`android/.../player/GlidePlayerView.kt` unless noted)
+
+> **History.** Audit of 2026-10-19, fixed 2026-10-20.
 
 Done 2026-10-20 (B4 in-app half only; ALAC still pending): B4 0db6de7, B5 69b2a64 (+manifest MIME filter),
 B6 f8e1078, B8 e92c6e2, B9 d72ec9b, B10 99d0818 (own prefs file), API_LEVEL 17 a91fec3. All need a device check.
@@ -233,6 +255,8 @@ no difference on this phone (p95 staleness 10 ms either way), not changed. Hapti
 
 ## C. Bugs — RN layer
 
+> **History.** Audit of 2026-10-19, fixed 2026-10-20.
+
 Done 2026-10-20: C1 7e2f5b7, C2 c8e0a56 ("Share details"), C3 de2f05f, C4 0ebe120, C5 2bf5f75, C6 92e0d8c,
 C7 3553d6d, C8 db356fb. Left: Recents `isHydrated` loader branch and `LyricsService.clearCache` are dead too.
 
@@ -251,6 +275,8 @@ C7 3553d6d, C8 db356fb. Left: Recents `isHydrated` loader branch and `LyricsServ
 
 ## D. Before launch
 
+> **History.** Done.
+
 Done 2026-10-20: D1 b7c086b (ACRA mail+dialog, opt-in toggle; report address is the git email — swap for a support address), D2 65f9742 891df14
 (player GlyphButtons still 40 dp: tools row needs a rework), D3 4c48d49 (PiP + library Back fixes). B11 measured: once per file,
 3–12 s, ~0.8 core, ≤3 late frames — no change. Also 7403b4d (B4 Retry), 669bd82 (error card z-order), 0b97274 (Recents dup).
@@ -263,6 +289,8 @@ Done 2026-10-20: D1 b7c086b (ACRA mail+dialog, opt-in toggle; report address is 
       navigation 7.5, safe-area 5.10.1, flash-list 2.3.3. Skip feather icons 14 (unreviewed major).
 
 ## E. Owner tasks (not code)
+
+> **History.** The boxes were not kept up to date. Current work: `docs/status.md`.
 
 - [ ] Play account verification → create app (Google-generated signing key), choose store name
       (shortlist: Sonder, Velvet; "Glide" collides with Glide video messenger).
@@ -282,6 +310,8 @@ Recap tap), Stallion (ANDROID_ID, device/OS/locale/timezone, events, crash trace
 contacts, accounts, or media upload.
 
 ## F. After launch — features
+
+> **Wish list of 2026-10-20.** Since built: the Android TV version and SMB shares.
 
 Later (owner, 2026-10-20): player tools row rework so GlyphButtons reach 48 dp (D2 follow-up); Android TV version —
 plan in depth before starting (needs D-pad player, focus on every list, TV manifest back, SMB/USB sources).

@@ -1,0 +1,11 @@
+{
+  "enabledPlugins": {
+    "ponytail@ponytail": false,
+    "typescript-lsp@claude-plugins-official": false,
+    "context7@claude-plugins-official": false
+  },
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  }
+}

@@ -13,6 +13,11 @@ two research reports (read them for evidence; this file is the plan):
 Addons are not released yet (`docs/addons.md` §13; planned for 4.0.0). Phase 1 below lands
 before that release.
 
+**How to read this file.** Rules that hold now: §1 (with its notes), §2, the lists rule in §9
+(2026-12-08, as amended 2026-12-09), the §12 rule, the TV focus and wording rules in §12.8, and §12.10.
+§9 is a dated log. Current work: `docs/status.md`. Link checking and Recommended are defined by
+`reports/link-check-plan-2026-12-19.md`, then `reports/plan-2026-12-17.md`.
+
 ---
 
 ## 1. Decisions (owner, 2026-12-03) — reopen only with the owner
@@ -30,9 +35,10 @@ before that release.
    10-bit, HDR, DV, Atmos are badges on a card, never separate groups.
 5. **Ranking is a fixed order of checks, not a hidden points score**, so the "why this one" line
    is always true. Details in §4.
-6. **"Last used" is a bonus earned by a real success**, lost on one failure. Details in §5.
+6. **"Last used" is a bonus earned by a real success**, lost on one failure (since 2026-12-07
+   failures aren't stored, see §5). Details in §5.
 7. **Fallback is automatic before and at the start of playback; mid-film it asks.** Details in §6.
-8. **Keep the first version small.** Ranking + play record + fallback + the 10-second speed check
+8. **Keep the first version small.** (The 10-second speed check now only logs.) Ranking + play record + fallback + the 10-second speed check
    + the "keeps buffering" prompt. **Deferred** until device testing shows slow links are common:
    speed-probing 2–3 links in parallel before play, and remembering each server's speed.
 9. **Subtitle auto-sync on addon plays**: first align to the video's own embedded subtitle track
@@ -50,13 +56,12 @@ before that release.
 ## 2. Rules every session follows
 
 - AGENTS.md: every UI change works with a TV remote (D-pad reachable, visible focus; use
-  `src/components/ui` primitives). Touch-only things hidden on TV with `IS_TV`. Never branch TV
-  behaviour on screen size. Phones behave as before **except** where §1 or a session says so.
+  `src/components/ui` primitives). Touch-only things hidden on TV with `IS_TV`. Never use
+  screen size to tell a TV from a phone. Phones behave as before **except** where §1 or a session says so.
 - Fix root causes, no workarounds. Verification by script, not by eye (logcat lines,
   `uiautomator dump`, jest). Don't open Glide or play video on the owner's TV over adb unless the
   owner asks in that session.
-- Each session ends with `npx tsc --noEmit`, `npx jest`, and `./gradlew assembleDebug` when native
-  changed. Commit per session on `main`, AGENTS.md format, **no Claude trailer**, stage files
+- Each session ends with the checks in AGENTS.md. Commit per session on `main`, AGENTS.md format, **no Claude trailer**, stage files
   explicitly (never `git add -A`; the owner keeps local edits like the `package.json` version).
 - User-facing text: plain words, no jargon ("decoder", "manifest", "bitrate" never appear).
   British spelling is already used in places; pick one per string and keep it consistent
@@ -68,6 +73,8 @@ before that release.
 ---
 
 ## 3. The sources list (title page Play, `SourceSheet`, TV side panel)
+
+> **Replaced** by `reports/link-check-plan-2026-12-19.md`, then `reports/plan-2026-12-17.md`. The list is now: Last played, Recommended (one row per quality), a filter chip row, one list. Kept for its reasons.
 
 - **Recommended** (top): at most **3 cards, one per quality level** the device plays well (e.g.
   best 4K, best 1080p, best 720p), each the top-ranked source of that level (§4). Ordered by the
@@ -85,6 +92,8 @@ before that release.
   sources for this" → **Manage addons** (the sheet already has it).
 
 ## 4. Ranking (pure code, `src/services/addons/`, jest-tested)
+
+> **Ranking order and fit replaced** by `reports/link-check-plan-2026-12-19.md`, then `reports/plan-2026-12-17.md`. §4.3 (parsing) still holds.
 
 ### 4.1 Step 1 — never auto-pick (still listed under All sources)
 
@@ -104,8 +113,8 @@ before that release.
    `Dual audio` count as a match).
 3. **Source type**: Remux > Blu-ray > WEB-DL > WEBRip > HDTV > unknown.
 4. **Size makes sense**: bitrate = size ÷ runtime (meta runtime, else episode runtime). Must be
-   under the user's size cap and under **~80% of the measured connection speed** (average of the
-   last plays' download rate, saved locally; none measured yet = skip this check). Among those,
+   under the user's size cap and at most **100% of the usual connection speed** (`HEADROOM = 1`
+   in `rank.ts`; the middle of the last plays' speeds, saved locally; none measured: 25 Mbps, 8 on mobile data). Among those,
    prefer the larger (better quality) one.
 5. **HDR fit**: HDR/DV first if the display supports it, else SDR first.
 6. **The addon's own order**, then the user's addon order (addons like Torrentio/AIOStreams
@@ -122,6 +131,8 @@ Torrentio, Comet, MediaFusion and AIOStreams labels; one jest table test per tag
 
 ### 4.4 Presets (Settings › Addons › "Picking a source")
 
+> **Not built.** Only Data saver and Recommended language exist (Settings › Addons).
+
 - **Best quality** (default) — highest level the device and connection handle.
 - **Balanced** — up to 1080p, up to ~10 GB per film.
 - **Data saver** — up to 720p.
@@ -130,22 +141,24 @@ Torrentio, Comet, MediaFusion and AIOStreams labels; one jest table test per tag
 
 ## 5. The play record (local, small)
 
+> **Changed 2026-12-07:** failures are not stored; a failed link is only skipped for 2 minutes. The rules below are corrected to match.
+
 Per play, store with the history entry: addon id, `bingeGroup`, release group, quality, and the
 outcome:
 
-- **Worked**: played more than 5 minutes.
-- **Failed**: error, no first frame within 15 s, fell below the needed speed in the first 10 s,
-  or the user switched source within ~2 minutes.
+- **Worked**: played 1 minute from where it started.
+- **Failed**: it did not start, or the user switched source within 2 minutes. Not stored.
 
-Rules: the "worked before" bonus (§4.2 check 1) needs a **Worked** record. One **Failed** removes
-the bonus and pushes that source down for this title. Repeated failures from the same addon or
-host push them down everywhere (cap the memory; forget after 30 days). If the last source is gone
+Rules: the "worked before" bonus (§4.2 check 1) needs a **Worked** record (kept 30 days). A
+**Failed** link is skipped for 2 minutes, then tested again before it can be picked. If the last source is gone
 from the list, use the closest match (same addon + release group + quality), else rank normally.
 
 ## 6. Fallback and slow links
 
-- **Before / at start** (automatic): if a source errors, isn't ready, shows no first frame within
-  **15 s**, or downloads slower than the video needs (+20% spare) during the **first 10 s**, play
+> **Partly replaced:** see the §9 log and `reports/link-check-plan-2026-12-19.md`, then `reports/plan-2026-12-17.md`. The error-card wording still holds.
+
+- **Before / at start** (automatic): if a source errors, isn't ready, sends under 512 KB in its first
+  **15 s** before the first frame (`GlidePlayerView.kt`; speed is only logged, it never switches), play
   the next ranked source, **keeping the position**. Show "That source didn't work (not ready yet).
   Trying the next one, 2 of 6" with **Cancel**. After 3 tries, stop and open the source list.
   Reuse the live-channel mechanism: `playerParams(..., fallback)` and `fallbackParams` in
@@ -165,8 +178,8 @@ from the list, use the closest match (same addon + release group + quality), els
 
 ## 7. Subtitle auto-sync on addon plays
 
-Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `SubtitleSyncModule.kt`,
-`useSubtitleAutoSync.ts`). Plan:
+**Built** (`41455b6`, `7e1772a`): auto-sync works on streams, addon plays and network shares too
+(`docs/addons.md` §8.5; `SubtitleSyncModule.kt`, `useSubtitleAutoSync.ts`). The plan it came from:
 
 1. **Embedded track first**: when the stream has an embedded text subtitle track, align the
    external (addon/online) subtitle to it by cue timing. No audio needed. Nuvio TV does this.
@@ -190,12 +203,16 @@ Today auto-sync reads audio from local files only (`docs/addons.md` §8.5; `Subt
 
 ## 9. Sessions
 
+> **History.** A dated log, except the lists rule under "Decided 2026-12-08"; "Next", "waiting" and "not yet" lines in it are old. Current work: `docs/status.md`.
+
 **Link check rebuilt natively (2026-12-19, plan parts 3, 4 and D; reports/link-check-plan-2026-12-19.md).**
 Native `LinkChecker.kt` (Media3 MetadataRetriever on the player's own path, decoder check on the exact
 tracks) replaced the JS 64 KB test; checks go row by row and stop at a working link; the source list
 never re-sorts; the device check is Media3's (the TV reads hdr=false, matching the owner). Owner on
 the TV: faster, focus stays put, Up lands on "All". Open: title page still blocks 0.3-0.4 s per result
 batch, player blocks up to 5 s after a start (profile next).
+
+> **Replaced.** This 2026-12-04 plan and the 2026-12-07 plan under it are old. Current work: `docs/status.md`.
 
 **Where we are and what's next (owner, 2026-12-04, end of the second TV session):**
 - Done: Phase 0's work (numbers in `docs/tv-low-memory.md` §7), Session 1's engine, Session 2
@@ -1212,6 +1229,7 @@ choice); still to do with the owner present.
     (de77c41). A scan of src found no other compiled case. TitleScreen is skipped by the compiler (an eslint-disable).
   - Seen, not fixed: Telegram's chat list reloads every few seconds behind the player; 4 s JS freeze as
     Thunderbolts started; addon subtitle requests time out at 10 s.
+  - (**Replaced** by `reports/link-check-plan-2026-12-19.md`, then `reports/plan-2026-12-17.md`.)
   - **Recommended: owner's decision (2026-12-16), phone and TV; build this, replacing the scoring and the old link test:**
     1. Read each source's label once (cache by stream); one ranking per change, shared by every consumer.
     2. One row per quality the device supports and the film has: 4K, 2K, 1080p, 720p, SD (this TV: 1080p, 720p, SD).
@@ -1264,6 +1282,8 @@ choice); still to do with the owner present.
   `reports/focus-map-2026-12-18.md` (end).
 
 ### Phase 0 — low-memory TV (before Phase 1)
+
+> **History (Phases 0 and 1).** Mostly built, with boxes left unticked; check the code before treating one as to-do. Names and numbers in the dated notes are of their day (`recommended` is now `recommendedPicks`; "5 minutes" and stored failures: see §5). Confirmed not built (2026-12-22), from §12 and Phase 2: marquee titles, `scripts/frame-stats.sh`, local profiles, the Watch Next row.
 
 Plan, causes, scripts and targets: `docs/tv-low-memory.md`. Glide lags on 1 GB TVs, and its
 memory gets Stremio killed during "Open with". Do these first.
@@ -1481,6 +1501,8 @@ Targets are proposals from the research, not industry standards:
 
 ## 11. Open questions (agent: proceed with the recommendation unless the owner says otherwise)
 
+> **Answered by later decisions** (presets were dropped in favour of Data saver). Kept for the record.
+
 1. Default preset — **Best quality** (recommended; device and connection checks keep it safe) or
    Balanced?
 2. Size cap for Balanced — **~10 GB per film** (recommended), scaled by runtime for episodes.
@@ -1625,6 +1647,8 @@ Motion today:
 
 ### 12.5 How to verify (by script)
 
+> `scripts/frame-stats.sh` was never written.
+
 - Jest: `marqueePlan` table (fits → no move; long → duration ≤ 5000; delay 1000); skeleton delay
   with Reanimated's jest utils (`withReanimatedTimer`, `getAnimatedStyle`): opacity 0 at 299 ms,
   shown after 300 ms, also with reduce motion on; `useLessMotion` truth table.
@@ -1668,18 +1692,22 @@ unfinished, and the wording reads as machine-written. One design session fixes t
 
 ### 12.8 The approved design board (owner, 2026-12-04) — build exactly this
 
-Board: https://claude.ai/artifact/N7PGTTCMgwBaGLYAAHnpzq (Claude Design canvas, owner-only;
+> **Spec, with later changes.** The dated "Built" and "check" notes under the parts are a log: the 64 KB link test, speed tests and their functions, the "50%" and "70%" fit and Data saver "on by default" are gone. Fit is 100% of the usual speed, Data saver starts off; link checking: `reports/link-check-plan-2026-12-19.md`, then `reports/plan-2026-12-17.md`.
+
+Board: https://claude.ai/artifact/N7PGTTCMgwBaGLYAAHnpzq (Claude Design canvas; open to anyone with the link on 2026-12-22;
 open the page named for each part, its grey note lists the rules). TV boards are 960×540 dp, phone
 390 wide (landscape player 844×390). Pictures are Blender open movies (CC BY), stand-ins for real
-artwork. The owner approved every page; the wording list (page 5) is **not** approved yet: use the
-board's strings, then review the full list with the owner before 4.0.0.
+artwork. The owner approved every page, and the wording list (page 5) on 2026-12-22, but is still
+unsure about a few of its entries (which ones is not recorded): use the board's strings, and ask
+about the doubtful ones before 4.0.0.
 
 **Rules that cover every part**
 - **TV focus, no outline** (replaces the 3 dp ring): the focused button, chip or list row turns
   solid white with black text, grows ~6% and lifts with a soft shadow; nothing else on screen is
   white, so primary buttons (Play) are grey until focused and a selected chip is grey with bold
-  text. Pictures (posters, episode stills): the focused one grows ~8%, the rest of its row dims to
-  half brightness, its title turns bold. One change in `Touchable` / the `ui` primitives.
+  text. As built, list rows turn white but don't grow or lift, and rows in Settings get a light fill.
+  Pictures (posters, episode stills): the focused one grows 12% (`ui/focus.ts`), while the
+  other pictures in picture rows darken under a black layer drawn natively (`TvRemoteModule.kt`), its title turns bold. One change in `Touchable` / the `ui` primitives.
 - **TV pages**: full-bleed backdrop (right ~80% of the screen) fading to black on the left and
   bottom; title 44 dp bold, a details line, plot (2–3 lines), then the buttons. No boxed picture.
 - **The Resume button** (the series page's, used everywhere a video can continue): one white pill;
@@ -1715,8 +1743,8 @@ board's strings, then review the full list with the owner before 4.0.0.
    page, the open panel covering its own items (elevation), Discover's Search cut off at open (the
    band above the rows is one plot line now; part 6 redoes it). Still to check: a phone, frame numbers.
 2. **Sources (Session 3)** (page 1). TV film page; "Choose a source" side panel: Recommended ×3,
-   then quality tabs (All / 4K / 1080p / 720p with counts, underline on the chosen one), then every
-   source by addon (small caps header with a count). **One row layout everywhere**: quality in a
+   then one filter chip row ("All addons ▾", then the qualities with counts), then every
+   source in one list, the addon named on each row's grey line (changed 2026-12-09). **One row layout everywhere**: quality in a
    fixed left column; features ("HDR · 5.1 · WEB-DL") over "addon · size" in the middle; on the
    right the reason as plain text with a small icon (★ Best quality, Last used, Fastest start) or
    the size. Flat list with thin inset dividers: no boxed rows, no outlined badges, no tag pills.
@@ -1980,9 +2008,10 @@ board's strings, then review the full list with the owner before 4.0.0.
     and mobile data are treated the same, link tests included; only Data saver changes it. Speed
     still does: each connection's usual speed is learned from real plays, and the pick is the best
     copy that plays smoothly at it (fast 5G may still get the 8.7 GB; weak mobile a smaller one).
-3. **Series page** (page 1b). Resume button + Save; Down → season chips and a row of episode
+3. **Series page** (page 1b). Resume button + Save; Down → seasons in a column at the left (changed 2026-12-09) and episode
    stills with the focused episode's description below; picking an episode opens the Sources
-   panel / sheet. Phone: one list, season chips beside "Episodes".
+   panel / sheet. Phone: one list, a "Season 1 ▾" button on the
+   Episodes line that opens the seasons (changed 2026-12-09).
 4. **Player messages** (page 2). Waiting screen = the film's picture darkened with what's loading,
    "Taking longer than expected" + All sources after 8 s; failed start: centred message, 5 s
    countdown, Play next / All sources; **frequent buffering**: corner card naming a smoother source
@@ -1993,9 +2022,9 @@ board's strings, then review the full list with the owner before 4.0.0.
    links, addons) starts playing and shows a corner card for ~8 s: "Resumed at 4:53", Start over,
    Recap (Recap only when one can be made; TV: Up reaches it). After a pause of 5+ min the same
    card returns.
-5. **Skip intro, Up next, Recap** (page 2b). Skip intro / Skip recap: one pill bottom right with a
-   line filling as the intro plays; TV: focused as it appears. Up next: next episode's still with
-   the countdown ring, name and length, Play now / Watch credits (TV: Play now focused). Recap:
+5. **Skip intro, Up next, Recap** (page 2b). Skip intro / Skip recap (changed 2026-12-09, board 2b v2):
+   a small dark card, white button + ✕; TV: focused as it appears. Up next: one slim row (still, "Next
+   episode in 8 s" / name, Play with the countdown ring, ✕). Recap:
    paused picture left, recap text right ("Previously on …", up to the position), AI note +
    Report, Resume button + Start over.
 6. **Discover and search (Session 4)** (page 3). TV: top band with the focused title (never
@@ -2071,7 +2100,7 @@ Cancel), the buffering prompt a corner card where Skip intro sits.
 **Owner's review, same day (changes §1.7):** switching by itself with no word first felt wrong.
 Now a failed start shows a notice first ("Selected source isn't ready yet" / "Playing the next
 best source in 5 s (source 2 of 3)", Play now / Choose a source), and Settings › Addons has "Try
-the next source by itself" (on: the 5 s countdown; off: "Play the next best source?" waits). No
+the next source by itself" (now named "Try the next source automatically"; on: the 5 s countdown; off: "Play the next best source?" waits). No
 notice after the switch. Resume from Recents / Continue watching no longer flashes the title page
 or the source list: a "Resuming {title}" screen (Cancel) until last time's source answers, then
 the player (with fallbacks); no such source: the list. Up next's episode gets fallbacks too
@@ -2094,22 +2123,22 @@ one commit each, phone and TV both checked before the next.
 `src/screens/addons/DiscoverScreen.tsx`). Today the phone hero has no timer, and the TV one is
 paused whenever focus is on Play/Details (`paused={zone !== 'top'}`, DiscoverScreen ~l.300),
 which is where focus lands on open, so it almost never moves.
-- Both: next title every 8 s (`NEXT_MS`), wraps from last to first; stops when Discover is not
+- Both: next title every 6 s (`NEXT_MS`), wraps from last to first; stops when Discover is not
   the visible screen or the app is in the background.
-- Phone: stops while a finger is on the hero; a swipe to a page restarts the 8 s count; stops
+- Phone: stops while a finger is on the hero; a swipe to a page restarts the 6 s count; stops
   while the hero is scrolled out of view.
 - TV: keeps moving while focus is on Play/Details or Search/chips; any key press restarts the
-  8 s count (so it never changes under a press); stops while focus is in the rows (`zone ===
+  6 s count (so it never changes under a press); stops while focus is in the rows (`zone ===
   'rows'`). Pressing OK on Play/Details acts on the title shown at that moment.
 - The dots (below) show the countdown, so a move is never a surprise.
 
 **2. Countdown dots** (replace `styles.dot`/`dotOn` and `tvDots`/`tvDot`). One shared component,
 react-native-svg + Reanimated (both installed), all animation on the UI thread; no JS work per
-frame. Sizes: TV dot 6 dp, slot 22 dp, path radius 8 dp; phone dot 4 dp, slot 16 dp, radius
-6 dp; stroke 1.5 dp, white, round caps. Dots white at 40% opacity; the lit dot 100%.
-- While a title shows (8 s): two short pieces (each ¾·r long, like a small slice of a pie) start
+frame. Sizes: TV dot 6 dp, slot 22 dp, path radius 8 dp; phone the same at 5/6 (dot 5 dp, slot
+about 18 dp); stroke 1.5 dp, white, round caps. Dots white at 40% opacity; the lit dot 100%.
+- While a title shows (6 s): two short pieces (each ¾·r long, like a small slice of a pie) start
   at the lit dot's left; one goes round over the top, one under, easing in and out
-  (cubic-bezier .45,0,.55,1), and meet at its right exactly when the 8 s end.
+  (cubic-bezier .45,0,.55,1), and meet at its right exactly when the 6 s end.
 - Hand-over (0.45 s): the joined piece runs straight through the middle into the next dot's left
   (cubic-bezier .45,0,.25,1), where it splits into two again. The new dot lights as it arrives;
   the old one fades back to 40%.
@@ -2161,17 +2190,20 @@ board file `tv-discover-wheel-level.dc.html`.
 ### 12.10 Smoothness rules for all new UI (from the TV jank work, docs/tv-low-memory.md §7)
 
 The TV (Android 9, 1 GB) is the limit: its render thread needs ~14 ms a frame already. Every new
-screen or animation follows these; measure on the TV when it is available (rowrun.sh / sum.py).
+screen or animation follows these; measure on the TV when it is available (rowrun.sh / sum.py in `reports/trace/frames-2026-12-10/`,
+on the owner's PC only, not in git).
 - Animations run on the UI thread only (Reanimated shared values, opacity/transform); no JS work
   or React re-render per frame. `ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS` is on (package.json).
 - Focus/dim state that changes on every key press: plain React state in a tiny store
   (`useSyncExternalStore`), in its own memoized component, so a move re-renders only the two items
-  that change (see the shade in `src/components/ui/index.tsx`). Don't put per-item animated
+  that change (see `useTvFocused` in `src/components/ui/index.tsx`; the darkening itself
+  is native, `TvRemoteModule.dim`). Don't put per-item animated
   mappers on every touchable; don't read settled animated values back into React.
 - Pictures are the big cost: never load/decode a large picture per key press. Wait for the
   selection to rest (0.7 s, `REST_MS`) before showing a backdrop; download on focus with
   `Image.prefetch` (disk only); fade the old one out at once; keep the decoded size small.
-- No live blur, no per-frame shadows: use a ready-made shadow image on TV. Prefer few layers;
+- No live blur, no per-frame shadows. A focused control uses `elevation` (`lift` in
+  `src/components/ui/index.tsx`); the ready-made shadow image planned for TV wasn't built. Prefer few layers;
   each full-screen dark layer or ~60 small ones costs ~3 ms a frame.
 - Lists draw ahead only 400 dp (`DRAW_AHEAD`); keep view counts low; memoize rows and cards.
 - Clip pictures with the tile's rounded clip (rounded pictures without the clip drew nothing on

@@ -1,7 +1,7 @@
 # Volume leveler
 
-Written for: the agent session that builds this, after `v2.6.0` is tagged (owner's call,
-2026-10-23). Build on `main`; it is a phone and TV feature.
+**Built** (`66f33b2`, `bdd3c60`); a phone and TV feature. This is the plan it was built from,
+kept for its reasons and targets.
 
 ## The problem
 

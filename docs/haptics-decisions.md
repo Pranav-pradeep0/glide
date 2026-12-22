@@ -1,12 +1,17 @@
 # Haptics engine — Phase 0 decisions
 
+**How to read.** A dated log: the newest entry wins. The live design is "Events (2026-10-22)", with
+strength from "Contrast (2026-10-21)" and onsets from "High band (2026-10-22)". Sections marked
+**Replaced** are kept for their measurements and reasons.
+
 **Measured:** 2026-10-11, Nothing Phone (2) `AIN065`, Android 16 (API 36).
 **Plan:** `docs/haptics-engine-plan.md`. This file is the Phase 0 exit.
 
 **How to repeat any of it:** Settings › tap *Version* seven times opens the Haptics Lab. Each
 test saves a CSV on the phone; `node scripts/haptics-lab.js pull` fetches them and
 `seams | calib | tap | motion <csv>` scores them. `history <seconds> <out.json>` is L6.
-`node scripts/haptics-lab.js check` tests the history parser.
+`node scripts/haptics-lab.js check` tests the history parser. The Lab, and the mark buttons over the
+video, exist only in `__DEV__` builds, on phones.
 
 ---
 
@@ -294,6 +299,8 @@ Still failing: haptics during speech from the bed. That is Phase 4.
 
 ## Phase 4 — Director (2026-10-16)
 
+> **Replaced** by "Events (2026-10-22)". Its Director rules now run only as the fallback when the model does not load.
+
 **Exit test.** JVM, no phone: `HapticFilmTest` decodes each film in `.haptics-fixtures/films/`
 (audio and subtitles taken from the phone's copies; not in git) with ffmpeg, as the phone hands it
 over, and scores Listener → Director. `HapticListenerTest.directedPassesTheClips` runs the same
@@ -339,6 +346,8 @@ frames; the Director takes ≤ 51 ms per update on a whole 2 h film, on the anal
   scenes feel tiring.
 
 ## Phase 5 — Meaning (2026-10-16)
+
+> **Replaced** by "Events (2026-10-22)". Kept for its reasons.
 
 **Exit test.** JVM: `HapticFilmTest` scores each film twice, audio only and with its SDH tags, and
 every score with tags must beat or match audio only and still meet the Phase 4 targets.
@@ -392,6 +401,8 @@ the same 160 hits as audio only.
 
 ## Sound first, SDH as an enhancer (2026-10-17)
 
+> **Partly replaced:** the rules for how tags shape the feel are now in "Events (2026-10-22)".
+
 "Play with haptics" starts at once. The SDH search (embedded tracks, files beside the video, then
 online) moved from the detail page into the player (`usePlayerTracks`) and runs in the background;
 its cues reach native whenever it finishes, and the performer re-directs the track already playing.
@@ -407,6 +418,8 @@ The picker sheet, the "Looking for subtitles" caption and "Play without them" ar
   `varint` error is the known junk after the last cluster, L2).
 
 ## Phase 6 — Presets (2026-10-17)
+
+> **Preset table replaced** by "Events (2026-10-22)". The strength slider still works as described, with the default from "Contrast (2026-10-21)".
 
 **Presets** (`HapticDirector.Preset`). Restraint is how close to the film's own loud moments a
 sound must be to be felt (the bed and hit ranges); contrast is how soft the softest felt hit may be
@@ -499,6 +512,8 @@ is, not what it is:
 
 ## Sound recognition, go/no-go (2026-10-19)
 
+> **Labels used as tags, and the music rules, are replaced** ("Moments", then "Events").
+
 **Test.** `scripts/haptics-yamnet.py` runs Google's YAMNet (`yamnet.tflite`, MediaPipe float32, 4.1 MB,
 Apache 2.0) over each film's mono 16 kHz audio, one 0.975 s window every 0.48 s, and saves the 521
 scores as `<name>.yamnet.npy`. Scored against the films' own SDH tags (±1.5 s); "false frames" is the
@@ -525,6 +540,8 @@ share of the whole film above the same threshold.
 Phone speed still to measure.
 
 ## Sound recognition, built (2026-10-19)
+
+> **Labels used as tags, and the music rules, are replaced** ("Moments", then "Events"). The model itself is still used.
 
 **Pipeline.** `HapticRecognizer` runs YAMNet beside the Listener in `HapticAnalysis`: the same mono
 mix, anti-aliased (4th-order, 7 kHz) and resampled to 16 kHz, a window every 0.48 s. `HapticSounds`
@@ -629,6 +646,8 @@ line counts as the film's first for the opening rule.
 
 ## Logos and texture (2026-10-20)
 
+> **Replaced** by "Events (2026-10-22)". The opening (logo) rule survives for the moment score's events.
+
 **Report:** Frankenstein's intro still vibrates; the final explosion feels flat, "linear, no texture".
 
 **Intro, measured on the phone's track.** Two causes. While the start is still being analysed no
@@ -727,6 +746,8 @@ felt are what the later layers must bring down without losing big cues.
 
 ## Two timescales (2026-10-20)
 
+> **Replaced** by "Events (2026-10-22)".
+
 Layer 3. The bed is judged against the film (its gate, as before) and against the last 3 s: it
 must rise `STEADY_DB` (4 dB) over the typical recent level, and is full `RISE_DB` (6 dB) past
 that; the film's loudest 1% (over the 99th percentile) stays felt however steady. The recent
@@ -755,6 +776,8 @@ coverage: their steady 2-6 s rumbles are felt for the first 2-3 s; the Listener'
 still checks it.
 
 ## Moments (2026-10-20)
+
+> **Director rules replaced** by "Events (2026-10-22)". The moment model is still used.
 
 Layer 2. `HapticSounds.moment`: logistic regression per 0.48 s YAMNet window over the logits of
 the `KEPT` classes' scores and five Listener features (bass against the film's 99th percentile, its
@@ -910,6 +933,8 @@ Creature attack 0.21 felt. Stranger Things' opening (16 s felt before the first 
 cold open's lab alarms and the creature, cue-tagged; the bench's opening counts it.
 
 ## Shape (2026-10-20)
+
+> **Replaced** by "Events (2026-10-22)". Under the motor's floor is still silence.
 
 Layer 4. The bench now scores what reaches the motor: the track at the default strength (slider
 0.6, 0.25 of full motion) through `HapticRenderer` and `HapticCalibration.DEFAULT`, which is the

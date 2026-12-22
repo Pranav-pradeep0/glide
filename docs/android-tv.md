@@ -1,7 +1,8 @@
 # Android TV
 
-Written for: the next agent session working on the TV version, and the owner. Start here.
-Started 2026-10-23 on branch `tv`; merged into `main` 2026-10-27, after 2.6.0.
+Written for: agent sessions working on the TV version, and the owner. The rules, build and test
+sections are current. **Phase 1** and the dated entries under **Status** are history. Open work is in
+`docs/status.md`. TV first shipped in 3.0.0.
 
 ## Decisions (owner, 2026-10-23) — do not reopen
 
@@ -11,37 +12,52 @@ Started 2026-10-23 on branch `tv`; merged into `main` 2026-10-27, after 2.6.0.
 - **Navigation is a left side rail** (M3 navigation rail / Android TV pattern), not tabs across the top.
 - **SMB / network shares are in.** Local storage, USB and SMB shares (the Network page on the
   rail).
+- **Addons are on TV too** (`docs/addons.md`): Discover on the rail, Settings › Addons, and adding a
+  link from a phone with a QR code. Its screens: `docs/ux-overhaul.md` §12.8 and §12.9.
 - **Testing:** the owner has an Android TV; first device test 2026-10-24.
 
 ## Where the code lives
 
 - On `main`, like the phone app. TV code is gated by `IS_TV`, so phones never reach it.
-- **The TV launcher entry is what makes the app appear on TVs and in Play for TVs.** Owner,
-  2026-10-27: it stays on `main`, so TV ships with the next release (2.7.0). The open items in
-  Status are to be fixed before that tag.
+- **The TV launcher entry (`LEANBACK_LAUNCHER`) is what makes the app appear on TVs and in Play for
+  TVs.** It stays on `main` (owner, 2026-10-27), so every release is a TV release.
 
 ## How TV code is written
 
 - **One flag:** `IS_TV` from `src/utils/tv.ts` (`Platform.isTV`, true when the device UI mode is
-  television). Branch on it; never on screen size. Phone behaviour must stay identical.
-- **Stock React Native, not react-native-tvos.** Stock RN 0.88 gives D-pad focus to `Pressable`,
-  reports `Platform.isTV`, and still honours `hasTVPreferredFocus` on Android (deprecated; it
-  requests focus when the prop is set, possibly before the view is on screen, so don't rely on it
-  alone). It has no `TVEventHandler` or `TVFocusGuideView`. Remote keys the player needs come from native code (`dispatchKeyEvent`
-  in the player activity, emitted to JS). Only switch to react-native-tvos if focus control turns
-  out to be unworkable — it is a fork of RN and would affect the phone build too.
+  television). Branch on it; never use screen size to tell a TV from a phone. Phone behaviour
+  must stay identical.
+- **React Native is react-native-tvos** (`package.json`, since 2026-12-18; phones run it too). The owner
+  approved the move on 2026-12-17: the earlier choice of stock React Native meant fixing focus after
+  Android had moved it, which caused loops and wrong landings.
+- **Focus is being moved to its `TVFocusGuideView`, area by area.** Until an area is moved,
+  `TvRemoteModule.kt` still handles its focus. Don't add new focus patches there: make the fix in the
+  move. Rules: `reports/plan-2026-12-17.md` §F. Steps and the owner's answers:
+  `reports/focus-map-2026-12-18.md` §4 and §5. State: `docs/status.md`.
+- **`hasTVPreferredFocus` is unproven** on the new architecture. `Touchable`'s `preferFocus` uses our
+  native module instead; test before switching.
+- **`TVFocusGuideView`: always set `autoFocus` together with `destinations`**; with `destinations`
+  alone it can crash under TalkBack.
 - **Focus is the TV equivalent of touch.** Every interactive element must be reachable with the
   D-pad and show a clear focus state. Put focus handling in the shared primitives
   (`src/components/ui/index.tsx`: Touchable and friends), not per screen.
+- **The focus look has no outline.** Buttons turn solid white with dark text and grow 6%; pictures
+  grow 12% while the other posters darken; rows turn white. Pictures and rows are drawn natively
+  (`TvRemoteModule.look` / `dim`), so they don't wait for JS; rows in Settings get a light fill.
+  Styles: `src/components/ui/focus.ts`.
+- **The rail** holds Search, Home, Recents, Discover, Network, Telegram (when available) and, at the
+  bottom, Settings. The Home route is still called `Folders` in code.
 - **10-foot UI:** larger type and spacing on TV, overscan-safe margins (about 48 dp horizontal,
-  27 dp vertical), landscape only.
-- **Back:** closes the topmost thing first (sheet, panel, overlay, controls), then goes to Videos
-  from another top-level destination, then exits from Videos.
+  27 dp vertical; the player's controls use 28 and 16), landscape only.
+- **Back:** closes the topmost thing first (sheet, panel, overlay, controls), then goes to the rail,
+  then to Home, then exits.
 - **No touch-only features on TV:** gestures, haptics, brightness, PiP, rotation lock, shake.
 - **Phone work reaches TV too.** Every phone change ships on TV, so a new button or screen must
   be D-pad reachable with a focus state, or hidden with `IS_TV`.
 
 ## Phase 1 — videos on TV (in progress, 2026-10-23)
+
+> **History.** Built and shipped in 3.0.0. The focus ring and rail described here were replaced.
 
 Built by four parallel agents, each owning separate files:
 
@@ -89,14 +105,17 @@ Results, open issues and the device checklist: see **Status** below.
 
 ## Testing
 
-- Build: from `android`, `./gradlew assembleRelease -PallowDebugSigning=true`
-  (debug-signed release build, same as phone testing).
+- Build: from `android`, `./gradlew assembleBench`. It makes "Glide Test" (`com.glide.player.test`),
+  optimised like the release build and installed beside the Play app; phone testing uses it too. It
+  also writes the diagnostics log (`src/utils/trace.ts`).
 - Connect the TV: Settings → Device preferences → About → press Build 7 times; then Developer
   options → USB / network debugging on. `adb connect <tv-ip>:5555` (older TVs) or Wireless
   debugging with a pairing code (Android 11+ TVs), like the phone.
-- Install: `adb -s <tv> install -r android/app/build/outputs/apk/release/app-release.apk`.
-- Without a TV: Android Studio's Android TV (1080p) emulator; the D-pad is on the emulator's
-  extended controls.
+- Install: `adb -s <tv> install -r android/app/build/outputs/apk/bench/app-bench.apk`.
+- No emulator: the owner decided on 2026-12-03 to test on the real TV, with them present.
+- Press keys with `adb shell input dpad keyevent KEYCODE_DPAD_DOWN`. A plain `input keyevent` arrives as
+  a keyboard, and Android then keeps arrows inside a focused text box (a false bug, 2026-12-10).
+  `--longpress` acts as a tap on Android 9, so holding OK needs the real remote.
 - Record the screen to review focus movement frame by frame: `adb shell screenrecord`, then
   ffmpeg to tile frames (worked well for the phone tab bar on 2026-10-22). Record to
   `/data/local/tmp`, not `/sdcard`: MediaStore indexes anything there and it shows up in Videos.
@@ -113,11 +132,13 @@ Results, open issues and the device checklist: see **Status** below.
 
 ## Status
 
+> The dated entries are a log: what they say about the focus ring, the rail and "Videos" was true
+> then. **Display modes** and **Known gaps** still hold. Current work: `docs/status.md`.
+
 **2026-10-23: Phase 1 written.** tsc clean, jest 33 suites pass. The
 TV APK builds (`assembleRelease -PallowDebugSigning=true`) and passes the CI "Verify Android TV
 compatibility" check locally. The worktree has its own `node_modules` (`npm ci`): the junction
-to `C:\glide
-ode_modules` broke Metro's bundle step.
+to `C:\glide\node_modules` broke Metro's bundle step.
 
 Built:
 - **Focus (changing, owner 2026-12-04):** the ring is being replaced by the approved no-outline
@@ -200,18 +221,15 @@ If they differ, the plane follows the display frame and only drops the crop: Aut
 could come back on TV.
 
 Known gaps:
-- PlayerDetail needs a TV layout (owner: "needs to be better").
+- PlayerDetail got its TV layout (ba77a51); the owner hasn't confirmed it.
 - After choosing a subtitle track, focus once went to the back arrow instead of the Subtitles
   button (choosing an audio track returns to Audio correctly); not reproduced cleanly.
 - Not yet tested on the device: remote media keys (11), Up next (12), sofa readability (13),
   phone regression (14).
-- Recap text doesn't scroll with the D-pad.
 - While Up next shows, the controls can't be reached (Back dismisses the card).
 - Back from an album lands focus where Android puts it, not on the folder you came from.
-- `hasTVPreferredFocus` reliability on the new architecture is unverified; if it fails, the first
-  D-pad press lands on the first focusable view.
 
-TV test checklist (2026-10-24):
+TV test checklist (2026-10-24; "Videos" is now Home, and holding OK also opens a video's options):
 1. Glide appears on the TV home screen with the banner (check the banner art).
 2. Onboarding: focus on Next; Left → Skip; slides have no haptics or music copy.
 3. "Allow access" works with the remote.

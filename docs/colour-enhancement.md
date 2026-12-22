@@ -10,12 +10,15 @@ History and root-cause write-ups are in git history (the deleted `player-engine-
 
 ## Using it
 
+**Phones only:** hidden on TV (reason in `docs/android-tv.md`, "Display modes").
+
 **Quick Settings → Colour enhancement.** It has an on/off switch, a strength slider from 0 to
 150%, and three presets: Subtle 50%, Natural 100%, Vivid 150%. The header's enhancement icon
 also toggles it.
 
-- **Switching it on or off reopens the video at the same position.** It takes about 0.5 s:
-  the frame processor is armed when the video is prepared.
+- **Switching it on reopens the video at the same position.** It takes about 0.5 s:
+  the frame processor is armed when the video is prepared. Once armed, an SDR video switches off and
+  on in place; an HDR video reopens each time (`setVideoEnhancement` in `GlidePlayerView.kt`).
 - **Strength applies live, with no reopen.** While paused, a change shows once playback
   resumes. media3's effects path does not redraw a paused frame, even after an in-place seek.
 - Settings last for the playback session, like the toggle always has.

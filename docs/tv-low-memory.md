@@ -1,5 +1,7 @@
 # Low-memory TVs (1 GB): lag, and the source app dying during "Open with"
 
+> **What is current:** §5 (the rules; built, `LowMemory.kt`) and §6.1-§6.4 (the tools, with the notes there). The rest is the 2026-12-03 investigation and the §7 log. Current work: `docs/status.md`.
+
 Written for: the agent sessions that do Phase 0 of `docs/ux-overhaul.md` §9, and the owner.
 Investigated 2026-12-03 at `2b6eeba` (code read only; nothing was run on any device).
 
@@ -12,6 +14,8 @@ stops.
 
 ## 1. Already done (don't redo)
 
+> Written before the fix. The app now has a low-memory mode (`LowMemory.kt`, §5).
+
 - `e444c4d` volume leveler gain curve every 8 samples, true-peak filter skipped when it can't
   limit (dropped frames 3.1% → 0.007% on this TV); seek bar and clock stand still while the
   controls are hidden; Quick Settings sleep countdown ticks only while open.
@@ -22,14 +26,15 @@ stops.
 - TV hides colour enhancement and display modes (`docs/android-tv.md`, "Display modes"): no GL
   video path on TV.
 - Still open elsewhere: `production-hardening-master-tracker.md` §9.1 (`pss=488MB rss=627MB`
-  on a phone video process before a kill: "worth watching memory"), §11.5 (enhancement's
-  software-decode defect; hidden on TV, so not this bug).
+  on a phone video process before a kill: "worth watching memory").
 
 Nothing in the app checks `isLowRamDevice()`, total RAM or `onTrimMemory` (grep: only
 `GlidePlayerView.kt:1100` reads `memoryClass`). No `largeHeap` (keep it that way: a bigger heap
 means more pressure on the other apps).
 
 ## 2. Why Stremio gets killed
+
+> Written before the fix. Now: a gone source app shows "{App} closed", and low-memory mode clears the image cache and shrinks the loopback buffer.
 
 How the hand-off works:
 - Stremio sends a `http://127.0.0.1:11470/...` link to `VideoPlayerActivity`
@@ -133,14 +138,15 @@ exist; library scan after onboarding), TDLib starts only when Telegram is opened
      min/max buffer (media3 play 2.5 s, rebuffer 5 s kept). Other links keep the quarter-heap
      rule.
    - Credits: no frame reading (chapter names still used). Up next falls back to the end.
-   - Thumbnails: native executor 1 thread, `ThumbnailService` 1 worker; no new work starts while
-     the player is open (queued, resumes on close).
+   - Thumbnails: native executor 1 thread, `ThumbnailService` 1 worker. (Holding new work while the
+     player is open was dropped: the player's own panels need thumbnails, see §7.)
    - Images: image memory cache cleared when the player opens and on `onTrimMemory`
      ≥ `TRIM_MEMORY_RUNNING_LOW` or `TRIM_MEMORY_UI_HIDDEN` (this one on every device: it's
      the platform's ask).
    - Motion: `useLessMotion()` (§12.3.5 of `docs/ux-overhaul.md`, built here early) returns true:
-     no focus grow (ring stays), rail opens without the spring, stack/tab `animation: 'none'`,
-     image `fadeDuration={0}`, no Recents blur backdrop. Session 6b later adds the user switch
+     buttons don't grow on focus (pictures still do), rail opens without the spring, stack/tab `animation: 'none'`,
+     no Recents blur backdrop. Image `fadeDuration={0}` on low memory is not built (Discover's
+     pictures have it on every device). Session 6b later adds the user switch
      to the same hook.
    - Telegram: TDLib closed (`TdApi.Close`) when the Telegram tab is left with no save or stream
      running; reopening starts it again.
@@ -150,7 +156,7 @@ exist; library scan after onboarding), TDLib starts only when Telegram is opened
    (primary; finishing hands the stop point back as today, `VideoPlayerActivity.kt:140-152`) and
    Retry. No "check your connection". Glide keeps no history of loopback links
    (`videoHistoryStore.ts:76-80`, `VideoPlayerScreen.tsx:286-289`); the sender keeps the place.
-4. **Targets** (release bench build `com.glide.player.test`, 1 GB emulator profile §6.1,
+4. **Targets** (release bench build `com.glide.player.test`, measured on the real TV with the owner present, not the §6.1 emulator,
    `dumpsys meminfo` TOTAL PSS). Google's TV memory guide for 1 GB low-RAM devices: an app must
    stay ≤ 280 MB total and should stay ≤ 200 MB anon + graphics. Glide must leave room for the
    sender too, so it aims lower:
@@ -164,8 +170,7 @@ exist; library scan after onboarding), TDLib starts only when Telegram is opened
 
 ## 6. Sessions (Phase 0 — before Phase 1 of `docs/ux-overhaul.md`)
 
-Rules as `ux-overhaul.md` §2. Each ends with `npx tsc --noEmit`, `npx jest`,
-`./gradlew assembleDebug`. Never on the owner's TV unless the owner asks in that session.
+Rules as `ux-overhaul.md` §2. Each ends with the checks in AGENTS.md. Never on the owner's TV unless the owner asks in that session.
 
 ### Session 0.1 — Measure, and the switch
 
@@ -224,6 +229,8 @@ Rules as `ux-overhaul.md` §2. Each ends with `npx tsc --noEmit`, `npx jest`,
 
 ### 6.1 The 1 GB emulator (stand-in for the TV)
 
+> **Ruled out by the owner (2026-12-03):** no emulator; test on the real TV, with the owner present.
+
 ```sh
 sdkmanager "emulator" "platform-tools" "system-images;android-28;android-tv;x86"
 avdmanager create avd -n glide-tv-1g -k "system-images;android-28;android-tv;x86" -d tv_720p -c 512M
@@ -243,6 +250,8 @@ adb shell cat /proc/meminfo | head -1      # MemTotal ≈ 1 GB
   checked on the TV only with the owner present.
 
 ### 6.2 `scripts/mem-profile.sh <package> <label> [seconds=60]`
+
+> `reports/mem-profile.csv` is written only when the script runs; it is not in the repo.
 
 Samples `adb shell dumpsys meminfo <package>` every 2 s; prints max and last TOTAL PSS, and the
 last App Summary rows (Java Heap, Native Heap, Code, Graphics). Appends one line to
@@ -288,6 +297,8 @@ its own server (tell the owner; not fixable in Glide). A foreground service in t
 `dumpsys` = Stremio is protected and something else is wrong.
 
 ## 7. Results
+
+> **Log.** "NOT committed" items are committed now (`15967c6`), and darkening is now drawn natively (`d0e66ea`).
 
 (Session 0.1 writes the baseline here; each session adds its numbers.)
 

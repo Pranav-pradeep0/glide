@@ -1,5 +1,7 @@
 # Missed / unbuilt work, audit of 2026-12-09 (plans vs code)
 
+> **History.** Much of this was built since. What is open now: `docs/status.md`.
+
 Many sessions were built without ticking their box; the boxes undercount.
 
 ## Bugs / broken promises (fix first)

@@ -1,7 +1,9 @@
 # Network shares (SMB)
 
 Written for: the next agent session working on SMB, and the owner. Start here.
-Started 2026-10-27 on `main`. Backlog F ("SMB/WebDAV (L)"); `docs/android-tv.md` "Later".
+Started 2026-10-27 on `main`. Backlog F ("SMB/WebDAV (L)").
+
+> **Built.** The decisions below still hold; steps and status are history. Current work: `docs/status.md`.
 
 ## Decisions (owner, 2026-10-27) — do not reopen
 
@@ -42,8 +44,11 @@ Owner, 2026-10-27, on the step (a) plan:
 
 - (a) asks for the share name (`\\<ip>\<share>`); listing shares comes in (b).
 - The speed test is an in-app button for now. **Remove it before the release that ships SMB.**
+  (Done: removed 2026-10-29, `18b8637`, with `scripts/smb-bench.js`.)
 
 ## Steps
+
+> **History.** Built. On phones the entry point is now a tile under "Sources" on Home.
 
 Reordered by the owner, 2026-10-27: finding servers first, as VLC/Kodi/Nova do (a list of
 servers on the network, sign in, pick a share; typing an IP is the fallback).
@@ -108,16 +113,19 @@ servers on the network, sign in, pick a share; typing an IP is the fallback).
 ## Testing against this PC
 
 The owner's PC is Windows 11 Home on 5 GHz Wi-Fi with the network on the Public profile. Don't
-change that. Make a temporary share instead: `scripts/smb-test-share.ps1 -Client <device ip>` (run
-elevated; the owner clicks UAC) creates `C:\GlideTest` with a hard link to a film, a local
+change that. Make a temporary share instead. `scripts/smb-test-share.ps1` did this but was deleted
+(`9069e18`; `git show 9069e18^:scripts/smb-test-share.ps1`). Run elevated with `-Client <device ip>`
+(the owner clicks UAC), it created `C:\GlideTest` with a hard link to a film, a local
 non-admin user `glidetest` with a random password (printed to `%TEMP%\glidetest.pw`), a read-only
-share, and a firewall rule opening 445 to that one device. `-Undo` removes all of it. Drive the TV
+share, and a firewall rule opening 445 to that one device. `-Undo` removed all of it. Drive the TV
 with `adb shell input dpad keyevent …` (not plain `keyevent`: that's a keyboard source and text
 fields keep its arrows). The owner's test film: `Spider-Man…1080p.10Bit.HEVC…mkv` on the Desktop.
 Devices: Mi TV `192.168.1.33:5555` (2.4 GHz only); phone AIN065 over wireless debugging (its port
 changes; the owner reads it off the Wireless debugging screen).
 
 ## What the code says (read 2026-10-27)
+
+> **History.** Read before the work was built; check the code.
 
 - **Player:** `GlidePlayerView.openMedia()` builds one `DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpSource))`.
   The SMB-aware factory wraps that `DefaultDataSource.Factory`. `isLocalUri` already treats `smb` as
@@ -142,6 +150,8 @@ changes; the owner reads it off the Wireless debugging screen).
   keep rules on a release build.
 
 ## Status
+
+> **History**, kept as written. `scripts/smb-test-share.ps1` (`9069e18`) and `scripts/smb-bench.js` (`18b8637`) named below are deleted; on phones the entry point is now a tile under "Sources" on Home. Current work: `docs/status.md`.
 
 **2026-10-27: step (a) written, not yet measured.** tsc clean, jest 34 suites pass, the release APK
 builds with R8 (+1.5 MB) and runs on the Mi TV; the Network rail entry shows.

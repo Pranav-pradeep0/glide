@@ -1,4 +1,7 @@
-# What's next (as of 2026-12-12) — read this when the owner asks "what's next"
+# What's next (as of 2026-12-12)
+
+> **Replaced 2026-12-22 by `docs/status.md`.** Kept as the record of each session and for the list under
+> "Needs the owner", which nobody has gone through since.
 
 Done 2026-12-10: all seven steps below built and committed, plus smooth Discover rows on TV and the
 gliding featured top; see docs/ux-overhaul.md §9 "Session 2026-12-10 (later)".

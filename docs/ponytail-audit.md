@@ -3,15 +3,21 @@
 Audit of 2026-10-29: over-engineering only (dead code, duplication, hand-rolled stdlib, stale
 docs). Estimated net: about -8,300 lines and -2 deps. Delete this file when every box is ticked.
 
+Batches 1-4 are history. Batches 5-9 are the open checklist.
+
 ## How to work this list
 
 - One batch per commit, on `main`. Commit subject: `refactor(<scope>): …` (or `chore`/`docs`).
 - Before deleting anything, grep for the symbol again: the audit may have gone stale.
-- After each batch, run `npx tsc --noEmit`, `npm run lint` and `npx jest`. If a batch touches
-  `android/`, also run `cd android && ./gradlew testDebugUnitTest`.
+- After each batch, run `npx tsc --noEmit`, `npx eslint .` and `npx jest --ci`. If a batch touches
+  `android/`, also run, from `android/`,
+  `./gradlew :app:testDebugUnitTest :react-native-simple-thumbnail:testDebugUnitTest` (the unscoped
+  task also runs third-party tests that fail).
 - No behaviour change. If an item turns out to change behaviour, skip it and note why here.
 - TV: anything touching UI must still work with the D-pad.
 - Tick `[x]` as you go. A skipped item becomes `[-]` with a reason.
+
+## History: batches 1-4
 
 ## Batch 1 — stale docs and repo junk (~-3,700)
 
@@ -105,7 +111,7 @@ docs). Estimated net: about -8,300 lines and -2 deps. Delete this file when ever
 - [x] FilenameParser: drop `quality`, `group` and `rawYear` (update the test).
 - [x] ThumbnailService: drop the `OLD_THUMBNAIL_DIR` sweep and `PendingRequest.reject`.
 - [x] Unexport file-local exports; drop the 13 unused `export default`s and the barrel re-exports in `hooks/video-player/index.ts`. (18 by now; the barrel keeps only what VideoPlayerScreen and Settings import.)
-- [-] `subtitleParser.test.ts:66-72`: fix `parseVTT` for `MM:SS.mmm` and unskip the test, or delete it. Skipped: the fix changes what parses, and deleting the test would hide a known bug. Do it as a `fix(subtitles)` commit.
+- [-] `subtitleParser.test.ts:66-72`: fix `parseVTT` for `MM:SS.mmm` and unskip the test, or delete it. Skipped: the fix changes what parses, and deleting the test would hide a known bug. Do it as a `fix(subtitles)` commit. Since fixed in `SubtitleParser.ts`; the `it.skip` in `__tests__/subtitleParser.test.ts` is still there.
 
 ## Batch 4 — dead native code (~-400)
 
@@ -137,6 +143,8 @@ docs). Estimated net: about -8,300 lines and -2 deps. Delete this file when ever
   Skipped: on a restore after process death the system can keep the orientation JS had locked; this line resets it to fullSensor, so it is not just a repeat.
 - [x] `SubtitleSyncModule:575-577`: delete the orphaned KDoc.
 
+## Open checklist: batches 5-9
+
 ## Batch 5 — player gesture and HUD consolidation (~-800)
 
 - [ ] `usePlayerHUD`:
@@ -166,6 +174,7 @@ docs). Estimated net: about -8,300 lines and -2 deps. Delete this file when ever
 ## Batch 6 — stores and services (~-700)
 
 - [ ] `appStore`: drop the 26 one-field setters and use `updateSettings(patch)`. Keep `toggleHaptics`, `setSubtitlePosition` and `setCrashReportsEnabled`. `resetSubtitleSettings` should spread the defaults.
+  The setters are gone (`setHapticStrength` also stays); `resetSubtitleSettings` still lists each value.
 - [ ] `audioStore`:
   - make one `callNative(m, ...a)` for the 15 try/catch copies
   - make `playTrack` call `playQueue`
@@ -190,7 +199,7 @@ docs). Estimated net: about -8,300 lines and -2 deps. Delete this file when ever
 - [ ] `useSubtitleDisplay`: drop the duplicate same-cue check; delete `clearCue`.
 - [ ] Use a `Map` for the LRUs in SubtitleCueStore. Rename `services/SubtitleCueStore` → `EmbeddedCueCache`.
 - [ ] Keep one video extension list in constants (it exists 4 times). Add `utils/path.ts` with `basename`/`extname` (hand-rolled about 12 times).
-- [ ] Drop the 46 `Platform.OS === 'android'` checks.
+- [ ] Drop the `Platform.OS === 'android'` checks (26 left on 2026-12-22).
 - [ ] `checkAudioPermission` → inline at the 3 call sites. `useVideoSearch.forceRefresh` → return `forceFullSync`.
 - [ ] Turn static-only classes into plain modules of functions, and drop the `new X()` singletons.
 
@@ -198,6 +207,7 @@ docs). Estimated net: about -8,300 lines and -2 deps. Delete this file when ever
 
 - [ ] `MediaStoreVideoModule`:
   - make one `rowToMap(c)` for `getVideos`/`getLibrary`, using `getColumnIndexOrThrow`
+    (Kotlin `getVideos` is gone, so only `getLibrary` remains)
   - `loadThumbnailSync`: resolve to a content URI, then run one query
   - make one `deleteAll(uris, promise)`
 - [ ] `MediaStoreAudioModule`:
@@ -215,6 +225,7 @@ docs). Estimated net: about -8,300 lines and -2 deps. Delete this file when ever
 - [ ] Use `BackgroundWork.submit` instead of the 3 ad-hoc thread pools.
 - [ ] Use `reactContext.emitDeviceEvent(name, data)` instead of the 7 hand-written emitters.
 - [ ] Move the PiP relay into `GlideBaseActivity.onPictureInPictureModeChanged`; drop the double module lookups.
+  The relay is there; the two module lookups are still there.
 - [ ] Make one `Context.isTv` extension for the 3 `uiMode` copies.
 - [ ] `SubtitleSyncModule`: use `@file:OptIn(UnstableApi::class)`; one `open(target)` in `getVideoMetadata`.
 - [ ] Use library helpers:
@@ -240,18 +251,18 @@ docs). Estimated net: about -8,300 lines and -2 deps. Delete this file when ever
 - [ ] `MiniPlayer`: one `MiniPlayerCard({interactive})`; use `ProgressLine` instead of `MiniPlayerProgressBar`.
 - [ ] `VideoRow`: merge `VideoRowBase` and `VideoCardBase` with a `grid` flag; drop the stale JSDoc.
 - [ ] `FeatureShowcaseIcon`: loop the 3 `schedule()` calls; drop the wrapper View.
-- [ ] `AlbumVideosScreen`: use the store's `getVideoHistory` instead of `getHistoryEntry`.
-- [ ] `PlayerDetailScreen`: use `<Image fadeDuration={600}>` instead of the `Animated` fade.
+- [x] `AlbumVideosScreen`: use the store's `getVideoHistory` instead of `getHistoryEntry`.
+- [-] `PlayerDetailScreen`: use `<Image fadeDuration={600}>` instead of the `Animated` fade. Gone: the poster is a plain `<Image>` with no `Animated` fade.
 - [ ] `NowPlayingScreen`: inline `SleepTimerSheet` into its `<Sheet>`.
 - [ ] App.tsx:
   - use `finally` for `setAppReady`
   - drop the console-only `onError`/`onReset`
   - set the background colour once
-- [ ] ui: one `borderRadius` in `ringRowTv`; render the ListRow icon without the bare View.
+- [ ] ui: one `borderRadius` in `ringRowTv` (`ringRowTv` no longer exists); render the ListRow icon without the bare View.
 
 ## Batch 9 — API updates (no line saving)
 
-- [ ] `runOnJS` → `scheduleOnRN` from `react-native-worklets` (~72 sites, deprecated in reanimated 4).
+- [ ] `runOnJS` → `scheduleOnRN` from `react-native-worklets` (89 `runOnJS(` calls on 2026-12-22, deprecated in reanimated 4).
 - [ ] React 19:
   - drop `forwardRef` (`GlidePlayer.tsx:116`, `AnimatedVideoView.tsx:100`)
   - `useContext` → `use`

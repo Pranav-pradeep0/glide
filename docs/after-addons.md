@@ -5,6 +5,8 @@ Written for: the agent session that starts **after `docs/addons.md` is finished*
 **unverified** marks what wasn't checked on an official page. Plan each session before coding;
 re-check versions and policy text before relying on them.
 
+> **Status 2026-12-22.** Only the Telegram wording (section 2) is done. Everything else is an unbuilt plan: re-check versions before use.
+
 ---
 
 ## 1. Decisions (owner, 2026-11-25) — reopen only with the owner
@@ -12,7 +14,7 @@ re-check versions and policy text before relying on them.
 1. **Glide stays free on Play.** No price, ever (a free Play app can't become paid; closed-test
    testers would have to buy it).
 2. **Telegram sponsored messages: not needed.** Glide never shows channels
-   (`telegram/TelegramModule.kt` `listable()`; `docs/telegram.md` "Scope"). Telegram API Terms 3.3
+   (`telegram/TelegramModule.kt` `listable()`; `docs/telegram.md`, the "Scope of the first release" bullet). Telegram API Terms 3.3
    only covers apps that show channel content. **If channels are ever added, sponsored messages
    come with them**: TDLib in `android/app/libs/glide-tdlib-release.aar` already has
    `getChatSponsoredMessages`, `getVideoMessageAdvertisements`, `view/click/report…` (checked
@@ -27,6 +29,8 @@ re-check versions and policy text before relying on them.
 ---
 
 ## 2. Telegram wording (do first; text only)
+
+> **Done** in the app (`TelegramScreen.tsx`) and README, with the owner's wording (below). Left: the 3.2 money line once tips ship.
 
 Telegram API Terms (https://core.telegram.org/api/terms): 2.2 an unofficial app must say so
 prominently in its store description and any in-app intro; 2.3/2.4 no "Telegram" in the app's
@@ -240,8 +244,9 @@ variant (add it in Session G2: a public-domain film's real info hash, e.g. Sinte
 Each ends with `npx tsc --noEmit`, `npx jest`, and `./gradlew assemblePlayDebug assembleGithubDebug`
 when native changed. Commit on `main` per AGENTS.md (no Claude trailer). Device checks batched.
 
-- [ ] **T — Telegram wording** (section 2). Can be done any time, ideally before the production
-  listing goes live. Owner pastes the listing text.
+- [x] **T — Telegram wording** (section 2). Can be done any time, ideally before the production
+  listing goes live. Owner pastes the listing text. (Done in app and README; whether the owner has
+  pasted the listing text into Play Console is unknown.)
 - [ ] **G1 — Flavors + Play tips.** Flavors, `Store` class, `store` constant, `API_LEVEL` bump; CI
   task renames; Billing 9.1.0 module + Support screen (Play); license-tester run on the internal
   track. Check: the Play AAB has no `org/libtorrent4j` and no GitHub URLs (`unzip`/`grep` in CI).

@@ -137,7 +137,9 @@ Glide differs, the reason is given.
 
 - `TelegramService` (like `SmbService`): auth state, chat list, video pages. Nothing secret
   stored in MMKV (TDLib holds the session).
-- Screens: entry next to Network (phones: in the Videos header next to the server icon; TV: rail
+- A rebuilt chat list (native chat store filled from TDLib updates) is planned, not built:
+  `reports/plan-2026-12-17.md` §E.
+- Screens: entry next to Network (phones: a tile under "Sources" on Home; TV: rail
   entry). Signed out → sign-in screen (QR + "Use phone number instead"). Signed in → chat list
   (Saved Messages first, only chats with videos as they're found) → chat's videos, reusing
   `VideoRow`/`VideoCard`, grid/list, `⋯` → Play + Details.
@@ -147,6 +149,8 @@ Glide differs, the reason is given.
   factory; `isNetwork` includes `tg` (no whole-file reads); haptics stay off; Credits skip it.
 
 ## Steps
+
+> **History.** Built. Current work: `docs/status.md`.
 
 - **(a) Spike + go/no-go.** Private repo builds the TDLib AAR (arm64-v8a, armeabi-v7a; check
   `nativeArchitectures`). API ID in `.env`. Debug screen: QR sign-in, play the newest video of
@@ -199,6 +203,8 @@ typecheck/jest; on the device the owner taps and the agent reads logcat.
 
 ## Seek matrix (step (d) acceptance, from TMPlayer's targets)
 
+> The targets still stand. "Step (d)" became the sessions under Steps.
+
 | # | Case | Target |
 |---|---|---|
 | 1 | Seek 10 min ahead into an undownloaded part of a big MKV | resumes ≤ 4 s |
@@ -226,6 +232,8 @@ logic with fake `updateFile` sequences (holes, offset jumps, out-of-order update
 
 ## Owner to-do
 
+> **History.** Current work: `docs/status.md`.
+
 - [x] Register the app at my.telegram.org (API development tools): app title "Glide", platform
       Android. Put `TELEGRAM_API_ID` / `TELEGRAM_API_HASH` in `.env` and as GitHub secrets.
 - [x] Create the private `glide-tdlib` repo (or say to reuse the FFmpeg one's pattern under a new
@@ -234,6 +242,8 @@ logic with fake `updateFile` sequences (holes, offset jumps, out-of-order update
       `moov` at the end, a short video sent as "video".
 
 ## Status
+
+> **History**, kept as written; later entries replace earlier ones (the 4 GB cache cap and "no delete when playback ends" are gone; on phones the entry point is a tile under "Sources" on Home). Current work: `docs/status.md`.
 
 **2026-11-01: plan written.**
 
