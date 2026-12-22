@@ -62,15 +62,18 @@ doc. Check `git log` before answering "what's next": work may be newer than this
 ## For the 4.0.0 release
 
 **Plan (owner, 2026-12-22), in this order.** It comes before the focus rebuild's remaining steps, unless the owner says otherwise.
-Parts 1, 2, 3 and 5 are being built at the same time, one chat each (owner, 2026-12-22, late); search still waits for the
-owner's OK on the mockups. One build with all of it then goes through part 4.
+Parts 1, 2 and 3 are built and reviewed; part 5 is built and its review is open. None of it has been seen on a device yet:
+one build with all of it goes through part 4.
 1. Leftovers: the repeated stall on a slow line, the wheel's grey tiles (both in `docs/improvements.md`). "Colour" is
    already the one spelling in the app's text (searched 2026-12-22).
-2. Search: recent searches, typo tolerance, a better "Nothing found". The mockups exist (`docs/ux-overhaul.md`, "Search
-   mockups on the board") and need the owner's OK before any code.
+2. Search: recent searches, typo tolerance, a better "Nothing found". Built as the owner approved (`docs/ux-overhaul.md`,
+   "Search mockups on the board").
 3. Safe clean-up only: unused code and exact duplicates from `docs/ponytail-audit.md`. The player's gestures and HUD
    (batch 5) and the stores' saving (batch 6) wait until after 4.0.0.
-4. One full check on the phone and the TV.
+4. One full check on the phone and the TV. A phone check of the build before these parts (2026-12-22) found no crash and
+   seven faults. Six are fixed; the seventh (the keyboard over folder search's "no match") should be gone with the new
+   search: look. Look too: closing the Resumed card or Skip intro with its X on TV goes straight to Play (it flashed
+   Audio first); light theme on Discover, a film page and a video page: white clock over the picture, dark after scrolling.
 5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it.
 6. "What's new" text, then the release.
 
