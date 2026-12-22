@@ -202,7 +202,6 @@ export type RootStackParamList = {
     /** See all: one Discover row as a grid (docs/addons.md S4b). */
     Catalog: { row: Row };
     /** Search the addons' rows and the videos on the device (S4c). `query`: words sent on from the videos search. */
-    /** `query`: words to search for at once, sent on from the videos search. */
     DiscoverSearch: { query?: string } | undefined;
     /**
      * An addon title (S5). `preview`: the row's item, shown until (or instead of) the details.
