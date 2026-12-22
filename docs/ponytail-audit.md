@@ -205,60 +205,66 @@ Batches 1-4 are history. Batches 5-9 are the open checklist.
 
 ## Batch 7 — native consolidation (~-550)
 
-- [ ] `MediaStoreVideoModule`:
-  - make one `rowToMap(c)` for `getVideos`/`getLibrary`, using `getColumnIndexOrThrow`
-    (Kotlin `getVideos` is gone, so only `getLibrary` remains)
-  - `loadThumbnailSync`: resolve to a content URI, then run one query
+Safe part done 2026-12-22, for 4.0.0: exact copies and unused code only. `[ ]` with "After 4.0.0"
+is still to do; it restructures or can change behaviour.
+
+- [ ] `MediaStoreVideoModule`: after 4.0.0, as it touches media queries and deleting files.
+  - `loadThumbnailSync`: resolve to a content URI, then run one query (the three branches differ in what they accept as an id)
   - make one `deleteAll(uris, promise)`
-- [ ] `MediaStoreAudioModule`:
-  - `getSongs` reuses `queryAllSongs`/`readRecord` (extend `SongRecord`)
+- [x] `MediaStoreAudioModule`:
+  - `getSongs` reads each row through `readRecord` (it keeps its own query: it needs six more columns)
   - one `readPalette(file)`
-  - one `artUri(context, albumId)`
-- [ ] `GlideAudioPlayerModule`:
-  - one `onMain(promise, code){}` for the 17 copies
-  - one `stateMap(p)`
+  - one `cachedArtUri(context, albumId)`, also used by `GlideAudioPlayerModule`
+- [x] `GlideAudioPlayerModule`:
+  - one `settle(promise, code){}` for 16 of the 17 copies (`setQueue` also logs, so it stays)
   - one duration helper and one repeat-mode helper
-  - one `SongRecord.toMediaItem()`
-- [ ] `AudioVolumeModule`: `setVolume`/`setVolumeSync` share one `apply(pct)`; `getVolume` reuses the existing helper.
-- [ ] Replace the 9 `ReactPackage` classes with one `GlidePackage`.
-- [ ] Fold `libs/react-native-simple-thumbnail` into the app: drop the gradle module, package.json, index.js, Package class and the `dataSourceFactory` hand-off, and use `BackgroundWork`.
-- [ ] Use `BackgroundWork.submit` instead of the 3 ad-hoc thread pools.
-- [ ] Use `reactContext.emitDeviceEvent(name, data)` instead of the 7 hand-written emitters.
-- [ ] Move the PiP relay into `GlideBaseActivity.onPictureInPictureModeChanged`; drop the double module lookups.
+- [-] `GlideAudioPlayerModule`: one `stateMap(p)`, one `SongRecord.toMediaItem()`. Not copies: the maps carry different fields, and the item builders fall back differently.
+- [x] `AudioVolumeModule`: `setVolume`/`setVolumeSync` share one `applyVolume`; `getVolume` reuses the existing helper.
+- [ ] Replace the 9 `ReactPackage` classes with one `GlidePackage`. After 4.0.0.
+- [ ] Fold `libs/react-native-simple-thumbnail` into the app: drop the gradle module, package.json, index.js, Package class and the `dataSourceFactory` hand-off, and use `BackgroundWork`. After 4.0.0.
+- [ ] Use `BackgroundWork.submit` instead of the 3 ad-hoc thread pools. After 4.0.0: it changes thread priority and which work waits for which.
+- [ ] Use `reactContext.emitDeviceEvent(name, data)` instead of the 7 hand-written emitters. After 4.0.0: the copies differ in how they check that JS is alive, and several files had other work in progress.
+- [ ] Move the PiP relay into `GlideBaseActivity.onPictureInPictureModeChanged`; drop the double module lookups. After 4.0.0.
   The relay is there; the two module lookups are still there.
-- [ ] Make one `Context.isTv` extension for the 3 `uiMode` copies.
-- [ ] `SubtitleSyncModule`: use `@file:OptIn(UnstableApi::class)`; one `open(target)` in `getVideoMetadata`.
-- [ ] Use library helpers:
+- [x] Make one `Context.isTv` extension for the 3 `uiMode` copies.
+- [x] `SubtitleSyncModule`: use `@file:OptIn(UnstableApi::class)`.
+- [ ] `SubtitleSyncModule`: one `open(target)` in `getVideoMetadata`. After 4.0.0.
+- [x] `dir.mkdirs()` without the exists check.
+- [ ] Use library helpers, after 4.0.0:
   - `DataSourceUtil.readToEnd` (SmbModule:89-96)
   - `TextUtils.htmlEncode` (PhoneSignIn:138)
-  - `IntentCompat.getParcelableExtra` (VideoPlayerActivity:211-216)
-  - `dir.mkdirs()` without the exists check
-- [ ] `MusicPlayback.Listener` → two function properties.
+  - `IntentCompat.getParcelableExtra` (VideoPlayerActivity:211-216; it picks a different system call on Android 13)
+- [ ] `MusicPlayback.Listener` → two function properties. After 4.0.0: a restructure.
+- [x] Found by searching JS and Kotlin: `isPipSupported` and unused imports.
 
 ## Batch 8 — screens and components (~-500)
 
-- [ ] AlbumDetail/ArtistDetail:
-  - use `TrackRow` with a `leading` slot and `ListHeader onBack`
+Safe part done 2026-12-22, for 4.0.0, as in batch 7.
+
+- [ ] AlbumDetail/ArtistDetail, after 4.0.0 (the rows are not the same as `TrackRow`):
+  - use `TrackRow` with a `leading` slot and `ListHeader onBack` (AlbumDetail already has `ListHeader`)
   - add one `audioStore.playAll(list, shuffle, source)`
   - share `handleSongPress`
-- [ ] Onboarding:
+- [ ] Onboarding, after 4.0.0:
   - use `Pager` instead of the FlatList pager
   - use two ui `Button`s instead of `TvCTA`/`TvButton`
   - default `memo` (drop the custom comparators and displayNames)
   - reanimated `Easing`/`interpolate` instead of the custom easing helpers
   - `useTheme()` inside instead of drilling colours
-- [ ] `RootNavigator`: move the repeated options into `screenOptions`; one `useTabPress` for TabBar and SideRail.
-- [ ] `MiniPlayer`: one `MiniPlayerCard({interactive})`; use `ProgressLine` instead of `MiniPlayerProgressBar`.
-- [ ] `VideoRow`: merge `VideoRowBase` and `VideoCardBase` with a `grid` flag; drop the stale JSDoc.
-- [ ] `FeatureShowcaseIcon`: loop the 3 `schedule()` calls; drop the wrapper View.
+- [ ] `RootNavigator`: move the repeated options into `screenOptions`; one `useTabPress` for TabBar and SideRail. After 4.0.0.
+- [ ] `MiniPlayer`: one `MiniPlayerCard({interactive})`; use `ProgressLine` instead of `MiniPlayerProgressBar`. After 4.0.0.
+- [ ] `VideoRow`: merge `VideoRowBase` and `VideoCardBase` with a `grid` flag; drop the stale JSDoc. After 4.0.0.
+- [ ] `FeatureShowcaseIcon`: loop the 3 `schedule()` calls; drop the wrapper View. After 4.0.0: the wrapper centres the icon.
 - [x] `AlbumVideosScreen`: use the store's `getVideoHistory` instead of `getHistoryEntry`.
 - [-] `PlayerDetailScreen`: use `<Image fadeDuration={600}>` instead of the `Animated` fade. Gone: the poster is a plain `<Image>` with no `Animated` fade.
-- [ ] `NowPlayingScreen`: inline `SleepTimerSheet` into its `<Sheet>`.
-- [ ] App.tsx:
+- [x] `NowPlayingScreen`: inline `SleepTimerSheet` into its `<Sheet>`.
+- [x] App.tsx:
   - use `finally` for `setAppReady`
   - drop the console-only `onError`/`onReset`
-  - set the background colour once
-- [ ] ui: one `borderRadius` in `ringRowTv` (`ringRowTv` no longer exists); render the ListRow icon without the bare View.
+- [-] App.tsx: set the background colour once. Skipped: three lines at most, and either view may show through while the app starts.
+- [ ] ui: one `borderRadius` in `ringRowTv` (`ringRowTv` no longer exists); render the ListRow icon without the bare View. After 4.0.0: it changes layout.
+- [x] Found by searching: unused styles, icon, types, constants and imports; `useNetwork`, `retryHelps`, `currentScreen`; `usePlayerTracks` options `currentTimeRef` and `subtitleDelay`.
+- [ ] Unused but in files other sessions had open on 2026-12-22: styles in `SettingsScreen` (`regular`, `tnum`, `blockHeader`, `slider`, `swatchRow`, `swatchRing`, `swatch`) and `DiscoverScreen` (`divider`, `row`); `playedSource`, `fileOf` and `rateOf` in `services/addons`; an import in `NavigationService`. The `[useNetwork]` mention in the `rankContext` comment is stale too. Search again first.
 
 ## Batch 9 — API updates (no line saving)
 
