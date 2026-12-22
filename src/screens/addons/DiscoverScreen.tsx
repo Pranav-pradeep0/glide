@@ -1,6 +1,6 @@
 // Discover (docs/addons.md S4, S8): rows from the user's addons, type chips, search, See all. On TV
 // the focused poster's details sit above the rows.
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -9,7 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, Chip, IconButton, Touchable } from '@/components/ui';
 import Feather from '@react-native-vector-icons/feather';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
-import { DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, TvSelectedTop, selectedOf, type TvSelected } from '@/components/addons/DiscoverHero';
+import { DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, STILL_TOP, TvSelectedTop, selectedOf, type TvSelected } from '@/components/addons/DiscoverHero';
 import { ContinueRow, TvRowBox, type ContinueItem } from '@/components/ContinueRow';
 import { runtimeOf } from '@/components/addons/TvSeries';
 import { TvDiscoverWheel } from '@/components/addons/TvDiscoverWheel';
@@ -32,6 +32,7 @@ import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { isAbortError } from '@/utils/network';
 import { IS_TV } from '@/utils/tv';
+import { useTvFocusGroup } from '@/hooks/video-player/useTvRemote';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 const FIRST_PAGES_AT_ONCE = 3;
@@ -63,17 +64,16 @@ export default function DiscoverScreen() {
     // The still top mounts as the remote comes down, after the first focus: it starts from the last one.
     const selected = useRef<TvSelected | null>(null);
     const setTop = useRef<(s: TvSelected) => void>(() => {});
-    // The words follow a moment later: the focus ring redraws first, and a held key updates them at most every 300 ms.
+    // The words follow a moment later: the focus look draws first. Moves in quick succession (a held key) change
+    // them only once the remote rests, so the row has the time to itself (owner, 2026-12-22).
     const topTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const topAt = useRef(0);
     const select = useRef((s: TvSelected) => {
         selected.current = s;
-        if (topTimer.current) { return; }
-        topTimer.current = setTimeout(() => {
-            topTimer.current = undefined;
-            topAt.current = Date.now();
-            if (selected.current) { setTop.current(selected.current); }
-        }, Math.max(60, topAt.current + 300 - Date.now()));
+        const quick = Date.now() - topAt.current < 300;
+        topAt.current = Date.now();
+        clearTimeout(topTimer.current);
+        topTimer.current = setTimeout(() => { if (selected.current) { setTop.current(selected.current); } }, quick ? 250 : 60);
     });
     useEffect(() => () => clearTimeout(topTimer.current), []);
     const bindSelect = useCallback((set: (s: TvSelected) => void) => {
@@ -259,8 +259,6 @@ export default function DiscoverScreen() {
 
     // TV: the page is scrolled by the remote's row moves (TvRemoteModule.place); the top scrolls back here.
     const toTop = () => tvList.current?.scrollToOffset({ offset: 0, animated: true });
-    const onChipFocus = IS_TV ? () => { setZone('top'); toTop(); } : undefined;
-    const typeChipList = chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} onFocus={onChipFocus} />);
     const resumeRow = <ContinueRow items={cards} onOpen={openResume} onMore={setMoreKey} onFocusItem={onResumeFocus} />;
     const empty = (
         <EmptyState
@@ -303,14 +301,11 @@ export default function DiscoverScreen() {
     // It all scrolls: going down moves the top away.
     if (IS_TV) {
         const wheel = layout === 'wheel' && shown.length > 0;
-        const chipLine = (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={[styles.chips, styles.chipsTv]}>
-                <SearchChip onPress={() => navigation.navigate('DiscoverSearch')} onFocus={onChipFocus} />
-                {typeChipList}
-            </ScrollView>
-        );
+        const chipLine = <TvTypeBar types={chips} value={shownType} onPick={setKind} onSearch={() => navigation.navigate('DiscoverSearch')} onFocus={() => { setZone('top'); toTop(); }} />;
+        const still = zone === 'rows' && !wheel;
         return (
             <View style={[styles.flex, { backgroundColor: colors.background }]}>
+                {still && <TvSelectedTop bind={bindSelect} />}
                 {nothing ? <View style={styles.flex}>{chipLine}{empty}</View> : wheel ? (
                     <TvDiscoverWheel
                         rows={shown}
@@ -322,7 +317,8 @@ export default function DiscoverScreen() {
                         chips={chipLine}
                     />
                 ) : (
-                    <FlashList
+                    // Over the still top's picture, but cut off under its words. The list itself keeps its place and size.
+                    <View style={[styles.rowsBox, still && styles.rowsCut]}><View style={[styles.rowsIn, still && styles.rowsInCut]}><FlashList
                         ref={tvList}
                         scrollsChildToFocus={false}
                         // The page is scrolled to the focused row; FlashList's own keeping-in-place moved it off.
@@ -342,9 +338,8 @@ export default function DiscoverScreen() {
                         ListEmptyComponent={rows === null ? <SkeletonRows bare /> : noRows ? empty : null}
                         contentContainerStyle={[styles.list, styles.listTv]}
                         showsVerticalScrollIndicator={false}
-                    />
+                    /></View></View>
                 )}
-                {zone === 'rows' && !wheel && <TvSelectedTop bind={bindSelect} />}
                 {moreSheet}
                 {!layoutAsked && !nothing && featured.length > 0 && <DiscoverLayoutCard onPick={pickLayout} />}
             </View>
@@ -365,8 +360,10 @@ export default function DiscoverScreen() {
                     </View>
                 )}
             {/* Under the picture, not over it: there they covered faces (owner, 2026-12-09). */}
-            {typeChipList.length > 1 && (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, styles.chipsCentred]}>{typeChipList}</ScrollView>
+            {chips.length > 1 && (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, styles.chipsCentred]}>
+                    {chips.map(c => <Chip key={c.label} label={c.label} selected={shownType === c.key} onPress={() => setKind(c.key)} />)}
+                </ScrollView>
             )}
             <ContinueRow items={cards} onOpen={openResume} onMore={setMoreKey} />
         </View>
@@ -414,23 +411,70 @@ const DiscoverRow = React.memo(function DiscoverRow({ row, l, sharedNames, oneAd
             />
             {!l ? <SkeletonRow shape={row.catalog.type === 'tv' ? 'square' : 'poster'} bare />
                 : 'error' in l ? <RowError onRetry={() => retry(row)} />
-                : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onEndReached={() => more(row)} onFocusItem={onFocusItem} bare />}
+                : <PosterRow items={items} shape={tileShape(row.catalog.type, items)} onPress={openTitle} onEndReached={() => more(row)} hasMore={!('error' in l) && !l.ended} onFocusItem={onFocusItem} bare />}
         </TvRowBox>
     );
 });
 
+/** The rest before the type the remote is on is shown: passing over one doesn't load its page. */
+const PICK_MS = 250;
+const SEARCH = 'search';
+
 /**
- * TV (board 3, Discover B, Search option 1, owner 2026-12-09): a round search button at the start of
- * the chips that opens into "Search" when the remote is on it.
+ * TV: Search and the types over the picture (board "Glide TV polish", owner 2026-12-22): plain words and one
+ * line under one of them, never a fill. The line goes with the remote, and the type under it is shown after a
+ * short rest (or OK). Coming in lands on the type shown, so passing through changes nothing.
  */
-function SearchChip({ onPress, onFocus }: { onPress: () => void; onFocus?: () => void }) {
-    const { colors } = useTheme();
+function TvTypeBar({ types, value, onPick, onSearch, onFocus }: {
+    types: ReturnType<typeof typeChips>; value: string | null; onPick: (type: string | null) => void; onSearch: () => void; onFocus: () => void;
+}) {
+    // Where the line is: ahead of `value` while the remote moves.
+    const [at, setAt] = useState(value);
+    const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    useEffect(() => setAt(value), [value]);
+    useEffect(() => () => clearTimeout(timer.current), []);
+    const bar = useRef<React.ComponentRef<typeof View>>(null);
+    // Each type keeps its own ref for good: Touchable's animated view forwards only the one it mounted with.
+    const tabs = useRef(new Map<string | null, React.ComponentRef<typeof View> | null>());
+    const shown = useRef<React.ComponentRef<typeof View>>(null);
+    useLayoutEffect(() => { shown.current = tabs.current.get(value) ?? null; }, [value, types]);
+    useTvFocusGroup(bar, shown, { enterFrom: ['up', 'left', 'right'], trap: [] }, `${value} ${types.length}`);
+    const go = (to: string | null, wait: number) => {
+        clearTimeout(timer.current);
+        setAt(to);
+        if (to !== value) { timer.current = setTimeout(() => onPick(to), wait); }
+    };
     return (
-        <Touchable onPress={onPress} onFocus={onFocus} scaleTo={0.94} accessibilityLabel="Search films and shows" style={[styles.searchChip, { backgroundColor: colors.strip }]}>
+        <View ref={bar} collapsable={false} style={styles.typeBar}>
+            <TypeTab
+                icon="search" label="Search" spoken="Search films and shows" on={at === SEARCH} onPress={onSearch}
+                onFocus={() => { onFocus(); clearTimeout(timer.current); setAt(SEARCH); }}
+                onBlur={() => setAt(a => (a === SEARCH ? value : a))}
+            />
+            {types.map(t => (
+                <TypeTab
+                    key={t.label} ref={v => { tabs.current.set(t.key, v); }} label={t.label} on={at === t.key} selected={t.key === value}
+                    onPress={() => go(t.key, 0)} onFocus={() => { onFocus(); go(t.key, PICK_MS); }}
+                />
+            ))}
+        </View>
+    );
+}
+
+/** The line is as wide as the word while the remote is on it, short once it has left (as the rail marks its page). */
+function TypeTab({ ref, icon, label, spoken = label, on, selected, onPress, onFocus, onBlur }: {
+    ref?: React.Ref<React.ComponentRef<typeof View>>; icon?: 'search'; label: string; spoken?: string; on: boolean; selected?: boolean;
+    onPress: () => void; onFocus: () => void; onBlur?: () => void;
+}) {
+    const { colors } = useTheme();
+    const color = on ? colors.text : colors.textSecondary;
+    return (
+        <Touchable ref={ref} tvFocus="none" onPress={onPress} onFocus={onFocus} onBlur={onBlur} scaleTo={0.94} accessibilityLabel={spoken} accessibilityState={{ selected: !!selected }} style={styles.tab}>
             {focused => (
-                <View style={[styles.searchInner, focused && styles.searchOpen]}>
-                    <Feather name="search" size={16} color={focused ? colors.onPrimary : colors.text} />
-                    {focused && <Text style={[type.label, styles.bold, { color: colors.onPrimary }]} numberOfLines={1}>Search</Text>}
+                <View style={styles.tabIn}>
+                    {icon && <Feather name={icon} size={20} color={color} />}
+                    {(!icon || focused) && <Text style={[styles.tabText, { color }]} numberOfLines={1}>{label}</Text>}
+                    {on && <View style={[styles.tabLine, focused ? styles.tabLineWide : styles.tabLineShort, { backgroundColor: colors.primary }]} />}
                 </View>
             )}
         </Touchable>
@@ -438,13 +482,19 @@ function SearchChip({ onPress, onFocus }: { onPress: () => void; onFocus?: () =>
 }
 
 const styles = StyleSheet.create({
+    typeBar: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingLeft: metrics.gutter - 14 },
+    tab: { height: 40, paddingHorizontal: 14, justifyContent: 'center' },
+    tabIn: { height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+    // One weight for all: bold for the chosen one moved its neighbours.
+    tabText: { fontSize: 18, lineHeight: 24, fontWeight: '600' },
+    tabLine: { position: 'absolute', bottom: 0, height: 3, borderRadius: 2 },
+    tabLineWide: { left: 0, right: 0 },
+    tabLineShort: { left: '50%', marginLeft: -9, width: 18 },
+    rowsBox: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden' },
+    rowsCut: { top: STILL_TOP },
+    rowsIn: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+    rowsInCut: { top: -STILL_TOP },
     divider: { width: 1, height: 22, alignSelf: 'center', marginHorizontal: 4 },
-    // Room for the focused chip's grow, which the line would clip.
-    chipsTv: { paddingVertical: 4, alignItems: 'center' },
-    searchChip: { height: 34, minWidth: 34, borderRadius: metrics.radius.pill, alignItems: 'center', justifyContent: 'center' },
-    searchInner: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    searchOpen: { paddingHorizontal: 14 },
-    bold: { fontWeight: '700' },
     flex: { flex: 1 },
     center: { textAlign: 'center' },
     firstRun: { flex: IS_TV ? 1 : undefined, marginTop: IS_TV ? 0 : 120, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: IS_TV ? 120 : 32 },
@@ -457,7 +507,6 @@ const styles = StyleSheet.create({
     list: { paddingBottom: metrics.space.xxl + metrics.overscanY },
     // TV: room under the last row, so even a short one (Retry) can rise to TV_ROW_TOP.
     listTv: { paddingBottom: 300 },
-    chipScroll: { flexGrow: 0 },
     chips: { gap: metrics.space.sm, paddingHorizontal: metrics.gutter },
     // Phone, under the centred title and buttons: centred too (left-aligned looked off, owner 2026-12-09).
     chipsCentred: { flexGrow: 1, justifyContent: 'center' },

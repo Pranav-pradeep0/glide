@@ -167,6 +167,24 @@ const TV_TOP = 380;
 const TV_PICTURE = 430;
 
 /**
+ * TV: the shade over Discover's pictures, featured and selected alike (board "Glide TV polish", owner
+ * 2026-12-22): its edge slants like \ from the top middle down to the right, so the picture stays open on
+ * the right and runs on behind the row under it (`low`: that row starts near the picture's foot). The page's own colour, so both themes keep their words readable.
+ */
+function SlantShade({ low }: { low?: boolean }) {
+    const { colors } = useTheme();
+    const at = (opacity: number) => `${colors.background}${Math.round(opacity * 255).toString(16).padStart(2, '0')}`;
+    return (
+        <>
+            <View style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(36deg, ${SLANT.map(([o, p]) => `${at(o)} ${p}%`).join(', ')})` }]} />
+            <Gradient colors={[at(0), at(0.45), at(0.8), colors.background]} locations={low ? [0.66, 0.84, 0.93, 1] : [0.45, 0.63, 0.84, 1]} style={StyleSheet.absoluteFill} />
+        </>
+    );
+}
+/** Opacity, and how far along the slant (%). */
+const SLANT = [[0.96, 0], [0.9, 30], [0.8, 44], [0.7, 53], [0.57, 60], [0.42, 66], [0.26, 72], [0.12, 79], [0, 87]] as const;
+
+/**
  * TV Discover's top (board 3, "TV Discover like the phone", owner 2026-12-10): the first row's
  * titles one at a time over their wide picture (title, details, story, Play and Details, dots), with
  * Search and the type chips above. The next title comes every 8 s unless `paused` (the remote is down in
@@ -218,6 +236,8 @@ export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetail
     if (n === 0) {
         return (
             <View style={styles.tvTop}>
+                {/* The picture's place: the types keep theirs, so the remote isn't dropped when a type's titles are still loading. */}
+                {null}
                 <View style={styles.tvChips}>{chips}</View>
                 <HeroBones tv />
             </View>
@@ -231,8 +251,9 @@ export function TvDiscoverHero({ items, chips, paused, covered, onPlay, onDetail
         <View style={styles.tvTop}>
             <View style={[styles.tvPicture, covered && styles.hidden]} pointerEvents="none" onLayout={e => setWidth(e.nativeEvent.layout.width)}>
                 {width > 0 && slots.map((p, s) => <Slide key={s} page={p} item={items[p % n]} width={width} slide={slide} />)}
-                <Gradient horizontal colors={[colors.background, 'rgba(0,0,0,0.8)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0)']} locations={[0, 0.28, 0.6, 0.8]} style={StyleSheet.absoluteFill} />
-                <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.55)', colors.background]} locations={[0.45, 0.72, 1]} style={StyleSheet.absoluteFill} />
+                <SlantShade low />
+                {/* Behind the types, which have no box of their own. */}
+                <Gradient colors={[`${colors.background}B8`, `${colors.background}73`, `${colors.background}00`]} locations={[0, 0.5, 1]} style={styles.tvTopShade} />
             </View>
             <View style={styles.tvChips}>{chips}</View>
             {/* Grows upwards: a longer title or story takes room from above, never from the row under it. */}
@@ -311,8 +332,8 @@ export const selectedOf = (item: MetaPreview): TvSelected => ({
 
 /** Board 3 "the top stays": a focused row's title line sits this far down, under the still top. */
 export const TV_ROW_TOP = 258;
-/** The still top stops short of it: See all (40 high) overhangs the 22-high title line by 9. */
-const STILL_TOP = TV_ROW_TOP - 10;
+/** The rows are cut off here, short of it, so none shows over the still top: See all (40 high) overhangs the 22-high title line by 9. */
+export const STILL_TOP = TV_ROW_TOP - 10;
 /**
  * The picture changes only once the remote rests this long. People press about every 0.5 s while
  * browsing; each new picture costs a 1280x720 decode and a fade on a weak TV, so it waits for a
@@ -323,7 +344,7 @@ const REST_MS = 700;
 /**
  * TV Discover, from Continue watching down (board 3, "TV Discover: the top stays and shows the
  * selected title", owner 2026-12-10): the top stays still over the rows and shows the selected
- * title. `bind` hands over the setter, so a move re-draws only this, not the page.
+ * title. Its picture runs on behind the row under it, so the page draws it first. `bind` hands over the setter, so a move re-draws only this, not the page.
  */
 export function TvSelectedTop({ bind, wheel }: { bind: (set: (s: TvSelected) => void) => void; wheel?: boolean }) {
     const { colors } = useTheme();
@@ -363,12 +384,7 @@ export function TvSelectedTop({ bind, wheel }: { bind: (set: (s: TvSelected) => 
                     <Gradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']} locations={[0, 0.38]} style={StyleSheet.absoluteFill} />
                     <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']} locations={[0.3, 1]} style={styles.wheelCorner} />
                 </>
-            ) : (
-                <>
-                    <View style={[StyleSheet.absoluteFill, { backgroundImage: `linear-gradient(115deg, ${colors.background} 0%, rgba(0,0,0,0.82) 28%, rgba(0,0,0,0.2) 52%, rgba(0,0,0,0) 70%)` }]} />
-                    <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.5)', colors.background]} locations={[0.4, 0.7, 1]} style={StyleSheet.absoluteFill} />
-                </>
-            )}
+            ) : <SlantShade />}
             {sel && (
                 <View style={wheel ? styles.wheelText : styles.stillText}>
                     <Text style={[styles.stillName, { color: colors.text }]} numberOfLines={wheel ? 2 : 1}>{sel.name}</Text>
@@ -413,7 +429,8 @@ const styles = StyleSheet.create({
     dots: { position: 'absolute', bottom: (FOOT_BOTTOM - DOTS_H) / 2, left: 0, right: 0, alignItems: 'center' },
     tvTop: { height: TV_TOP },
     tvPicture: { position: 'absolute', top: 0, left: 0, right: 0, height: TV_PICTURE, overflow: 'hidden' },
-    tvChips: { position: 'absolute', top: 30, left: 0, right: 0 },
+    tvTopShade: { position: 'absolute', top: 0, left: 0, right: 0, height: 130 },
+    tvChips: { position: 'absolute', top: 22, left: 0, right: 0 },
     nameBone: { width: '60%', height: 28, marginVertical: 5, borderRadius: metrics.radius.xs },
     tvNameBone: { width: 340, height: 36, marginVertical: 7, borderRadius: metrics.radius.xs },
     infoBone: { width: 180, height: 9, marginVertical: 3.5, borderRadius: metrics.radius.xs },
@@ -429,7 +446,7 @@ const styles = StyleSheet.create({
     tvButtons: { flexDirection: 'row', gap: 12, alignItems: 'center', marginTop: 8 },
     tvDots: { marginTop: 6, marginLeft: -8 },
     hidden: { opacity: 0 },
-    still: { position: 'absolute', top: 0, left: 0, right: 0, height: STILL_TOP, overflow: 'hidden' },
+    still: { position: 'absolute', top: 0, left: 0, right: 0, height: TV_PICTURE, overflow: 'hidden' },
     // Board 3 "keep the top part" (owner, 2026-12-11): the whole-width 16:9 picture from its top
     // edge, the strip cutting its bottom, so heads stay in (it showed the middle band).
     stillPicture: { position: 'absolute', top: 0, left: 0, right: 0, aspectRatio: 16 / 9 },
