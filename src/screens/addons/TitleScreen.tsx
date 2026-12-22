@@ -3,7 +3,7 @@
 // Watch live, its feeds and more channels. TV (S9): the backdrop at the right, the details in a
 // column at the left, episodes under them, and the sheet as a panel at the right edge.
 import { playMark, trace } from '@/utils/trace';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Image, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -154,7 +154,8 @@ export default function TitleScreen({ navigation, route }: Props) {
         [channel, active, channelAddon],
     );
     const addonName = channel ? active?.find(a => a.id === channelAddon)?.manifest.name : undefined;
-    const best = bestSource(sourceAnswers ?? [], ranking, last, filmSources.held);
+    // TV films and series: [TvPlay] and [bestNow] choose; ranking here too cost every redraw of the page.
+    const best = IS_TV && !channel ? null : bestSource(sourceAnswers ?? [], ranking, last, filmSources.held);
     // At a tap: the page doesn't redraw with the answers on the TV.
     const bestNow = () => bestSource(filmSources.store.get().answers ?? [], filmSources.store.get().ranking, last, filmSources.held);
     // Resume from Recents or Continue watching (and a channel): a "Resuming" screen, then last
@@ -737,8 +738,27 @@ function Resuming({ title, channel, onCancel }: { title?: string; channel: boole
     );
 }
 
-/** The TV film page's buttons and what Play plays: redrawn with each link result, the rest of the page not. */
+/** The TV film page's buttons and what Play plays: redrawn when Play's choice changes, the rest of the page not. */
 function TvPlay({ sources, last, children }: { sources: Sources; last?: LastUsed; children: (best: Source | null, loading: boolean) => React.ReactNode }) {
-    const { answers, ranking } = useSourceState(sources.store);
-    return <>{children(bestSource(answers ?? [], ranking, last, sources.held), !answers || answers.some(a => a.state === 'loading'))}</>;
+    const { store, held } = sources;
+    // Ranked once per update; the same object back while Play's choice is the same, so a finished link
+    // check (one every few seconds) draws nothing here.
+    const read = useMemo(() => {
+        let from: ReturnType<typeof store.get> | undefined;
+        let pick: { best: Source | null; loading: boolean } | undefined;
+        return () => {
+            const now = store.get();
+            if (pick && now === from) { return pick; }
+            from = now;
+            const best = bestSource(now.answers ?? [], now.ranking, last, held);
+            const loading = !now.answers || now.answers.some(a => a.state === 'loading');
+            if (!pick || pick.loading !== loading || !samePick(pick.best, best)) { pick = { best, loading }; }
+            return pick;
+        };
+    }, [store, last, held]);
+    const { best, loading } = useSyncExternalStore(store.subscribe, read);
+    return <>{children(best, loading)}</>;
 }
+/** The same link with the same facts: a check that read the file makes a new Source ([withFacts]). */
+const samePick = (a: Source | null, b: Source | null) =>
+    a === b || (!!a && !!b && a.stream === b.stream && JSON.stringify(a) === JSON.stringify(b));
