@@ -57,3 +57,81 @@ Settings: no light fill (owner: skip). Then the link check was rebuilt (reports/
 1. Owner tries d0e66ea on the TV: darkening while holding Right (still fast?), "Choose a source" rows stay white with black text, Back from a series lands on the poster left, Settings light fill.
 2. Ask the owner: link-check rebuild (plan part 4: native probe instead of the JS 64 KB test, no re-sort while focused) now, before the remaining focus-map steps? The source panel's rows still move while links are checked.
 3. Continue the focus map steps 2-12 (step 1 done: d16c550 + the commits above), owner tests each on the TV; second Opus review before step 12; remove the temp diagnostics.
+
+## 2026-12-19 evening: TV profiles (owner said "take over the TV")
+Profiles + analyzers in reports/trace/2026-12-19-profiles/ (`node prof.js X.cpuprofile 150 40` = busy windows with
+self/inclusive functions; `node under.js X.cpuprofile describe` = what runs below a function).
+1. Title page (The Odyssey, 289 sources): blocks are JS, not drawing. (a) Label reading ~5 ms per source on the TV:
+   PenguPlay's 202 = 1059 ms in one go (`labels: read 202 new of 293 in 1059 ms`). Inside describe(): LANGS filter
+   25%, the audioText/flagsText replaces (SITE/TITLE/SUBS) 20%, TAGS 10%, cleanLine 9%, FLAGS 8%. (b) After each
+   result batch: `dead()` -> `expiresAt()` 3 regexes over long signed URLs for every source, ~70% of 200-300 ms, twice.
+   (c) TvPlay re-renders ~1/s while the page is idle (cause not found yet).
+   FIX WRITTEN, NOT COMMITTED, NOT YET MEASURED: rank.ts expiresAt memo per URL (Map, cleared past 5000);
+   streams.ts readLabels() reads an answer's labels in ~16 ms slices (setTimeout 0) and useSources (SourceSheet.tsx)
+   hands the answer to the store only after it (skips if the round was aborted). tsc + jest pass.
+   Not covered: AddonService.pick() (next episode in the player) still reads labels in one go via autoPick.
+2. Player start (Resume, HdHub remux 35 Mbps on a 13-20 Mbps link: stalls): JS blocked 1.8 s at start, then
+   0.2-1.7 s every few s. VideoPlayerScreen re-renders 1-2/s, 200-360 ms each (cause unknown: the new [why] lines
+   say which hook/prop changed); GestureDetector re-renders (Reanimated createSerializable of gestures);
+   TitleScreen/TvPlay under the player still re-rank (bestSource -> dead regexes; the memo fixes that part);
+   installUIRuntimeBindings ~180 ms once. The slow-server switch fired: "two stalls in 5 min" -> next ranked
+   1080p PenguPlay (another server), as designed.
+3. Held Right/Left on Discover rows: focus moves 35-280 ms apart (uneven = the jitter); JS ~93% busy while held;
+   ~20-26 commits/s: the row's horizontal FlashList re-renders on scroll ~6/s at 66-102 ms each (FlashList 2.3.3
+   setRenderId on scroll offset change; heavy propagateParentContextChanges/bailout), ViewHolderCollection 7/s x 15 ms,
+   Poster Touchables 5-9/s x 25-40 ms, TvSelectedTop 3/s x 40-75 ms. Native gate (TvRemoteModule ~409) drops repeats
+   until JS acks focusDrawn, so pace = JS cost per move. Options (decide after [why] data): plain ScrollView rows on TV
+   (map step 5 goes to ScrollView snap anyway; watch poster memory), or a steady minimum interval in the gate.
+TEMP diagnostics grew: src/utils/zzCommits.ts now also writes [why] lines per second (top re-rendered component +
+changed props p.X / hook slots hN=value / ctx). Original copy: none kept in repo; it stays uncommitted like before.
+
+## 2026-12-22: built while the TV was in use, then measured on it and committed
+The owner asked for work that can be checked together in one TV session. Four separate changes, each in its own files.
+tsc, eslint and jest pass. Evidence: the 19 December profiles and the TV's own log of 21 December (21:51-22:04).
+1. **perf(links)** `rank.ts`, `streams.ts`, `SourceSheet.tsx`, now also `AddonService.ts`: `pick()` (resume, next episode)
+   reads labels in slices too. Before: `labels: read 202 new of 293 in 1059 ms`.
+2. **perf(player)** `usePlayerCore.ts`, `VideoPlayerScreen.tsx`. In the longest play of that log (38 s) the redraws sit
+   around start, seeks, the controls and buffering, not in a steady loop; no longer quiet stretch was logged, so confirm it
+   on the TV. Each redraw is dear (200-360 ms). Found in prof-player, share of busy samples from +160 s to +200 s:
+   (a) every ui/hud state change rebuilds the 8 touch gestures and sends them to the UI thread again: createSerializable
+   12.7%, about three quarters of it from that kind of microtask. TV now has no GestureDetector;
+   (b) `.value` of a shared value read in JS waits for the UI thread (runOnUISync 4%), ~10 reads per progress tick: the
+   values only JS writes now keep a JS copy (`useJsShared`), on phones too;
+   (c) `useRef(network().kind)` made a native call on every render (1.9%): now once.
+   Left: TitleScreen/TvPlay under the player still re-rank (bestSource 4.9%, mostly the expiry regexes fixed in 1).
+3. **perf(tv)** rows: `Posters.tsx`, `src/utils/rowWindow.ts` + test. TV posters in a plain ScrollView, at most 12 drawn around
+   the focused one, like FlashList (16 at first: native heap 98 MB against 81); phones keep FlashList. Watch: memory, and Down into a new row, which now mounts
+   about 10 posters instead of reusing cells.
+4. **Focus map step 2** `ui/index.tsx`: Sheet and DialogHost boxes are focus guides (autoFocus + 4 traps), and `preferFocus`
+   inside them is `hasTVPreferredFocus`. The log shows the bug: "Choose a source" opened on Refresh (21:54:08, 21:55:12, 21:56:16).
+   Watch: a first source that arrives late takes the focus once, even if the viewer has moved.
+Before-numbers from that log: player open 2161 / 1107 / 1494 ms JS blocked; choose a source open 1293-1371 ms.
+5. **perf(tv)** title page, `TitleScreen.tsx`. Cause of TvPlay redrawing on an idle page: every finished background link check
+   re-ranks the sources and redrew the buttons (log 19 December 15:14-15:16: each `CHECK` -> `ranked` -> `TvPlay` commit).
+   Now it redraws only when Play's choice, its facts or "still loading" change. The page's own `bestSource` is skipped on TV
+   (unused there); it was half of the re-ranking seen under the player. The ranking itself still runs per check (19-33 ms).
+6. **feat(tv)** Discover's countdown dots animate on the TV as on the phone (owner, 2026-12-22), `useLessMotion.ts`,
+   `CountdownDots.tsx`. Cause: `useLessMotion` is true on a low-memory device, so the TV drew plain dots. Asked-for calm motion
+   still gives plain dots. Drawn on every frame they cost 61 late frames a second,
+   so on TV the slow pieces move in 100 ms steps (about 1 px).
+
+**Measured on the TV, before -> after** (one run each, so small differences mean little):
+| | Before | After |
+|---|---|---|
+| Ray Gunn's page, 150 sources: JS blocked in all | 6258 ms | 1734 ms |
+| One ranking / rankings in the test | 91-97 ms / 66 | 17-19 ms / 15 |
+| Choose a source opens | 1809 ms | 1080-1184 ms |
+| Player screen opens (before: log of 21 December, five opens) | median 1089 ms | 703, 715 ms |
+| Popular row, Right held 4 s and Left 3 s: moves | 49 | 62 |
+| the same, time between moves: median / 90% / spread | 146 / 191 / 81 ms | 106 / 157 / 79 ms |
+| the same, late frames | 68% | 66% |
+| Native heap after it | 81 MB | 81 MB |
+| Discover's top at rest, frames drawn in 7 s | 97 | 117 (427 without the 100 ms steps) |
+- 35 s of playback without a key: no VideoPlayerScreen redraw and no JS block. So there is no steady loop; what is left sits
+  at start (0.8-1.2 s blocked), and the controls still take ~760 ms to show, as before. Not solved.
+- The rows are faster, not more even: the spread is the same. Map step 5 or a steady interval in the native gate is next.
+- Step 2 needed a native part (`watchFocus`, API level 38): a sheet filled after its window got focus had a focused row without
+  the white look, and the opener behind kept its own. Seen right after the fix: Choose a source, the More menu, Back to the opener.
+  Not seen: a dialog, and the other sheets.
+- Phones not checked: they share the title page change, the player's JS copies and `Trace.kt`.
+- `TraceTagTest` had failed since ffe6700 (15 December): `Trace` made a main-thread Handler when loaded. Lazy now.

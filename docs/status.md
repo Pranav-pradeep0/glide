@@ -17,16 +17,14 @@ doc. Check `git log` before answering "what's next": work may be newer than this
 
 ## Next, in order
 
-1. **Label reading and expired-link speed-up.** Written, tests passed, not committed and not measured: `rank.ts`,
-   `streams.ts`, `SourceSheet.tsx` in the working tree. Measure on the TV, then commit. Causes and
-   numbers: `reports/focus-session-2026-12-18.md`, "2026-12-19 evening". Also uncommitted: a softer corner
-   shade for the Discover wheel (`DiscoverHero.tsx`).
-2. **Player start:** the app's JS stalls 1.8 s at start, then 0.2–1.7 s every few seconds. The cause of
-   the repeated redraws isn't known yet; the `[why]` trace lines were added to find it.
-3. **Held Left/Right on Discover rows** is uneven (35–280 ms per move). Options in the same report;
-   decide after the `[why]` data.
-4. **Focus rebuild,** steps 2–12 of `reports/focus-map-2026-12-18.md` §4 (step 1 is done). The owner tries
-   each step on the TV; a second Opus review comes before step 12.
+1. **Owner's try-out of the 2026-12-22 build** (Settings > Version: API level 38), TV and phone: title page, player,
+   Discover rows and dots, sheets. Numbers: `reports/focus-session-2026-12-18.md`, "2026-12-22". A softer corner
+   shade for the Discover wheel (`DiscoverHero.tsx`) is still uncommitted: the owner's own edit.
+2. **Player start and controls:** JS still stalls 0.8-1.2 s at start and the controls take ~760 ms to show on TV.
+   Quiet playback is clean.
+3. **Held Left/Right on Discover rows** is faster but still uneven (median 106 ms, spread 79 ms).
+4. **Focus rebuild,** steps 3–12 of `reports/focus-map-2026-12-18.md` §4 (step 1 done; step 2 built, waiting for the
+   owner). The owner tries each step on the TV; a second Opus review comes before step 12.
 5. **Telegram chat list and playback** (`reports/plan-2026-12-17.md` §E): not built.
 6. **MKV skip hardening, The Odyssey that can't skip, Discover wheel padding** (same plan, part 6), and
    view managers kept from the first React context (`LazyViewManagers.kt`), stale after a reload.
