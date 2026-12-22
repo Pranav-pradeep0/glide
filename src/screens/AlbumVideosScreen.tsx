@@ -1,5 +1,5 @@
 import React, { useCallback, useState, useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { FlashList } from '@shopify/flash-list';
@@ -71,12 +71,18 @@ export default function AlbumVideosScreen() {
     // order for a series, newest first otherwise (useAlbumVideos).
     const [storedSort, setSort] = usePref<VideoSort | ''>(`albumVideos.sort.${bucketId ?? albumTitle}`, '');
     const sort = storedSort || undefined;
-    const { videos, order, loading, loadingMore, hasMore, loadMore } = useAlbumVideos(albumTitle, bucketId, sort);
+    const { videos, order, loading, loadingMore, hasMore, loadMore, refetch } = useAlbumVideos(albumTitle, bucketId, sort);
     const videoAccess = usePermissionStore((s) => s.video.access);
     // Cards on a TV: bigger targets, and the D-pad moves across as well as down.
     const [viewMode, setViewMode] = usePref<ViewMode>('albumVideos.viewMode', IS_TV ? 'grid' : 'list');
     const [selectedVideo, setSelectedVideo] = useState<VideoFile | null>(null);
     const [optionsVisible, setOptionsVisible] = useState(false);
+    // Only a pull shows the spinner: `loading` is also set by the quiet reload on opening.
+    const [refreshing, setRefreshing] = useState(false);
+    const handleRefresh = () => {
+        setRefreshing(true);
+        refetch().finally(() => setRefreshing(false));
+    };
 
     const handleVideoPress = useCallback((video: VideoFile) => {
         NavigationService.handleVideoNavigation(navigation, video.path, {
@@ -142,8 +148,8 @@ export default function AlbumVideosScreen() {
             >
                 <IconButton
                     icon="search"
-                    onPress={() => navigation.navigate('Search')}
-                    accessibilityLabel="Search videos"
+                    onPress={() => navigation.navigate('Search', { bucketId, albumTitle })}
+                    accessibilityLabel="Search this folder"
                 />
                 <IconButton
                     icon={grid ? 'list' : 'grid'}
@@ -184,6 +190,15 @@ export default function AlbumVideosScreen() {
                     ListFooterComponent={loadingMore ? <Loader fullScreen={false} size="small" /> : null}
                     contentContainerStyle={listContentStyle(grid, insets.bottom)}
                     showsVerticalScrollIndicator={false}
+                    refreshControl={IS_TV ? undefined : (
+                        <RefreshControl
+                            refreshing={refreshing}
+                            onRefresh={handleRefresh}
+                            tintColor={theme.colors.primary}
+                            colors={[theme.colors.primary]}
+                            progressBackgroundColor={theme.colors.cardElevated}
+                        />
+                    )}
                 />
             )}
 

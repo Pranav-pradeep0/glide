@@ -77,7 +77,7 @@ export function TrackOptionsSheet({
     };
 
     return (
-        <Sheet visible={visible} onClose={onClose} title="Song Options">
+        <Sheet visible={visible} onClose={onClose} title="Song options">
             {/* Track Info Card */}
             <View style={[styles.trackCard, { backgroundColor: colors.fill }]}>
                 <View style={[styles.artThumb, { backgroundColor: colors.surfaceVariant }]}>

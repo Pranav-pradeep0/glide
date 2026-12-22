@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { FlashList } from '@shopify/flash-list';
+import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
 import { useAudioStore } from '@/store/audioStore';
 import { useMusicHistoryStore } from '@/store/musicHistoryStore';
 import { AudioMediaService } from '@/services/AudioMediaService';
@@ -24,6 +25,8 @@ interface RecentSong {
 /** Recents > Music: recently played songs, newest first. */
 export function RecentMusicList() {
     const navigation = useNavigation<NavigationProp>();
+    const list = useRef<React.ComponentRef<typeof FlashList<RecentSong>>>(null);
+    useTabScrollToTop(() => list.current);
     const entries = useMusicHistoryStore((s) => s.entries);
     const currentTrack = useAudioStore((s) => s.currentTrack);
     const isPlaying = useAudioStore((s) => s.isPlaying);
@@ -79,6 +82,7 @@ export function RecentMusicList() {
     return (
         <>
             <FlashList
+                ref={list}
                 data={recent}
                 keyExtractor={(item) => item.track.id}
                 renderItem={({ item }) => (

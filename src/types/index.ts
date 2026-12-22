@@ -193,7 +193,8 @@ export type RootStackParamList = {
         albumTitle: string;
         bucketId?: string;
     };
-    Search: undefined;
+    /** With a folder, only its videos are searched. */
+    Search: { bucketId?: string; albumTitle: string } | undefined;
     /** Network shares, phones only: TV has it in the rail (MainTabParamList). */
     NetworkShares: undefined;
     /** A folder on a network share: `smb://host/share/path`. */

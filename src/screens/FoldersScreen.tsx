@@ -13,6 +13,7 @@ import { MainTabParamList, RootStackParamList, VideoFolder } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
 import { useAlbums } from '@/hooks/useMediaService';
 import { useThumbnail } from '@/hooks/useThumbnails';
+import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
 import { usePermissionStore } from '@/store/permissionStore';
 import { SMB_AVAILABLE, SmbService } from '@/services/SmbService';
 import { TELEGRAM_AVAILABLE, TelegramService } from '@/services/TelegramService';
@@ -51,7 +52,8 @@ function Cover({ path, style }: { path?: string; style: object }) {
 
 interface AlbumItemProps {
     item: VideoFolder;
-    onPress: () => void;
+    /** Takes the folder, so one callback serves every card and `React.memo` holds. */
+    onPress: (item: VideoFolder) => void;
     /** TV: the first folder takes the D-pad focus. */
     preferFocus?: boolean;
 }
@@ -75,7 +77,7 @@ const AlbumGridCard = React.memo(({ item, onPress, preferFocus }: AlbumItemProps
             style={styles.gridCard}
             scaleTo={0.98}
             tvFocus="picture"
-            onPress={onPress}
+            onPress={() => onPress(item)}
             preferFocus={preferFocus}
             accessibilityRole="button"
             accessibilityLabel={`${item.title}, ${videoCount(item.count)}`}
@@ -99,7 +101,7 @@ const AlbumListItem = React.memo(({ item, onPress, preferFocus }: AlbumItemProps
             style={styles.row}
             scaleTo={0.98}
             stateLayer
-            onPress={onPress}
+            onPress={() => onPress(item)}
             preferFocus={preferFocus}
             accessibilityRole="button"
             accessibilityLabel={`${item.title}, ${videoCount(item.count)}`}
@@ -220,6 +222,7 @@ export default function FoldersScreen() {
     const [viewMode, setViewMode] = usePref<ViewMode>('folders.viewMode', IS_TV ? 'grid' : 'list');
     const [sortBy, setSortBy] = usePref<SortByOption>('folders.sortBy', 'name');
     const flashListRef = useRef<any>(null);
+    useTabScrollToTop(() => flashListRef.current);
     // Where the folders' title sits in the list header, measured, so Local scrolls exactly to it.
     const foldersY = useRef(0);
 
@@ -249,8 +252,8 @@ export default function FoldersScreen() {
     const renderAlbum = useCallback(({ item, index }: { item: VideoFolder; index: number }) => (
         <View style={grid ? styles.gridCell : styles.listCell}>
             {grid
-                ? <AlbumGridCard item={item} onPress={() => handleAlbumPress(item)} preferFocus={index === 0} />
-                : <AlbumListItem item={item} onPress={() => handleAlbumPress(item)} preferFocus={index === 0} />}
+                ? <AlbumGridCard item={item} onPress={handleAlbumPress} preferFocus={index === 0} />
+                : <AlbumListItem item={item} onPress={handleAlbumPress} preferFocus={index === 0} />}
         </View>
     ), [grid, handleAlbumPress]);
 
@@ -375,9 +378,10 @@ function useGrowToSearch(go: () => void) {
             progress.value = withTiming(1, GROW, done => { if (done) { runOnJS(go)(); } });
         });
     };
-    // The search screen's field: after its 48 dp Back, before its 48 dp view button (4 dp gaps, 8 dp
-    // in from each edge); 48 high, 8 dp under the inset.
-    const to = { x: 8 + 48 + 4, y: insets.top + 8 - 2, w: width - (8 + 48 + 4) * 2 };
+    // The search screen's field: after its 48 dp Back, before its 48 dp view button (4 dp gaps; Back
+    // gutter - 12 in from the left, the button 8 from the right); 48 high, 4 dp under the inset.
+    const left = metrics.gutter - 12 + 48 + 4;
+    const to = { x: left, y: insets.top + 4 - 2, w: width - left - (4 + 48 + 8) };
     const move = useAnimatedStyle(() => {
         const f = from.value;
         if (f.w === 0) { return {}; }

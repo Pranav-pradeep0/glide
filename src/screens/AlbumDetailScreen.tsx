@@ -15,7 +15,7 @@ import { Button, Gradient, IconButton, Touchable, useSnackbarClearance } from '@
 import { TrackOptionsSheet } from '@/components/TrackOptionsSheet';
 import { MiniPlayer } from '@/components/MiniPlayer';
 import { SkeletonList } from '@/components/Skeleton';
-import { EmptyState } from '@/components/VideoRow';
+import { EmptyState, ListHeader } from '@/components/VideoRow';
 import { metrics, type } from '@/theme/theme';
 import { formatDuration } from '@/utils/formatUtils';
 import { AudioTrack, RootStackParamList } from '@/types';
@@ -163,18 +163,8 @@ export default function AlbumDetailScreen() {
                 />
             )}
 
-            {/* Navigation Header */}
-            <View style={[styles.navHeader, { paddingTop: insets.top + metrics.space.xs }]}>
-                <IconButton
-                    icon="chevron-left"
-                    onPress={() => navigation.goBack()}
-                    accessibilityLabel="Back"
-                    iconSize={24}
-                />
-                <Text style={[type.heading, styles.navTitle, { color: colors.text }]} numberOfLines={1}>
-                    {albumTitle}
-                </Text>
-                <View style={{ width: metrics.touch }} />
+            <View style={{ paddingTop: insets.top }}>
+                <ListHeader title={albumTitle} onBack={() => navigation.goBack()} />
             </View>
 
             {audioAccess === 'denied' ? (
@@ -225,8 +215,9 @@ export default function AlbumDetailScreen() {
                             {/* Action Buttons */}
                             <View style={styles.actionButtons}>
                                 <Button
-                                    label="Play All"
+                                    label="Play all"
                                     icon="play"
+                                    variant="primary"
                                     onPress={() => handlePlayAll(false)}
                                     size="md"
                                 />
@@ -276,18 +267,6 @@ const styles = StyleSheet.create({
         left: 0,
         right: 0,
         height: 420,
-    },
-    navHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: metrics.gutter,
-        minHeight: 52,
-    },
-    navTitle: {
-        flex: 1,
-        textAlign: 'center',
-        marginHorizontal: metrics.space.sm,
     },
     heroHeader: {
         alignItems: 'center',

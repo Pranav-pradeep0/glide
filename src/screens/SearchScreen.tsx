@@ -1,5 +1,5 @@
 // src/screens/SearchScreen.tsx
-import React, { useState, useCallback, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
     View,
     TextInput,
@@ -10,7 +10,7 @@ import {
 import { FlashList } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useNavigation } from '@react-navigation/native';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import Feather from '@react-native-vector-icons/feather';
 
 import { useTheme } from '@/hooks/useTheme';
@@ -52,12 +52,21 @@ export default function SearchScreen() {
     const {
         query,
         setQuery,
-        results,
+        results: allResults,
         isIndexReady,
         isPending,
         clearSearch,
         forceRefresh,
     } = useVideoSearch();
+    // Opened from a folder: only its videos.
+    const folder = useRoute<RouteProp<RootStackParamList, 'Search'>>().params;
+    const results = useMemo(
+        () => (folder
+            ? allResults.filter(v => (folder.bucketId ? v.bucketId === folder.bucketId : v.album === folder.albumTitle))
+            : allResults),
+        [allResults, folder],
+    );
+    const searchLabel = folder ? 'Search this folder' : 'Search all videos';
     const videoAccess = usePermissionStore((s) => s.video.access);
     const initializeIndex = useVideoIndexStore((s) => s.initialize);
     const indexError = useVideoIndexStore((s) => s.indexError);
@@ -167,7 +176,7 @@ export default function SearchScreen() {
                         onFocus={IS_TV ? () => setFieldFocused(true) : undefined}
                         onBlur={IS_TV ? () => setFieldFocused(false) : undefined}
                         style={[type.body, styles.searchInput, { color: focusColors(theme.colors, fieldFocused).text }]}
-                        placeholder="Search all videos"
+                        placeholder={searchLabel}
                         placeholderTextColor={fieldFocused ? theme.colors.onPrimaryMuted : theme.colors.textTertiary}
                         selectionColor={theme.colors.primary}
                         value={query}
@@ -175,7 +184,7 @@ export default function SearchScreen() {
                         autoCorrect={false}
                         autoCapitalize="none"
                         returnKeyType="search"
-                        accessibilityLabel="Search all videos"
+                        accessibilityLabel={searchLabel}
                     />
                     {query.length > 0 && (
                         <IconButton
@@ -199,7 +208,7 @@ export default function SearchScreen() {
                 // While the typing pause runs there is no answer yet, so say nothing.
                 isPending ? null : (
                     <EmptyState
-                        text={query.trim() ? `No videos match "${query.trim()}"` : 'Type a name to search all your folders'}
+                        text={query.trim() ? `No videos match "${query.trim()}"` : folder ? 'Type a name to search this folder' : 'Type a name to search all your folders'}
                     />
                 )
             ) : (
@@ -242,8 +251,11 @@ const styles = StyleSheet.create({
     bar: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: metrics.space.sm,
-        paddingVertical: metrics.space.sm,
+        // Phone: Back sits where the shared header (ListHeader) has it.
+        paddingLeft: metrics.gutter - 12,
+        paddingRight: metrics.space.sm,
+        paddingTop: metrics.space.xs,
+        paddingBottom: metrics.space.sm,
         gap: metrics.space.xs,
     },
     // TV overscan: clear of the screen edges.

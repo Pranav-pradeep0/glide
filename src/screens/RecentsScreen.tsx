@@ -26,6 +26,7 @@ import { isFinished } from '@/utils/playbackResume';
 import { IS_TV } from '@/utils/tv';
 import { withDays } from '@/utils/videoSource';
 import { usePref } from '@/storage/prefs';
+import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
 import { CLOCK_24 } from '@/native/GlideNative';
 import { clockOf } from '@/utils/formatUtils';
 
@@ -90,6 +91,8 @@ export default function RecentsScreen() {
     const [optionsVisible, setOptionsVisible] = useState(false);
 
     const { missing, check: checkMissing } = useMissingHistory();
+    const listRef = useRef<any>(null);
+    useTabScrollToTop(() => listRef.current);
 
     const history = useMemo(
         () => sortHistory(getAllHistory().filter(e => !missing.has(e.videoPath)), sortBy),
@@ -218,6 +221,7 @@ export default function RecentsScreen() {
         />
     ) : (
         <FlashList
+            ref={listRef}
             data={data}
             renderItem={renderItem}
             keyExtractor={(item: VideoHistoryEntry | string) => (typeof item === 'string' ? `day:${item}` : item.videoPath)}

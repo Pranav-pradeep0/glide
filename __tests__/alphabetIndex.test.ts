@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { indexLetter, letterJumpIndex } from '../src/utils/alphabetIndex';
+import { indexLetter, letterAtY, letterJumpIndex } from '../src/utils/alphabetIndex';
 
 describe('A–Z strip', () => {
     it('files accented, lower-case and non-letter names', () => {
@@ -7,6 +7,16 @@ describe('A–Z strip', () => {
         expect(indexLetter('  zebra')).toBe('Z');
         expect(indexLetter('99 Problems')).toBe('#');
         expect(indexLetter('')).toBe('#');
+    });
+
+    it('finds the letter under a finger, keeping to the ends outside the strip', () => {
+        const letters = ['#', 'A', 'B', 'C'];
+        expect(letterAtY(0, 400, letters)).toBe('#');
+        expect(letterAtY(199, 400, letters)).toBe('A');
+        expect(letterAtY(200, 400, letters)).toBe('B');
+        expect(letterAtY(-30, 400, letters)).toBe('#');
+        expect(letterAtY(900, 400, letters)).toBe('C');
+        expect(letterAtY(10, 0, letters)).toBe('#');
     });
 
     it('jumps by the given key to the first entry at or after the letter', () => {

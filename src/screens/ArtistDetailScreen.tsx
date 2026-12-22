@@ -15,7 +15,7 @@ import { Button, IconButton, Touchable, useSnackbarClearance } from '@/component
 import { TrackOptionsSheet } from '@/components/TrackOptionsSheet';
 import { MiniPlayer } from '@/components/MiniPlayer';
 import { SkeletonList } from '@/components/Skeleton';
-import { EmptyState } from '@/components/VideoRow';
+import { EmptyState, ListHeader } from '@/components/VideoRow';
 import { metrics, type } from '@/theme/theme';
 import { formatDuration } from '@/utils/formatUtils';
 import { AudioAlbum, AudioTrack, RootStackParamList } from '@/types';
@@ -188,18 +188,8 @@ export default function ArtistDetailScreen() {
 
     return (
         <View style={[styles.container, { backgroundColor: colors.background }]}>
-            {/* Navigation Header */}
-            <View style={[styles.navHeader, { paddingTop: insets.top + metrics.space.xs }]}>
-                <IconButton
-                    icon="chevron-left"
-                    onPress={() => navigation.goBack()}
-                    accessibilityLabel="Back"
-                    iconSize={24}
-                />
-                <Text style={[type.heading, styles.navTitle, { color: colors.text }]} numberOfLines={1}>
-                    {artistName}
-                </Text>
-                <View style={{ width: metrics.touch }} />
+            <View style={{ paddingTop: insets.top }}>
+                <ListHeader title={artistName} onBack={() => navigation.goBack()} />
             </View>
 
             {audioAccess === 'denied' ? (
@@ -231,8 +221,9 @@ export default function ArtistDetailScreen() {
                             {/* Action Buttons */}
                             <View style={styles.actionButtons}>
                                 <Button
-                                    label="Play All"
+                                    label="Play all"
                                     icon="play"
+                                    variant="primary"
                                     onPress={() => handlePlayAll(false)}
                                     size="md"
                                 />
@@ -302,18 +293,6 @@ export default function ArtistDetailScreen() {
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-    },
-    navHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: metrics.gutter,
-        minHeight: 52,
-    },
-    navTitle: {
-        flex: 1,
-        textAlign: 'center',
-        marginHorizontal: metrics.space.sm,
     },
     heroHeader: {
         alignItems: 'center',
