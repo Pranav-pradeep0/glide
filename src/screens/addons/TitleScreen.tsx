@@ -8,6 +8,7 @@ import { ActivityIndicator, Image, StyleSheet, Text, View, useWindowDimensions }
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useIsFocused } from '@react-navigation/native';
+import { useHeldHistory } from '@/hooks/useHeldHistory';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, focusColors, Gradient, IconButton, ListGroup, ListRow, MenuChip, ResumeButton, Sheet, Touchable } from '@/components/ui';
@@ -16,6 +17,7 @@ import { EmptyState, ProgressLine, joinMeta, progressOf } from '@/components/Vid
 import { confirmRemove, VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { SourceList, SourceSheet, answersFresh, useSourceState, useSources, type Sources } from '@/components/addons/SourceSheet';
 import { runtimeOf, TvSeries } from '@/components/addons/TvSeries';
+import { TvFilmButtons } from '@/components/addons/TvFilmButtons';
 import { PosterRow, RowHeader } from '@/components/addons/Posters';
 import { Bones } from '@/components/Skeleton';
 import { useTheme } from '@/hooks/useTheme';
@@ -49,16 +51,6 @@ const THUMB_W = 136;
 const CHANNEL_TOP = 64;
 const LOGO = IS_TV ? 120 : 96;
 
-/** The value as it was while [live]; the same one meanwhile. */
-function useHeldHistory(live: boolean) {
-    const [held, setHeld] = useState(() => useVideoHistoryStore.getState().history);
-    // Not live: the store gives back the same value whatever changes, so a save doesn't redraw the page.
-    // Held only outside the selector, every pause in the player redrew it twice (~190 ms each, 2026-12-22).
-    const history = useVideoHistoryStore(s => (live ? s.history : held));
-    if (live && held !== history) { setHeld(history); }
-    return history;
-}
-
 export default function TitleScreen({ navigation, route }: Props) {
     const { type: kind, id, preview, sheet } = route.params;
     const { colors } = useTheme();
@@ -75,6 +67,7 @@ export default function TitleScreen({ navigation, route }: Props) {
     const focused = useIsFocused();
     // Put under a resumed player, the page waits to be seen before asking for sources: the
     // resume already asked (each addon was asked twice), and links asked later are fresher.
+    // Its main button takes the remote only then too: under the player it couldn't, and nothing had it on return.
     const [seen, setSeen] = React.useState(focused);
     if (focused && !seen) { setSeen(true); }
     const history = useHeldHistory(focused);
@@ -215,7 +208,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         if (!meta) { return; }
         const videoId = film ? filmVideoId(meta) : meta.id;
         setSaved(savedKey(meta), playName(meta), {
-            addonId: '', type: meta.type, metaId: meta.id, videoId, title: meta.name, poster: meta.poster ?? meta.background,
+            addonId: '', type: meta.type, metaId: meta.id, videoId, title: meta.name, poster: meta.poster ?? meta.background, background: meta.background,
         }, !saved);
     };
 
@@ -300,7 +293,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                                 <Text style={[type.body, { color: colors.textSecondary }]}>No addon offers sources for this</Text>
                             ) : (<>
                                 {tvButton?.progress !== undefined ? (
-                                    <ResumeButton label={tvButton.label} sub={tvButton.sub} progress={tvButton.progress} loading={busy} disabled={!best} preferFocus onPress={() => best && play(best, filmSources.video)} />
+                                    <ResumeButton label={tvButton.label} sub={tvButton.sub} progress={tvButton.progress} loading={busy} disabled={!best} preferFocus={seen} onPress={() => best && play(best, filmSources.video)} />
                                 ) : (
                                     <Button
                                         label={busy && !details.loading ? 'Finding sources…' : main?.label ?? 'Play'}
@@ -309,21 +302,17 @@ export default function TitleScreen({ navigation, route }: Props) {
                                         size="lg"
                                         loading={busy}
                                         disabled={!best}
-                                        preferFocus
+                                        preferFocus={seen}
                                         onPress={() => best && play(best, filmSources.video)}
                                     />
                                 )}
-                                {hasMore && <IconButton icon="rotate-ccw" variant="filled" onPress={startOver} accessibilityLabel="Start over" size={60} iconSize={24} />}
-                                <Button label="Sources" icon="list" size="lg" disabled={details.loading} onPress={() => setPanel(true)} />
                             </>)}
-                            <IconButton
-                                icon="bookmark"
-                                variant="filled"
-                                active={saved}
-                                onPress={toggleSaved}
-                                accessibilityLabel={saved ? 'Saved for later. Remove' : 'Save for later'}
-                            />
-                            {hasMore && <IconButton icon="more-horizontal" variant="filled" onPress={() => setMoreOpen(true)} accessibilityLabel="More" />}
+                            <TvFilmButtons buttons={[
+                                !noSources && hasMore && { icon: 'rotate-ccw', label: 'Start over', accessibilityLabel: 'Start over', onPress: startOver },
+                                !noSources && { icon: 'list', label: 'Sources', accessibilityLabel: 'Sources', disabled: details.loading, onPress: () => setPanel(true) },
+                                { icon: 'bookmark', label: saved ? 'Saved for later' : 'Save for later', accessibilityLabel: saved ? 'Saved for later. Remove' : 'Save for later', active: saved, onPress: toggleSaved },
+                                hasMore && { icon: 'more-horizontal', label: 'More', accessibilityLabel: 'More', onPress: () => setMoreOpen(true) },
+                            ]} />
                         </View>
                         {!!best && <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{playLine(best)}</Text>}
                         </>);
@@ -349,6 +338,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         return (
             <>
                 <TvSeries
+                    preferFocus={seen}
                     meta={meta}
                     info={joinMeta(meta.releaseInfo, typeLabel(meta.type), `${seasonList.length} season${seasonList.length === 1 ? '' : 's'}`,
                         meta.genres.slice(0, 2).join(', '), meta.imdbRating && `★ ${meta.imdbRating}`)}
@@ -490,7 +480,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                             block
                             loading={busyMain}
                             disabled={film && !best}
-                            preferFocus
+                            preferFocus={seen}
                             onPress={onMain}
                             style={styles.flex}
                         />

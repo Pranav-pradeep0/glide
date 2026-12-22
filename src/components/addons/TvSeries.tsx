@@ -9,6 +9,7 @@ import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect } from '@react-navigation/native';
 import Feather from '@react-native-vector-icons/feather';
 import { focusColors, Gradient, IconButton, ResumeButton, Touchable } from '@/components/ui';
+import { useSideLine } from '@/components/LineTabs';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { useLessMotion } from '@/hooks/useLessMotion';
@@ -31,6 +32,8 @@ interface Props {
     button: { label: string; sub?: string; progress?: number } | null;
     loading: boolean;
     onMain: () => void;
+    /** The main button takes the remote: once the page is seen. */
+    preferFocus: boolean;
     saved: boolean;
     onToggleSaved: () => void;
     /** More (Start over, Mark as watched, Remove): once the show has been played. */
@@ -44,7 +47,7 @@ interface Props {
     onEpisode: (v: Video) => void;
 }
 
-export function TvSeries({ meta, info, picture, button, loading, onMain, saved, onToggleSaved, onMore, onStartOver, seasons, season, onSeason, history, onEpisode }: Props) {
+export function TvSeries({ meta, info, picture, button, loading, onMain, preferFocus, saved, onToggleSaved, onMore, onStartOver, seasons, season, onSeason, history, onEpisode }: Props) {
     const { colors } = useTheme();
     const { height } = useWindowDimensions();
     const lessMotion = useLessMotion();
@@ -60,6 +63,7 @@ export function TvSeries({ meta, info, picture, button, loading, onMain, saved, 
 
     // Left from an episode and Down from the buttons land on the chosen season, never on the
     // nearest one (moving in the column chooses).
+    const sideLine = useSideLine(season);
     const chosenRef = useRef<React.ComponentRef<typeof View>>(null);
     const resumeRef = useRef<React.ComponentRef<typeof View>>(null);
     const [chosenTag, setChosenTag] = useState<number>();
@@ -109,7 +113,7 @@ export function TvSeries({ meta, info, picture, button, loading, onMain, saved, 
                                 sub={button.sub}
                                 progress={button.progress}
                                 loading={loading}
-                                preferFocus
+                                preferFocus={preferFocus}
                                 onPress={onMain}
                                 onFocus={() => setDown(false)}
                                 nextFocusDown={chosenTag}
@@ -139,31 +143,29 @@ export function TvSeries({ meta, info, picture, button, loading, onMain, saved, 
                         <Text style={[styles.caption, { color: colors.textSecondary }]}>{`${seasonLabel(season)} · ${count} episode${count === 1 ? '' : 's'}`}</Text>
                     </Animated.View>
                     <ScrollView style={styles.column} contentContainerStyle={styles.columnBody} showsVerticalScrollIndicator={false}>
+                        {sideLine.line}
                         {column.map(s => {
                             const chosen = s === season;
                             return (
                                 <Touchable
                                     key={s}
                                     ref={chosen ? chosenRef : undefined}
-                                    onLayout={chosen ? tagChosen : undefined}
+                                    tvFocus="none"
+                                    scaleTo={1}
+                                    onLayout={e => { sideLine.place(s, e.nativeEvent.layout.y, e.nativeEvent.layout.height); if (chosen) { tagChosen(); } }}
+                                    onBlur={() => sideLine.held(s, false)}
                                     onPress={() => onSeason(s)}
                                     onFocus={() => {
+                                        sideLine.held(s, true);
                                         setDown(true);
                                         if (!chosen) { onSeason(s); }
                                     }}
                                     accessibilityRole="tab"
                                     accessibilityState={{ selected: chosen }}
                                     accessibilityLabel={seasonLabel(s)}
-                                    style={[styles.season, chosen && { backgroundColor: colors.chosenFill }]}
+                                    style={styles.season}
                                 >
-                                    {tvFocused => (
-                                        <Text
-                                            style={[styles.seasonText, { color: tvFocused ? colors.onPrimary : chosen ? colors.text : colors.textSecondary }, (chosen || tvFocused) && styles.bold]}
-                                            numberOfLines={1}
-                                        >
-                                            {seasonLabel(s)}
-                                        </Text>
-                                    )}
+                                    <Text style={[styles.seasonText, { color: chosen ? colors.text : colors.textSecondary }]} numberOfLines={1}>{seasonLabel(s)}</Text>
                                 </Touchable>
                             );
                         })}
@@ -259,11 +261,10 @@ const styles = StyleSheet.create({
     band: { position: 'absolute', left: 0, right: 0 },
     bandHead: { position: 'absolute', left: 48, top: 30, gap: 4 },
     bandTitle: { fontSize: 26, lineHeight: 32, fontWeight: '700', letterSpacing: -0.4 },
-    column: { position: 'absolute', left: 36, top: BAND_TOP, width: 210, bottom: 0 },
+    column: { position: 'absolute', left: 48, top: BAND_TOP, width: 198, bottom: 0 },
     columnBody: { gap: 4, paddingBottom: 27 },
-    season: { height: 44, paddingHorizontal: 16, justifyContent: 'center', borderRadius: 12 },
-    seasonText: { fontSize: 18, fontWeight: '500' },
-    bold: { fontWeight: '700' },
+    season: { height: 44, paddingHorizontal: 18, justifyContent: 'center' },
+    seasonText: { fontSize: 18, fontWeight: '600' },
     semibold: { fontWeight: '600' },
     episodes: { position: 'absolute', left: 268, right: 36, top: BAND_TOP - 12, bottom: 0 },
     episodesBody: { paddingBottom: 27 },
