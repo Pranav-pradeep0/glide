@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
-import Animated, { cancelAnimation, Easing, useAnimatedProps, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, useAnimatedProps, useDerivedValue, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, Path } from 'react-native-svg';
-import { useLessMotion } from '@/hooks/useLessMotion';
+import { useAskedLessMotion } from '@/hooks/useLessMotion';
+import { IS_TV } from '@/utils/tv';
 import { DOT_MS, HAND_MS, WRAP_MS, dotLight, dotPath, dotsGeom, halves, pieceAt, piecesPath, type DotsGeom } from './countdownGeometry';
 
 const AnimatedPath = Animated.createAnimatedComponent(Path);
 const LINEAR = { easing: Easing.linear };
+/** TV: the slow pieces move about 1 px in this time, so drawing them on every frame only costs (2026-12-22: 61 slow frames a second). */
+const TV_STEP_MS = 100;
 
 /**
  * The page dots with the countdown (docs/ux-overhaul.md §12.9 part 2). Two pieces leave the lit
@@ -31,7 +34,8 @@ export function CountdownDots({ count, index, cycle, size, running, period }: {
     period: number;
 }) {
     const g = useMemo(() => dotsGeom(count, size), [count, size]);
-    const less = useLessMotion();
+    // On low-memory TVs too (owner, 2026-12-22): they show when the next title comes.
+    const less = useAskedLessMotion();
     const pad = Math.ceil(1.6 * g.r + 2);
     const w = count * g.slot, h = g.slot + 1;
     return (
@@ -77,8 +81,11 @@ function Moving({ g, index, cycle, running, period, pad, h }: {
     }, [cycle, running, index]); // eslint-disable-line react-hooks/exhaustive-deps
     useEffect(() => () => { cancelAnimation(t); cancelAnimation(u); }, [t, u]);
 
+    // The quick hand-over runs on every frame; an unchanged value here redraws nothing.
+    const at = useDerivedValue(() => (IS_TV && t.value >= hand.value && t.value < period
+        ? Math.max(hand.value, Math.floor(t.value / TV_STEP_MS) * TV_STEP_MS) : t.value));
     const pieces = useAnimatedProps(() => {
-        const [d, len] = pieceAt(g, from.value, to.value, hand.value, period, t.value);
+        const [d, len] = pieceAt(g, from.value, to.value, hand.value, period, at.value);
         return { strokeDasharray: [len, 99999], strokeDashoffset: -d, strokeOpacity: vis.value };
     });
     const cy = h / 2;

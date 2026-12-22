@@ -2,8 +2,11 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { LOW_MEMORY } from '@/native/GlideNative';
 import { useAppStore } from '@/store/appStore';
 
-/** Calm motion: the system's "remove animations", a low-memory device (docs/tv-low-memory.md §5), or the "Lighter animations" switch. */
-export const useLessMotion = () => {
+/** The viewer asked for calm motion: the system's "remove animations" or the "Lighter animations" switch. */
+export const useAskedLessMotion = () => {
     const lighter = useAppStore(s => s.settings.lighterAnimations);
-    return useReducedMotion() || LOW_MEMORY || lighter;
+    return useReducedMotion() || lighter;
 };
+
+/** Calm motion: asked for, or a low-memory device (docs/tv-low-memory.md §5). */
+export const useLessMotion = () => useAskedLessMotion() || LOW_MEMORY;
