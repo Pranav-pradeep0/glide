@@ -24,6 +24,7 @@ import Feather from '@react-native-vector-icons/feather';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { SharedValue, runOnJS, useAnimatedScrollHandler, useSharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useLessMotion } from '@/hooks/useLessMotion';
+import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
 import { LicencesSheet } from '@/components/LicencesSheet';
 import { SliderRow, ChipRow, SubtitleControls, SubtitleSample, RESET_LABEL, useFontSizeSV } from '@/components/settings/SubtitleControls';
 import { Chip, focusColors, groupItemStyle, IconButton, ListGroup, ListRow, SectionLabel, Segmented, Sheet, showDialog, showSnackbar, Touchable } from '@/components/ui';
@@ -625,6 +626,13 @@ export default function SettingsScreen() {
         setActive(key);
         scrollRef.current?.scrollTo({ y: sectionY.current[key] ?? 0, animated: false });
     }, [pinned, litKey]);
+    // Unpinned, so the chips follow the scroll back up.
+    useTabScrollToTop(() => ({
+        scrollToOffset: ({ offset, animated }) => {
+            pinned.value = false;
+            scrollRef.current?.scrollTo({ y: offset, animated });
+        },
+    }));
     const onScroll = useAnimatedScrollHandler({
         onBeginDrag: () => { pinned.value = false; },
         onScroll: e => {
