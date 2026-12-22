@@ -61,6 +61,17 @@ doc. Check `git log` before answering "what's next": work may be newer than this
 
 ## For the 4.0.0 release
 
+**Plan (owner, 2026-12-22), in this order.** It comes before the focus rebuild's remaining steps, unless the owner says otherwise.
+1. Leftovers: the repeated stall on a slow line, the wheel's grey tiles (both in `docs/improvements.md`), and "Colour" as
+   the one spelling in the app's text.
+2. Search: recent searches, typo tolerance, a better "Nothing found". The mockups exist (`docs/ux-overhaul.md`, "Search
+   mockups on the board") and need the owner's OK before any code.
+3. Safe clean-up only: unused code and exact duplicates from `docs/ponytail-audit.md`. The player's gestures and HUD
+   (batch 5) and the stores' saving (batch 6) wait until after 4.0.0.
+4. One full check on the phone and the TV.
+5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it.
+6. "What's new" text, then the release.
+
 The release checklist is at the end of `docs/addons.md` §13. Still missing: the copyright contact in
 Settings › About. Production access, which this release waited for, is granted.
 
@@ -83,7 +94,6 @@ Settings › About. Production access, which this release waited for, is granted
 - Profiles, PIN, kids, and private play (the owner calls it "Incognito mode").
 - Moving titles and the frame-stats script (Session 6b), source presets (Session 3), one-screen
   onboarding (Session 10), and Phase 3 in `docs/ux-overhaul.md`.
-- Sync from device (phone to TV, one-time copy), after 4.0.0: `docs/after-addons.md` §9. Mockup approved.
 - Android TV home-screen Watch Next row, random episode, next-episode sources during the credits.
 - The GitHub build with tips and torrents: `docs/after-addons.md`. Desktop and web:
   `docs/desktop-and-web.md` (local file, not in git yet).

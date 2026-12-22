@@ -300,7 +300,8 @@ TorrentStream-Android repos. GitHub Acceptable Use Policies.
 
 ## 9. Sync from device: phone to TV (after 4.0.0)
 
-> **Status 2026-12-22.** The owner asked for it and approved the mockup. Nothing is built.
+> **Status 2026-12-22.** The owner asked for it and approved the mockup. Nothing is built. Moved into 4.0.0 as its last
+> part the same day; 4.0.0 ships without it if it isn't solid.
 > Mockup (build exactly this): https://claude.ai/artifact/6iZ2wPwwbgyR377LHqZgps (private to the owner).
 
 A one-time copy from Glide on the phone to Glide on the TV, over home Wi-Fi, with no account.
