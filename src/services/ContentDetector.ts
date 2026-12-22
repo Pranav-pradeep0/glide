@@ -35,7 +35,7 @@ const CONTEXTUAL_PATTERNS = [
 const SERIES_PATTERNS = [
     /S\d{1,2}E\d{1,2}/i,           // S01E01, S1E1
     /Season\s*\d+/i,               // Season 1
-    /\d{1,2}x\d{1,2}/i,            // 1x01
+    /\b\d{1,2}x\d{1,2}\b/i,        // 1x01, not 1920x1080
     /Episode\s*\d+/i,              // Episode 1
     /\bE\d{2,}\b/i,                // E01 (standalone)
     /\bEp\.?\s*\d+/i,              // Ep 1, Ep.1

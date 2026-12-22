@@ -58,6 +58,13 @@ describe('FilenameParser', () => {
         expect(FilenameParser.parse('Dr. Strangelove 1964 1080p.mkv').title).toBe('Dr Strangelove');
     });
 
+    it('takes only a whole word as a season', () => {
+        expect(FilenameParser.parse('Heart of the Beast (2026) DUAL (DS4K 1080p AMZN WEB-Rip.mkv')).toMatchObject({ title: 'Heart of the Beast', year: 2026, isTVShow: false });
+        expect(FilenameParser.parse('Clip.2020.1920x1080.mkv')).toMatchObject({ title: 'Clip', year: 2020, isTVShow: false });
+        expect(FilenameParser.parse('Show.S01.1080p.mkv')).toMatchObject({ title: 'Show', isTVShow: true, season: 1 });
+        expect(FilenameParser.parse('Show 1x02.mkv')).toMatchObject({ title: 'Show', season: 1, episode: 2 });
+    });
+
     it('drops a bracketed year instead of leaving half of it', () => {
         expect(FilenameParser.parse('The Boys (2026) S05E05 2160p WEBRip.mkv').title).toBe('The Boys');
     });

@@ -13,8 +13,8 @@ export class FilenameParser {
     // Regex patterns to auto-detect TV shows
     private static readonly TV_PATTERNS = [
         /[Ss]\d{1,2}[Ee]\d{1,2}/,        // S01E01
-        /[Ss]\d{1,2}/,                    // S01
-        /\d{1,2}x\d{1,2}/,                // 1x01
+        /(?<![A-Za-z\d])[Ss]\d{1,2}(?![A-Za-z\d])/, // S01, not the S4 in DS4K
+        /\b\d{1,2}x\d{1,2}\b/,            // 1x01, not 1920x1080
         /[Ss]eason\s*\d{1,2}/i,           // Season 1
         /[Ee]pisode\s*\d{1,2}/i,          // Episode 1
         /Complete\s*Series/i,             // Complete Series
