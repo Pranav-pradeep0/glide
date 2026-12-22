@@ -10,6 +10,7 @@
 import React, { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
 import {
     Image,
+    NativeModules,
     StyleSheet,
     requireNativeComponent,
     UIManager,
@@ -49,6 +50,8 @@ export interface GlidePlayerRef {
     seek: (seconds: number) => void;
     /** Seconds. Cheap keyframe seek for live scrubbing. */
     previewSeek: (seconds: number) => void;
+    /** Play or pause now. The `paused` prop says the same once the screen has redrawn (0.4-0.6 s on a TV). */
+    setPaused: (paused: boolean) => void;
     stopPlayer: () => void;
     enterPictureInPicture: () => void;
     /** 100..200. Above 100 is gain on top of a maxed system stream; set imperatively so gestures stay smooth. */
@@ -131,6 +134,11 @@ const GlidePlayer = forwardRef<GlidePlayerRef, GlidePlayerProps>((props, ref) =>
         seek: (seconds: number) => dispatchCommand('seek', [Math.round(seconds * 1000)]),
         previewSeek: (seconds: number) => dispatchCommand('previewSeek', [Math.round(seconds * 1000)]),
         setVolume: (percent: number) => setNativeProps({ volumeBoost: Math.round(percent) }),
+        // Through a module, not a view command: React holds those until the redraw they were sent with is done.
+        setPaused: (paused: boolean) => {
+            const handle = findNodeHandle(nativeRef.current);
+            if (handle != null) { NativeModules.GlideNative?.setPlayerPaused(handle, paused); }
+        },
         stopPlayer: () => dispatchCommand('stopPlayer'),
         enterPictureInPicture: () => dispatchCommand('enterPictureInPicture'),
     }), [setNativeProps, dispatchCommand]);

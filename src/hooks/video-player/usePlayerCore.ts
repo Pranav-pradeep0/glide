@@ -106,6 +106,9 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
 
     // Buffering debounce
     const bufferingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+    /** Buffering as native last said it, kept here until the video has loaded (see handleBuffering). */
+    const openBufferingRef = useRef(false);
+    const loadedRef = useRef(false);
 
     // Live preview throttle
     const livePreviewTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -423,10 +426,12 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
             + ' audioTracks=' + (data.audioTracks?.length ?? 0));}
 
         playerStoppedRef.current = false;
+        loadedRef.current = true;
         setState(prev => ({
             ...prev,
             duration: durationSec,
             isVideoLoaded: true,
+            isBuffering: openBufferingRef.current,
             playerStopped: false,
             errorText: null,
             isLive: !!data.isLive,
@@ -618,6 +623,11 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
             : (typeof event?.isBuffering === 'boolean'
                 ? event.isBuffering
                 : ((typeof event?.bufferRate === 'number') ? event.bufferRate < 100 : false));
+
+        openBufferingRef.current = isBuffering;
+        // Opening is one long wait the screen already shows by `isVideoLoaded`: saying "buffering" as
+        // well redrew the whole player for nothing (~300 ms on a TV). handleLoad takes it from the ref.
+        if (!loadedRef.current) {return;}
 
         if (bufferingTimeoutRef.current) {clearTimeout(bufferingTimeoutRef.current);}
 

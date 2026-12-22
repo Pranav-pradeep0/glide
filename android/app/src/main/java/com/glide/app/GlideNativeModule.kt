@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.view.View
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
@@ -14,9 +15,11 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.uimanager.ViewManager
 import com.glide.app.player.BackgroundWork
+import com.glide.app.player.GlidePlayerView
 import com.glide.app.player.LinkChecker
 import com.glide.app.smb.PhoneSignIn
 
@@ -77,6 +80,14 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
     /** What this device plays well ([VideoCaps]); synchronous: cached by a start-up thread. */
     @ReactMethod(isBlockingSynchronousMethod = true)
     fun videoCaps(): com.facebook.react.bridge.WritableMap = Arguments.makeNativeMap(VideoCaps.get(reactApplicationContext))
+
+    /** Play or pause the player view [tag] now. A view command would wait for the screen's redraw. */
+    @ReactMethod
+    fun setPlayerPaused(tag: Int, paused: Boolean) {
+        UiThreadUtil.runOnUiThread {
+            reactApplicationContext.currentActivity?.findViewById<View>(tag)?.let { (it as? GlidePlayerView)?.setPaused(paused) }
+        }
+    }
 
     // Link checks ([LinkChecker]) own their queue; these only pass JS's calls on.
     /** `links`: `{ url, headers?, kind? }` in the order to check them. */
@@ -185,7 +196,7 @@ class GlideNativeModule(reactContext: ReactApplicationContext) : ReactContextBas
 
     companion object {
         const val NAME = "GlideNative"
-        const val API_LEVEL = 39
+        const val API_LEVEL = 40
         const val EVENT_SHARED_TEXT = "GlideSharedText"
         const val EVENT_PHONE_LINK = "GlidePhoneLink"
         const val EVENT_NETWORK = "GlideNetwork"

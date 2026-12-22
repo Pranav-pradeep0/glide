@@ -5,7 +5,7 @@
  * until gesture explicitly ends via resetSpeed()
  */
 
-import { useReducer, useCallback, useRef, useMemo, useEffect } from 'react';
+import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import {
     HUDState,
@@ -89,6 +89,7 @@ export function hudReducer(state: HUDState, action: HUDAction): HUDState {
                 volume: { ...state.volume, show: false },
             };
         case 'SHOW_SPEED':
+            if (state.speed.show && state.speed.rate === action.rate) {return state;}
             return {
                 ...state,
                 speed: { show: true, rate: action.rate },
@@ -146,12 +147,28 @@ export function hudReducer(state: HUDState, action: HUDAction): HUDState {
     }
 }
 
+/**
+ * A dispatch that renders nothing when the reducer changes nothing. useReducer re-runs the whole
+ * component to find that out, so every volume-key press re-rendered the player. The levels
+ * themselves move on shared values.
+ */
+export function createHUDDispatch(commit: (state: HUDState) => void) {
+    let state = initialHUDState;
+    return (action: HUDAction) => {
+        const next = hudReducer(state, action);
+        if (next === state) {return;}
+        state = next;
+        commit(next);
+    };
+}
+
 // ============================================================================
 // HOOK
 // ============================================================================
 
 export function usePlayerHUD(): UsePlayerHUDReturn {
-    const [state, dispatch] = useReducer(hudReducer, initialHUDState);
+    const [state, setState] = useState(initialHUDState);
+    const [dispatch] = useState(() => createHUDDispatch(setState));
 
     // Timer refs
     const timerRefs = useRef({

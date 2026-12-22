@@ -49,7 +49,7 @@ export function usePlayerRecap({
     const [isGeneratingRecap, setIsGeneratingRecap] = useState(false);
     const [recapLoadingMessage, setRecapLoadingMessage] = useState<string | undefined>(undefined);
     const [isRecapEligible, setIsRecapEligible] = useState(false);
-    const [recapChecked, setRecapChecked] = useState(false);
+    const [recapChecked, setRecapChecked] = useState(!RECAP_AVAILABLE);
 
     // A recap covers everything up to resumePosition; a later long-pause prompt moves it.
     useEffect(() => setRecapText(null), [resumePosition]);

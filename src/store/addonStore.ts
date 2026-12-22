@@ -99,16 +99,21 @@ export const useAddonStore = create<AddonState>((set, get) => {
             const run = async () => {
                 if (!secrets) { return; }
                 const { addons, urls } = get();
-                const opened = { ...urls };
+                const sealed = addons.filter(a => !urls[a.id]);
+                // Every addon request comes through here. A new `urls` with the same links redrew each screen that
+                // reads the addons: the title page hidden under an opening player, twice, ~390 ms each on the TV.
+                if (!sealed.length) { return; }
+                const opened: Record<string, string> = {};
                 const broken: string[] = [];
-                await Promise.all(addons.filter(a => !opened[a.id]).map(async a => {
+                await Promise.all(sealed.map(async a => {
                     try {
                         opened[a.id] = await secrets.decrypt(a.sealedUrl);
                     } catch {
                         broken.push(a.id);
                     }
                 }));
-                set({ urls: opened, broken });
+                if (Object.keys(opened).length) { set({ urls: { ...get().urls, ...opened } }); }
+                if (broken.join() !== get().broken.join()) { set({ broken }); }
             };
             unlocking ??= run().finally(() => { unlocking = null; });
             return unlocking;

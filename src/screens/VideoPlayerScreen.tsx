@@ -185,6 +185,16 @@ const SEEK_GRACE_MS = 2_000;
 /** The touch gestures over the video. None on a TV: each redraw built and sent all eight again, for a remote that never uses them. */
 const VideoTouch: React.FC<React.ComponentProps<typeof GestureDetector>> = IS_TV ? ({ children }) => <>{children}</> : GestureDetector;
 
+/**
+ * TV: a panel is built on its first open and stays from then on. Closed ones cost part of every open and
+ * first frame there; phones build them with the screen, as before.
+ */
+function FirstOpen({ open, children }: { open: boolean; children: React.ReactNode }) {
+    const [opened, setOpened] = React.useState(open || !IS_TV);
+    if (open && !opened) { setOpened(true); }
+    return opened || open ? children : null;
+}
+
 // ============================================================================
 // COMPONENT
 // ============================================================================
@@ -329,7 +339,8 @@ export default function VideoPlayerScreen({ route }: Props) {
     // source's link, which expires (docs/addons.md 8.4).
     const historyPath = useMemo(() => (addon ? historyKey(addon.type, addon.videoId) : videoPath), [addon, videoPath]);
     // Telegram: Download in the top bar, with its progress.
-    const telegramSaves = useTelegramSaves();
+    // Asked only for a Telegram film: any other got an empty list back, and a whole redraw with it.
+    const telegramSaves = useTelegramSaves(isTelegram(videoPath));
     const tgSave = isTelegram(videoPath) ? telegramSaves.find(s => s.uri === videoPath) : undefined;
     const download = !isTelegram(videoPath) ? undefined : !tgSave ? null
         : tgSave.state === 'saved' ? 'saved' as const : tgSave.total ? Math.floor((tgSave.done * 100) / tgSave.total) : 0;
@@ -763,7 +774,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     const timeline = useRef({ tap: playMark.tap, mount: performance.now(), ready: 0 });
     const handleLoad = useCallback((data: PlayerLoadData) => {
         timeline.current.ready ||= performance.now();
-        if (data.sentAt) { trace('play', `ready reached JS ${Date.now() - data.sentAt}ms after native sent it`); }
+        if (data.sentAt) { trace('play', `ready reached JS ${Date.now() - data.sentAt}ms after native sent it, ${data.chapters?.length ?? 0} chapters`); }
         // Not for a junk load the core ignores: the cover stays with its Cancel (2026-12-18).
         if (IS_TV && !refreshingRef.current && ((data.duration ?? 0) > 1000 || data.isLive)) { coverHidden.value = true; }
         setPicture({ quality: data.videoSize && qualityOfSize(data.videoSize.width, data.videoSize.height), hdr: data.hdr });
@@ -969,6 +980,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     // Where the camera cutout is, re-read when a rotation changes the window or its insets.
     const [cutoutRects, setCutoutRects] = React.useState<CutoutRect[] | null>(null);
     useEffect(() => {
+        if (IS_TV) { return; } // no camera
         let live = true;
         VideoOrientationService.getCutoutRects().then(rects => { if (live) { setCutoutRects(rects); } });
         return () => { live = false; };
@@ -1091,10 +1103,12 @@ export default function VideoPlayerScreen({ route }: Props) {
     }, [player, closeAllPanels, hideControls]);
 
     const handleTogglePlayPause = useCallback(() => {
+        // The film first, then the redraw. Under Recap it stays held: Play waits for the prop.
+        if (!recapVisible) { player.videoRef.current?.setPaused(!player.state.paused); }
         player.togglePlayPause();
         showControls();
         scheduleAutoHide();
-    }, [player, scheduleAutoHide, showControls]);
+    }, [player, recapVisible, scheduleAutoHide, showControls]);
 
     const handleSlidingStart = useCallback(() => {
         setScrubbing(true);
@@ -1247,6 +1261,8 @@ export default function VideoPlayerScreen({ route }: Props) {
         setCustomEqualizerBands([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     }, [setEqualizerPreset, setCustomEqualizerBands]);
     const handleToggleShake = useCallback(() => updateSettings({ shakeEnabled: !shakeEnabled }), [updateSettings, shakeEnabled]);
+    // Stable, or the Playback panel redraws with every redraw of this screen.
+    const handleSelectShakeAction = useCallback((action: typeof shakeAction) => updateSettings({ shakeAction: action }), [updateSettings]);
     const handleResumeRestart = useCallback(() => handleResumeModalAction('restart'), [handleResumeModalAction]);
     const handleResumeRecap = useCallback(() => handleResumeModalAction('recap'), [handleResumeModalAction]);
     // Under the title (board page 4): "S1 E2 · 1080p · HDR · 5.1 · English · Torrentio"; a file on
@@ -1475,7 +1491,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     const { currentTimeRef } = player;
     useEffect(() => { if (errorText) { setStoppedAt(formatTime(currentTimeRef.current)); } }, [errorText, currentTimeRef]);
     // An addon play comes from a screen that drew this already (the film page, Resuming): at once.
-    const waitShown = useAfter(loading, 400) || (loading && !!addon);
+    const waitShown = useAfter(loading && !addon, 400) || (loading && !!addon);
     const waitSlow = useAfter(loading, SLOW_MS);
     // Choose another source, Cancel: within 2 minutes that says this one didn't do (§5).
     const openedAt = useRef(0);
@@ -2227,103 +2243,111 @@ export default function VideoPlayerScreen({ route }: Props) {
 
             {/* Quick settings panel */}
             {!pipPresentationActive && (
-                <QuickSettingsPanel
-                    visible={ui.state.quickSettingsOpen}
-                    onClose={handleQSClose}
-                    playbackRate={basePlaybackRate}
-                    onPlaybackRateChange={handlePlaybackRateChange}
-                    live={player.state.isLive}
-                    muted={settingsHook.settings.muted}
-                    onToggleMute={settingsHook.toggleMute}
-                    repeat={settingsHook.settings.repeat}
-                    onToggleRepeat={settingsHook.toggleRepeat}
-                    sleepTimer={settingsHook.settings.sleepTimer}
-                    sleepTimerEndsAt={settingsHook.settings.sleepTimerEndsAt}
-                    onSetSleepTimer={settingsHook.setSleepTimer}
-                    onOpenPlaylist={isNetworkStream && !externalVideos ? undefined : handleQSOpenPlaylist}
-                    onOpenAudio={handleQSOpenAudio}
-                    onOpenSubtitle={handleQSOpenSubtitle}
-                    onOpenBookmarkPanel={isNetworkStream ? undefined : handleQSOpenBookmarkPanel}
-                    onOpenChapterPanel={chapters.length > 0 ? handleQSOpenChapterPanel : undefined}
-                    onAddBookmark={isNetworkStream ? undefined : bookmarksHook.addBookmark}
-                    resizeMode={settingsHook.settings.resizeMode}
-                    onSetResizeMode={settingsHook.setResizeMode}
-                    enableHaptics={!IS_TV && playMode === 'with-haptics'}
-                    shakeEnabled={shakeEnabled}
-                    onToggleShake={IS_TV ? undefined : handleToggleShake}
-                    shakeAction={shakeAction}
-                    onSelectShakeAction={action => updateSettings({ shakeAction: action })}
-                    seekDuration={seekDuration}
-                    videoEnhancement={settingsHook.settings.videoEnhancement}
-                    onToggleVideoEnhancement={IS_TV ? undefined : settingsHook.toggleVideoEnhancement}
-                    videoEnhancementStrength={settingsHook.settings.videoEnhancementStrength}
-                    nightModeActive={nightMode}
-                    onToggleNightMode={toggleNightMode}
-                    backgroundPlayEnabled={settingsHook.settings.backgroundPlayEnabled}
-                    onToggleBackgroundPlay={handleToggleBackgroundPlay}
-                    hapticsEnabled={!IS_TV && playMode === 'with-haptics' ? hapticsEnabled : undefined}
-                    onToggleHaptics={!IS_TV && playMode === 'with-haptics' ? handleToggleHaptics : undefined}
-                    onSetVideoEnhancementStrength={settingsHook.setVideoEnhancementStrength}
-                    audioValue={playingAudio && (joinMeta(playingAudio.language && playingAudio.language !== 'und' && languageName(playingAudio.language), audioFormat(playingAudio.codec, playingAudio.channels)) || playingAudio.name)}
-                    subtitleValue={tracksHook.subtitleTracksForSelector.find(t => t.index === tracksHook.selectedSubtitleTrackIndex)?.title ?? 'Off'}
-                />
+                <FirstOpen open={ui.state.quickSettingsOpen}>
+                    <QuickSettingsPanel
+                        visible={ui.state.quickSettingsOpen}
+                        onClose={handleQSClose}
+                        playbackRate={basePlaybackRate}
+                        onPlaybackRateChange={handlePlaybackRateChange}
+                        live={player.state.isLive}
+                        muted={settingsHook.settings.muted}
+                        onToggleMute={settingsHook.toggleMute}
+                        repeat={settingsHook.settings.repeat}
+                        onToggleRepeat={settingsHook.toggleRepeat}
+                        sleepTimer={settingsHook.settings.sleepTimer}
+                        sleepTimerEndsAt={settingsHook.settings.sleepTimerEndsAt}
+                        onSetSleepTimer={settingsHook.setSleepTimer}
+                        onOpenPlaylist={isNetworkStream && !externalVideos ? undefined : handleQSOpenPlaylist}
+                        onOpenAudio={handleQSOpenAudio}
+                        onOpenSubtitle={handleQSOpenSubtitle}
+                        onOpenBookmarkPanel={isNetworkStream ? undefined : handleQSOpenBookmarkPanel}
+                        onOpenChapterPanel={chapters.length > 0 ? handleQSOpenChapterPanel : undefined}
+                        onAddBookmark={isNetworkStream ? undefined : bookmarksHook.addBookmark}
+                        resizeMode={settingsHook.settings.resizeMode}
+                        onSetResizeMode={settingsHook.setResizeMode}
+                        enableHaptics={!IS_TV && playMode === 'with-haptics'}
+                        shakeEnabled={shakeEnabled}
+                        onToggleShake={IS_TV ? undefined : handleToggleShake}
+                        shakeAction={shakeAction}
+                        onSelectShakeAction={handleSelectShakeAction}
+                        seekDuration={seekDuration}
+                        videoEnhancement={settingsHook.settings.videoEnhancement}
+                        onToggleVideoEnhancement={IS_TV ? undefined : settingsHook.toggleVideoEnhancement}
+                        videoEnhancementStrength={settingsHook.settings.videoEnhancementStrength}
+                        nightModeActive={nightMode}
+                        onToggleNightMode={toggleNightMode}
+                        backgroundPlayEnabled={settingsHook.settings.backgroundPlayEnabled}
+                        onToggleBackgroundPlay={handleToggleBackgroundPlay}
+                        hapticsEnabled={!IS_TV && playMode === 'with-haptics' ? hapticsEnabled : undefined}
+                        onToggleHaptics={!IS_TV && playMode === 'with-haptics' ? handleToggleHaptics : undefined}
+                        onSetVideoEnhancementStrength={settingsHook.setVideoEnhancementStrength}
+                        audioValue={playingAudio && (joinMeta(playingAudio.language && playingAudio.language !== 'und' && languageName(playingAudio.language), audioFormat(playingAudio.codec, playingAudio.channels)) || playingAudio.name)}
+                        subtitleValue={tracksHook.subtitleTracksForSelector.find(t => t.index === tracksHook.selectedSubtitleTrackIndex)?.title ?? 'Off'}
+                    />
+                </FirstOpen>
             )}
 
             {/* Playlist panel */}
             {!pipPresentationActive && (!isNetworkStream || !!externalVideos) && (
-                <PlaylistPanel
-                    visible={ui.state.playlistOpen}
-                    onClose={handlePlaylistClose}
-                    onBack={openedFromPlayback ? handleBackToPlayback : undefined}
-                    currentVideoPath={videoPath}
-                    onPlayVideo={handlePlayVideo}
-                    albumName={albumName ?? undefined}
-                    bucketId={routeBucketId}
-                    videoSort={videoSort}
-                    videos={externalVideos}
-                />
+                <FirstOpen open={ui.state.playlistOpen}>
+                    <PlaylistPanel
+                        visible={ui.state.playlistOpen}
+                        onClose={handlePlaylistClose}
+                        onBack={openedFromPlayback ? handleBackToPlayback : undefined}
+                        currentVideoPath={videoPath}
+                        onPlayVideo={handlePlayVideo}
+                        albumName={albumName ?? undefined}
+                        bucketId={routeBucketId}
+                        videoSort={videoSort}
+                        videos={externalVideos}
+                    />
+                </FirstOpen>
             )}
 
             {/* Track selectors */}
             <View style={styles.modalPortalWrapper} pointerEvents="box-none">
                 {!pipPresentationActive && (
-                    <TrackSelector
-                        visible={ui.state.audioSelectorOpen}
-                        onClose={handleAudioSelectorClose}
-                        onBack={openedFromPlayback ? handleBackToPlayback : undefined}
-                        tracks={tracksHook.audioTracksForSelector}
-                        selectedTrackIndex={tracksHook.selectedAudioTrackId}
-                        onSelectTrack={handleSelectAudioTrack}
-                        type="audio"
-                        equalizerEnabled={settingsHook.settings.equalizerEnabled}
-                        equalizerPreset={settingsHook.settings.equalizerPreset}
-                        onToggleEqualizer={settingsHook.toggleEqualizer}
-                        onSelectPreset={settingsHook.setEqualizerPreset}
-                        equalizerBands={settingsHook.settings.customEqualizerBands}
-                        onSetEqualizerBand={settingsHook.setSingleBand}
-                        onResetEqualizer={handleResetEqualizer}
-                        volumeLeveler={settingsHook.settings.volumeLeveler}
-                        onToggleVolumeLeveler={settingsHook.toggleVolumeLeveler}
-                        onOpenSyncPanel={handleOpenSyncPanel}
-                    />
+                    <FirstOpen open={ui.state.audioSelectorOpen}>
+                        <TrackSelector
+                            visible={ui.state.audioSelectorOpen}
+                            onClose={handleAudioSelectorClose}
+                            onBack={openedFromPlayback ? handleBackToPlayback : undefined}
+                            tracks={tracksHook.audioTracksForSelector}
+                            selectedTrackIndex={tracksHook.selectedAudioTrackId}
+                            onSelectTrack={handleSelectAudioTrack}
+                            type="audio"
+                            equalizerEnabled={settingsHook.settings.equalizerEnabled}
+                            equalizerPreset={settingsHook.settings.equalizerPreset}
+                            onToggleEqualizer={settingsHook.toggleEqualizer}
+                            onSelectPreset={settingsHook.setEqualizerPreset}
+                            equalizerBands={settingsHook.settings.customEqualizerBands}
+                            onSetEqualizerBand={settingsHook.setSingleBand}
+                            onResetEqualizer={handleResetEqualizer}
+                            volumeLeveler={settingsHook.settings.volumeLeveler}
+                            onToggleVolumeLeveler={settingsHook.toggleVolumeLeveler}
+                            onOpenSyncPanel={handleOpenSyncPanel}
+                        />
+                    </FirstOpen>
                 )}
                 {!pipPresentationActive && (
-                    <TrackSelector
-                        visible={ui.state.subtitleSelectorOpen}
-                        onClose={handleSubtitleSelectorClose}
-                        onBack={openedFromPlayback ? handleBackToPlayback : undefined}
-                        tracks={tracksHook.subtitleTracksForSelector}
-                        selectedTrackIndex={tracksHook.selectedSubtitleTrackIndex}
-                        onSelectTrack={tracksHook.selectSubtitleTrack}
-                        type="subtitle"
-                        onLoadExternalCues={tracksHook.loadExternalCues}
-                        externalSubtitles={tracksHook.externalSubtitles}
-                        addonSubtitles={addonSubtitles}
-                        currentExternalName={tracksHook.currentExternalName || undefined}
-                        videoName={videoName}
-                        imdbId={imdbId}
-                        onOpenSyncPanel={handleOpenSyncPanel}
-                    />
+                    <FirstOpen open={ui.state.subtitleSelectorOpen}>
+                        <TrackSelector
+                            visible={ui.state.subtitleSelectorOpen}
+                            onClose={handleSubtitleSelectorClose}
+                            onBack={openedFromPlayback ? handleBackToPlayback : undefined}
+                            tracks={tracksHook.subtitleTracksForSelector}
+                            selectedTrackIndex={tracksHook.selectedSubtitleTrackIndex}
+                            onSelectTrack={tracksHook.selectSubtitleTrack}
+                            type="subtitle"
+                            onLoadExternalCues={tracksHook.loadExternalCues}
+                            externalSubtitles={tracksHook.externalSubtitles}
+                            addonSubtitles={addonSubtitles}
+                            currentExternalName={tracksHook.currentExternalName || undefined}
+                            videoName={videoName}
+                            imdbId={imdbId}
+                            onOpenSyncPanel={handleOpenSyncPanel}
+                        />
+                    </FirstOpen>
                 )}
             </View>
 
@@ -2334,32 +2358,36 @@ export default function VideoPlayerScreen({ route }: Props) {
 
             {/* Bookmark panel */}
             {!pipPresentationActive && !isNetworkStream && (
-                <BookmarkPanel
-                    visible={ui.state.bookmarkPanelOpen}
-                    bookmarks={bookmarksHook.bookmarks}
-                    currentTime={player.currentTimeShared}
-                    onClose={handleBookmarkPanelClose}
-                    onBack={openedFromPlayback ? handleBackToPlayback : undefined}
-                    onSelectBookmark={bookmarksHook.jumpToBookmark}
-                    onDeleteBookmark={bookmarksHook.deleteBookmark}
-                    onAddBookmark={bookmarksHook.addBookmark}
-                    formatTime={clockTime}
-                />
+                <FirstOpen open={ui.state.bookmarkPanelOpen}>
+                    <BookmarkPanel
+                        visible={ui.state.bookmarkPanelOpen}
+                        bookmarks={bookmarksHook.bookmarks}
+                        currentTime={player.currentTimeShared}
+                        onClose={handleBookmarkPanelClose}
+                        onBack={openedFromPlayback ? handleBackToPlayback : undefined}
+                        onSelectBookmark={bookmarksHook.jumpToBookmark}
+                        onDeleteBookmark={bookmarksHook.deleteBookmark}
+                        onAddBookmark={bookmarksHook.addBookmark}
+                        formatTime={clockTime}
+                    />
+                </FirstOpen>
             )}
 
             {/* Chapter panel */}
             {!pipPresentationActive && chapters.length > 0 && (
-                <ChapterPanel
-                    visible={ui.state.chapterPanelOpen}
-                    chapters={chapters}
-                    currentTime={player.currentTimeShared}
-                    thumbnailPath={isNetworkStream ? undefined : videoPath}
-                    onClose={handleChapterPanelClose}
-                    onBack={openedFromPlayback ? handleBackToPlayback : undefined}
-                    onSeek={bookmarksHook.jumpToBookmark}
-                    formatTime={clockTime}
-                    duration={player.state.duration}
-                />
+                <FirstOpen open={ui.state.chapterPanelOpen}>
+                    <ChapterPanel
+                        visible={ui.state.chapterPanelOpen}
+                        chapters={chapters}
+                        currentTime={player.currentTimeShared}
+                        thumbnailPath={isNetworkStream ? undefined : videoPath}
+                        onClose={handleChapterPanelClose}
+                        onBack={openedFromPlayback ? handleBackToPlayback : undefined}
+                        onSeek={bookmarksHook.jumpToBookmark}
+                        formatTime={clockTime}
+                        duration={player.state.duration}
+                    />
+                </FirstOpen>
             )}
 
             {/* AI Recap: mounted throughout, so it fades out */}

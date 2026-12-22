@@ -17,6 +17,7 @@ import { formatRate, getResizeModeIcon, getResizeModeLabel } from './PlayerIcons
 import { haptic } from '@/native/HapticModule';
 import { metrics, motion, playerTheme, type } from '@/theme/theme';
 import { HUD_PILL } from '@/theme/colors';
+import { IS_TV } from '@/utils/tv';
 
 const { colors } = playerTheme;
 
@@ -173,7 +174,8 @@ export const VideoHUD: React.FC<VideoHUDProps> = React.memo(({
 
     return (
         <>
-            <DoubleTapRipple {...ripple} />
+            {/* Touch only: a remote never double-taps. */}
+            {!IS_TV && <DoubleTapRipple {...ripple} />}
             <PlayPauseFlash paused={paused} controlsVisible={controlsVisible} />
 
             {status && <StatusPill top={slotTop}>{status}</StatusPill>}

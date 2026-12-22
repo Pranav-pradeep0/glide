@@ -150,7 +150,7 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
     }, [initialSubtitleTrackIndex]);
 
 
-    const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
+    const [subtitleCues, setSubtitleCues] = useState(NO_CUES);
 
     /**
      * Which subtitle track the native player should decode, as an **ordinal among subtitle
@@ -385,7 +385,7 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
         const extractSubtitle = async () => {
             // No subtitle selected
             if (selectedSubtitleTrackIndex === null) {
-                setSubtitleCues([]);
+                setSubtitleCues(NO_CUES);
                 return;
             }
 
@@ -401,7 +401,7 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
             const selectedTrack = subtitleTracks.find(t => t.index === selectedSubtitleTrackIndex);
             if (selectedTrack && selectedTrack.isBitmap) {
                 if (__DEV__) {console.log(`[usePlayerTracks] Bitmap subtitle (${selectedTrack.codec}) — rendering natively`);}
-                setSubtitleCues([]);
+                setSubtitleCues(NO_CUES);
                 return;
             }
 
@@ -432,14 +432,14 @@ export function usePlayerTracks(options: UsePlayerTracksOptions): UsePlayerTrack
                         if (__DEV__) {console.log(`[usePlayerTracks] Subtitle loaded: ${cues.length} cues`);}
                     }
                 } else if (mounted) {
-                    setSubtitleCues([]);
+                    setSubtitleCues(NO_CUES);
                 }
             } catch (error) {
                 if (__DEV__) {
                     console.error('[usePlayerTracks] Failed to load cues from store:', error);
                 }
                 if (mounted) {
-                    setSubtitleCues([]);
+                    setSubtitleCues(NO_CUES);
                 }
             } finally {
                 if (mounted) {setSubtitleCuesLoading(false);}

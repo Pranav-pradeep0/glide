@@ -64,6 +64,16 @@ beforeEach(() => {
 });
 
 describe('adding addons (5.1)', () => {
+    it('links already open: asking again changes nothing, so no screen redraws', async () => {
+        await add('films');
+        const { urls } = store();
+        await store().unlock();
+        expect(store().urls).toBe(urls);
+        useAddonStore.setState({ urls: {} });
+        await store().unlock();
+        expect(store().urls).toEqual(urls);
+    });
+
     it('previews a full addon and installs it; the link is stored sealed only', async () => {
         const p = await AddonService.preview(`  http://${HOST}/films  `);
         expect(p).toMatchObject({ status: 'ok', host: HOST, url: link('films') });

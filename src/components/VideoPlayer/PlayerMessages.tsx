@@ -1,7 +1,7 @@
 // The player's messages as the design board draws them (docs/ux-overhaul.md §12.8 page 2): the
 // loading and resuming screen, the failed-start countdown, the frequent-buffering card and the
 // resumed card. The error card is PlayerErrorCard.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Image, StyleSheet, Text, View, findNodeHandle, useWindowDimensions, type HostInstance } from 'react-native';
 import Animated, { Easing, FadeIn, FadeOut, runOnJS, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
@@ -29,13 +29,16 @@ export const SLOW_MS = 8000;
 
 /** True once `ms` have passed while `on` holds; false again when it stops. */
 export function useAfter(on: boolean, ms: number): boolean {
-    const [after, setAfter] = useState(false);
+    // Each wait is its own object, so an old one's end never counts for the next. Clearing a flag when
+    // it stopped redrew the whole player a second time as the picture came (~400 ms on a TV).
+    const wait = useMemo(() => ({ on, ms }), [on, ms]);
+    const [passed, setPassed] = useState<object | null>(null);
     useEffect(() => {
-        if (!on) { return; }
-        const id = setTimeout(() => setAfter(true), ms);
-        return () => { clearTimeout(id); setAfter(false); };
-    }, [on, ms]);
-    return on && after;
+        if (!wait.on) { return; }
+        const id = setTimeout(() => setPassed(wait), wait.ms);
+        return () => clearTimeout(id);
+    }, [wait]);
+    return on && passed === wait;
 }
 
 /** The film's picture, never plain black: to the right with the left darkened (waiting), or dimmed all over. */

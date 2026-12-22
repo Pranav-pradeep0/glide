@@ -13,7 +13,8 @@ interface AudioRoute {
 }
 
 interface UseAudioControllerReturn {
-    // Current volume (0-200 range)
+    // The level a next episode carries over: the boost (101-200), else 100. The live level is
+    // currentVolumeShared, so a step below 100% renders nothing.
     volume: number;
 
     // Limits
@@ -55,7 +56,15 @@ export function useAudioController(
         maxVolume: 100,
     });
 
-    const [volume, setVolumeState] = useState(initialVolume);
+    const [volume, setVolume] = useState(Math.max(100, initialVolume));
+    // Only a boost is carried (below), so the player re-renders only when that changes.
+    const volumeRef = useRef(volume);
+    const setVolumeState = useCallback((percentage: number) => {
+        const next = Math.max(100, percentage);
+        if (next === volumeRef.current) { return; }
+        volumeRef.current = next;
+        setVolume(next);
+    }, []);
 
     // Shared value for Reanimated (gestures) - normalized 0-2 (0-200%)
     const currentVolumeShared = useSharedValue(initialVolume / 100);
@@ -95,7 +104,7 @@ export function useAudioController(
         setVolumeState(percentage);
         lastSetVolumeRef.current = percentage;
         setBoost(100);
-    }, [currentVolumeShared, setBoost]);
+    }, [currentVolumeShared, setBoost, setVolumeState]);
 
     // Initialize and start listening
     useEffect(() => {
@@ -126,7 +135,7 @@ export function useAudioController(
         return () => {
             AudioModule.stopListening();
         };
-    }, [currentVolumeShared, carriedBoost, setBoost]);
+    }, [currentVolumeShared, carriedBoost, setBoost, setVolumeState]);
 
     // Listen for hardware volume changes (from physical buttons)
     useEffect(() => {
@@ -244,7 +253,7 @@ export function useAudioController(
         if (!fromGesture) {
             setVolumeState(percentage);
         }
-    }, [setBoost]);
+    }, [setBoost, setVolumeState]);
 
     // Volume keys: native consumes them and reports direction + one system step. Stepping
     // here, through applyVolume, lets them walk the whole 0-200% the gesture can, with the
@@ -282,7 +291,7 @@ export function useAudioController(
             gestureGuardTimerRef.current = null;
             isGestureActiveRef.current = false;
         }, 300);
-    }, [currentVolumeShared]);
+    }, [currentVolumeShared, setVolumeState]);
 
     return useMemo(() => ({
         volume,
