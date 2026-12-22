@@ -62,7 +62,7 @@ doc. Check `git log` before answering "what's next": work may be newer than this
 ## For the 4.0.0 release
 
 **Plan (owner, 2026-12-22), in this order.** It comes before the focus rebuild's remaining steps, unless the owner says otherwise.
-Parts 1, 2 and 3 are built and reviewed; part 5 is built and its review is open. None of it has been seen on a device yet:
+Parts 1, 2, 3 and 5 are built and their code is reviewed (nothing of part 5's web page is online). None of it has been seen on a device yet:
 one build with all of it goes through part 4.
 1. Leftovers: the repeated stall on a slow line, the wheel's grey tiles (both in `docs/improvements.md`). "Colour" is
    already the one spelling in the app's text (searched 2026-12-22).
