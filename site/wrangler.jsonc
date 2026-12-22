@@ -1,0 +1,10 @@
+{
+  // The page behind the TV's "Sync from device" code (docs/after-addons.md section 9). Static files, no
+  // code and no logs: the TV's address and key come after "#", which browsers never send.
+  // Deploy (owner's OK first): npx wrangler deploy, from site/. The host is also in SyncCode.kt (PREFIX)
+  // and AndroidManifest.xml.
+  "$schema": "../proxy/node_modules/wrangler/config-schema.json",
+  "name": "glide",
+  "compatibility_date": "2026-08-23",
+  "assets": { "directory": "./public" }
+}

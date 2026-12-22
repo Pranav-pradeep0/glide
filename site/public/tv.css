@@ -1,0 +1,13 @@
+/* The app's look, as on the TV's own pages (PhoneSignIn.kt). */
+:root { color-scheme: light dark; --bg: #F6F6F8; --text: #111113; --text2: #5E5E66; --primary: #111113; --on: #FFF }
+@media (prefers-color-scheme: dark) { :root { --bg: #000; --text: #EDEDEF; --text2: #A1A1A8; --primary: #FFF; --on: #000 } }
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/24px system-ui, Roboto, sans-serif }
+main { max-width: 28rem; margin: 0 auto; padding: 32px 16px }
+p { margin: 0 }
+.brand { font-size: 14px; line-height: 18px; font-weight: 500; color: var(--text2) }
+h1 { margin: 4px 0 24px; font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -.5px }
+.button { display: block; margin-top: 24px; padding: 12px; border-radius: 24px; background: var(--primary); color: var(--on); font-weight: 500; text-align: center; text-decoration: none }
+.button[hidden] { display: none }
+.note { margin-top: 24px; font-size: 14px; line-height: 20px; color: var(--text2) }
+.note a { color: var(--text) }

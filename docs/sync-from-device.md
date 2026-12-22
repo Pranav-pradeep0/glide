@@ -1,0 +1,66 @@
+# Sync from device: how it works, and the device check
+
+The idea and the approved look: `docs/after-addons.md` section 9. This file: what was decided while
+building it, what must happen before release, and the check list for a phone and a TV together.
+
+## How it works
+
+1. The TV shows a QR code: `https://glide.glidemediaplayer.workers.dev/tv#1.<address, port, key>`.
+   The key is random, made for this one code. Browsers never send what follows `#`.
+2. The phone's camera opens that link in Glide (a verified Android App Link). Without Glide, or with an
+   older one, the page in `site/` opens instead: a button for Glide and a Google Play link.
+3. The phone asks the TV its name, the user ticks what to copy, and the phone sends it once.
+4. The TV checks every entry, saves all of it or none, and only then answers. The phone says "Sent" on
+   that answer.
+
+- Everything sent is sealed with the key (AES-GCM). The code ends after one use, 5 minutes, or leaving
+  the screen. A wrong key is refused and does not use the code up.
+- Joining rules and their reasons: `src/services/sync/merge.ts`. Checks: `payload.ts`. Saving and undo:
+  `SyncService.ts`. Native part: `android/.../sync`.
+- Passwords of network shares are never sent.
+- Known limit: Android killing Glide in the few milliseconds of saving can leave only some parts saved.
+  Nothing is lost, and sending again completes it.
+
+## Before release
+
+- The owner's yes to the address. It is in `SyncCode.kt` (`PREFIX`), `AndroidManifest.xml` and `site/`.
+- Put the Play signing fingerprint (Play Console > App integrity > App signing key certificate, SHA-256)
+  in `site/public/.well-known/assetlinks.json`. Never add the test build: its signing key is public.
+- Deploy the page: `npx wrangler deploy` from `site/`.
+
+## Device check
+
+Needs a build with the hook-up commit on both. The page need not be online. On the phone (Android 12 or
+later), once, to let the test build open the link:
+`adb shell pm set-app-links --package com.glide.player.test 2 glide.glidemediaplayer.workers.dev`
+
+TV, with the remote:
+
+- [ ] Settings > Sync sits between Subtitles and Storage; the row takes focus and opens the sheet.
+- [ ] The code scans from the sofa, in light and dark.
+- [ ] Back and Cancel close the sheet, and focus returns to the row.
+- [ ] With the network off, it says "Not connected to a network".
+- [ ] After 5 minutes a new code replaces the old one.
+
+Copy, phone and TV on the same Wi-Fi:
+
+- [ ] Scanning opens Glide at "Send to TV" with the TV's name, both with Glide closed and already open.
+- [ ] Settings are not ticked at first; counts match what the phone has.
+- [ ] Send everything: the phone says "Sent", the TV lists what was added, and Done closes it.
+- [ ] The TV's own addons, places, saved titles and shares are all still there.
+- [ ] A film half watched on the phone resumes at that place on the TV.
+- [ ] A copied addon finds links; one turned off on the phone is off on the TV.
+- [ ] A copied share asks for its password when opened, then works.
+- [ ] Restart Glide on the TV: everything copied is still there.
+- [ ] Send again: 0 added, nothing doubled.
+
+When it can't:
+
+- [ ] Scan a used code, or one whose sheet was closed: "Couldn't reach the TV".
+- [ ] Phone on another network: the same message, within about 10 seconds.
+- [ ] Phone on mobile data and on Wi-Fi without internet: still finds the TV.
+- [ ] Leave the sheet while the phone is choosing, then send: nothing on the TV changes.
+- [ ] Open Glide from Recents after a copy: the old link does not open again.
+
+After the page is online, with the Play build: a phone with an older Glide, and one without Glide, both
+get the page; its button and its Google Play link work.
