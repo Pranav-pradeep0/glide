@@ -65,14 +65,6 @@ export interface SubtitleResult {
     comment?: string;
 }
 
-export interface SubtitleSettings {
-    fontSize: number;
-    textColor: string;
-    backgroundColor: string;
-    verticalPosition: number;
-    delay: number;
-}
-
 /** How few moments are felt and how far they stand out (native HapticDirector.Preset). */
 export type HapticPreset = 'subtle' | 'cinematic' | 'intense';
 
@@ -125,18 +117,6 @@ export interface AppSettings {
 }
 
 export type ShakeAction = 'play_pause' | 'next' | 'previous' | 'seek_forward' | 'seek_backward';
-
-export interface PlayerState {
-    isPlaying: boolean;
-    currentTime: number;
-    duration: number;
-    isLoading: boolean;
-    playbackRate: number;
-    volume: number;
-    isFullscreen: boolean;
-    showControls: boolean;
-    isControlsLocked: boolean;
-}
 
 type PlayMode = 'with-haptics' | 'normal';
 
@@ -222,7 +202,8 @@ export type RootStackParamList = {
     /** See all: one Discover row as a grid (docs/addons.md S4b). */
     Catalog: { row: Row };
     /** Search the addons' rows and the videos on the device (S4c). */
-    DiscoverSearch: undefined;
+    /** `query`: words to search for at once, sent on from the videos search. */
+    DiscoverSearch: { query?: string } | undefined;
     /**
      * An addon title (S5). `preview`: the row's item, shown until (or instead of) the details.
      * `sheet`: the source sheet is open for that video (`at` makes each opening a new one); `auto`

@@ -186,12 +186,6 @@ export const VideoHUD: React.FC<VideoHUDProps> = React.memo(({
 VideoHUD.displayName = 'VideoHUD';
 
 const styles = StyleSheet.create({
-    center: {
-        ...StyleSheet.absoluteFill,
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 8,
-    },
     slot: { position: 'absolute', left: 0, right: 0, alignItems: 'center', zIndex: 11 },
     pill: {
         flexDirection: 'row',

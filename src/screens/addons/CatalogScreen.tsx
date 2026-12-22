@@ -1,11 +1,10 @@
 // See all (docs/addons.md S4b): one row as a grid, genres above it, endless paging (5.4).
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LineTabs } from '@/components/LineTabs';
-import { Loader } from '@/components/Loader';
 import { EmptyState, ListHeader } from '@/components/VideoRow';
 import { DRAW_AHEAD, PosterCard, RowError, useOpenTitle } from '@/components/addons/Posters';
 import { Bones } from '@/components/Skeleton';

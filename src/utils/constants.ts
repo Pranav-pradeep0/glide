@@ -1,11 +1,6 @@
 import { BUILD_ENV } from '@/native/GlideNative';
 import { IS_TV } from '@/utils/tv';
 
-export const VIDEO_EXTENSIONS = [
-    '.mp4', '.mkv', '.avi', '.mov', '.flv',
-    '.webm', '.m4v', '.3gp', '.mpeg', '.mpg',
-];
-
 export const SUBTITLE_EXTENSIONS = ['.srt', '.vtt', '.ass', '.ssa'];
 
 export const SUBTITLE_COLORS = [

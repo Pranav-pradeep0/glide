@@ -45,9 +45,6 @@ export function traceChange(area: string, key: string, msg: () => string) {
 }
 
 let screen = '-';
-/** The screen the user is on, for lines that need to say where (jank). */
-export const currentScreen = () => screen;
-
 /**
  * The navigator's route changed: one `[screen] Name open N ms` line, from `since` (the change; the
  * navigator's mount for the first) to the second frame after it, when the new screen has drawn.

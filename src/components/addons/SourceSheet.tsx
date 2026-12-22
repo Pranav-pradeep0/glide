@@ -787,7 +787,6 @@ const styles = StyleSheet.create({
     bar: { flexGrow: 0, marginHorizontal: -SIDE },
     addonRule: { width: 1, height: 18, marginLeft: IS_TV ? 0 : 12 },
     addonList: { paddingBottom: metrics.space.lg },
-    bold: { fontWeight: '700' },
     boneLines: { gap: 8 },
     boneF: { width: 150, height: 12, borderRadius: metrics.radius.xs },
     boneS: { width: 110, height: 10, borderRadius: metrics.radius.xs },

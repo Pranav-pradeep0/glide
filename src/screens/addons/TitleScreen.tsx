@@ -675,7 +675,6 @@ const styles = StyleSheet.create({
     episodesHeadRow: { flexDirection: 'row', alignItems: 'center' },
     episodesTitle: { flex: 1 },
     seasonList: { paddingBottom: metrics.space.lg },
-    chips: { gap: metrics.space.sm },
     episode: {
         flexDirection: 'row', alignItems: 'center', gap: metrics.space.md,
         marginHorizontal: metrics.gutter - metrics.space.sm, padding: metrics.space.sm, borderRadius: metrics.radius.md,

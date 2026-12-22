@@ -381,7 +381,6 @@ const styles = StyleSheet.create({
     tertiary: { color: colors.textTertiary },
     bold: { fontWeight: '700' },
     semibold: { fontWeight: '600' },
-    centered: { textAlign: 'center' },
     // The 48 dp touch box reaches into the card's corner padding so the X lines up with its edge.
     closeX: { alignSelf: 'flex-start', marginTop: -12, marginRight: -12 },
     flex: { flex: 1, minWidth: 0 },
@@ -402,9 +401,6 @@ const styles = StyleSheet.create({
     askButtons: { gap: metrics.space.sm, marginTop: metrics.space.sm },
     // The board: the X in the top right corner, a 48 dp touch box.
     askClose: { position: 'absolute', top: IS_TV ? 24 : 4, right: IS_TV ? 32 : 4 },
-    cornerTitle: { position: 'absolute', left: IS_TV ? 48 : metrics.space.xl, top: IS_TV ? 27 : metrics.space.lg, right: metrics.space.xl, color: 'rgba(255,255,255,0.7)' },
-    center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', gap: metrics.space.xs, padding: metrics.gutter },
-    centerActions: { flexDirection: 'row', gap: metrics.space.sm, marginTop: metrics.space.lg },
     ring: { alignItems: 'center', justifyContent: 'center', marginBottom: metrics.space.md },
     card: { position: 'absolute', overflow: 'hidden', zIndex: 50, elevation: 10 },
     bufferCard: { width: IS_TV ? 400 : 340, maxWidth: '90%', borderRadius: 22, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 20, gap: 14 },

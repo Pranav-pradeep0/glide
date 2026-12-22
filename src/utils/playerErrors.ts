@@ -83,7 +83,3 @@ function addonError(code: string, format?: string): { title: string; body: strin
     }
     return { title: "Can't play this source", body: '' };
 }
-
-/** Whether pressing Retry can change anything: not for a format, a broken copy, a dead link or a placeholder. */
-export const retryHelps = (code: string) =>
-    /AUDIO_UNSUPPORTED/.test(code) || !/UNSUPPORTED|EXCEEDS_CAPABILITIES|DECODER|DECODING|MALFORMED|DRM|FILE_NOT_FOUND|BAD_HTTP_STATUS|NO_PERMISSION|addon_not_ready|source_no_ranges/.test(code);

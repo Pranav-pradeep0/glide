@@ -509,7 +509,7 @@ describe('live TV channels from the mock (Session 6b, 8.6)', () => {
 
 describe('fallback when a source fails to start, from the mock (docs/ux-overhaul.md §6)', () => {
     const play = require('../../src/services/addons/play');
-    const { describePlayerError, retryHelps } = require('../../src/utils/playerErrors');
+    const { describePlayerError } = require('../../src/utils/playerErrors');
     const film = (id: string) => ({ id, type: 'movie', name: id, genres: [] });
     const sources = async (id: string) => {
         const meta = film(id);
@@ -645,8 +645,5 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         expect(describePlayerError('addon_not_ready', undefined, undefined, {}).title).toBe('Source not ready');
         // A local file keeps its wording, without "decoder".
         expect(describePlayerError('ERROR_CODE_DECODER_INIT_FAILED').body).not.toMatch(/decoder/i);
-        expect(['ERROR_CODE_IO_NETWORK_CONNECTION_FAILED', 'ERROR_CODE_AUDIO_UNSUPPORTED', 'Playback error'].map(retryHelps)).toEqual([true, true, true]);
-        expect(['ERROR_CODE_DECODING_FORMAT_UNSUPPORTED', 'ERROR_CODE_IO_BAD_HTTP_STATUS', 'addon_not_ready', 'ERROR_CODE_PARSING_CONTAINER_MALFORMED'].map(retryHelps))
-            .toEqual([false, false, false, false]);
     });
 });
