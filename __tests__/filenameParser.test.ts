@@ -53,6 +53,11 @@ describe('FilenameParser', () => {
         expect(FilenameParser.parse('Амели.2001.1080p.mkv').title).toBe('Амели');
     });
 
+    it('keeps the words after a dot and a space', () => {
+        expect(FilenameParser.parse('Godzilla vs. Kong (2021).mkv')).toMatchObject({ title: 'Godzilla vs Kong', year: 2021 });
+        expect(FilenameParser.parse('Dr. Strangelove 1964 1080p.mkv').title).toBe('Dr Strangelove');
+    });
+
     it('drops a bracketed year instead of leaving half of it', () => {
         expect(FilenameParser.parse('The Boys (2026) S05E05 2160p WEBRip.mkv').title).toBe('The Boys');
     });

@@ -41,7 +41,8 @@ export class FilenameParser {
             cleaned = cleaned.replace(/\{.*?\}/g, '');
 
             // Replace separators
-            cleaned = cleaned.replace(/[._]/g, ' ');
+            // One space each: the library ends the title at a double one ("Godzilla vs. Kong" gave "Godzilla vs").
+            cleaned = cleaned.replace(/[._]/g, ' ').replace(/ {2,}/g, ' ');
 
             // STEP 2: AUTO-DETECT TV STATUS
             // If caller provided override, use it. Otherwise detect.
