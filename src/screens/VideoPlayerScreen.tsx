@@ -182,6 +182,9 @@ const fileKey = (a: AddonPlayContext) => `${a.addonId}|${a.type}/${a.videoId}|${
 /** Buffering this soon after a seek is the seek's own wait. */
 const SEEK_GRACE_MS = 2_000;
 
+/** The touch gestures over the video. None on a TV: each redraw built and sent all eight again, for a remote that never uses them. */
+const VideoTouch: React.FC<React.ComponentProps<typeof GestureDetector>> = IS_TV ? ({ children }) => <>{children}</> : GestureDetector;
+
 // ============================================================================
 // COMPONENT
 // ============================================================================
@@ -795,7 +798,7 @@ export default function VideoPlayerScreen({ route }: Props) {
     const playedFrom = useRef<number | null>(null);
     const playedAt = useRef(0);
     // The connection it opened on: a play that moved (Wi-Fi to mobile) says nothing about either.
-    const netAtOpen = useRef(network().kind);
+    const [netAtOpen] = React.useState(() => network().kind);
     useEffect(() => {
         if (player.state.isVideoLoaded && playedFrom.current === null) {
             playedFrom.current = player.currentTimeRef.current;
@@ -812,7 +815,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         // The link's speed, for ranking the next title's sources; a local server's says nothing.
         // Only from a play that ran a minute: a failed or cancelled start reads a dying server, not the line.
         const kind = network().kind;
-        if (atExit && addon && ranAMinute && kind === netAtOpen.current && player.downloadBpsRef.current > 0 && !/^https?:\/\/(127\.|localhost|\[::1\])/i.test(videoPath)) {
+        if (atExit && addon && ranAMinute && kind === netAtOpen && player.downloadBpsRef.current > 0 && !/^https?:\/\/(127\.|localhost|\[::1\])/i.test(videoPath)) {
             PlayRecord.noteSpeed(player.downloadBpsRef.current, kind);
         }
 
@@ -1966,7 +1969,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         <PanelBackContext.Provider value={panelBack}>
         <View ref={screenRef} collapsable={false} style={styles.container}>
             {/* Video with gestures */}
-            <GestureDetector gesture={loading ? noGesture : gestures.composedGesture}>
+            <VideoTouch gesture={loading ? noGesture : gestures.composedGesture}>
                 <View style={styles.video}>
                     <AnimatedVideoView
                         ref={player.videoRef}
@@ -2016,7 +2019,7 @@ export default function VideoPlayerScreen({ route }: Props) {
                         onCredits={handleCredits}
                     />
                 </View>
-            </GestureDetector>
+            </VideoTouch>
 
 
 

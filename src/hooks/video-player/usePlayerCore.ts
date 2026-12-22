@@ -59,6 +59,23 @@ interface UsePlayerCoreOptions {
     liveClock?: boolean;
 }
 
+/**
+ * A shared value only JS writes, with JS's own copy to read. Reading `.value` of a plain shared value
+ * from JS stops JS until the UI thread answers: about ten of those per progress tick (TV profile,
+ * 2026-12-19). `value` here never waits; worklets use `shared`.
+ */
+function useJsShared<T>(initial: T) {
+    const shared = useSharedValue(initial);
+    return useMemo(() => {
+        let now = shared.value;
+        return {
+            shared,
+            get value(): T { return now; },
+            set value(next: T) { now = next; shared.value = next; },
+        };
+    }, [shared]);
+}
+
 // ─── HOOK ─────────────────────────────────────────────────────────────────────
 
 export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreReturn {
@@ -118,14 +135,14 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
     // ── SHARED VALUES (Reanimated gesture worklets) ───────────────────────────
 
     const currentTimeShared = useSharedValue(0);
-    const durationShared = useSharedValue(0);
-    const isScrubbingShared = useSharedValue(false);
-    const seekableShared = useSharedValue(true);
+    const durationShared = useJsShared(0);
+    const isScrubbingShared = useJsShared(false);
+    const seekableShared = useJsShared(true);
 
-    const isPlayingShared = useSharedValue(false);
-    const lastSyncTimestamp = useSharedValue(0);
-    const lastSyncPosition = useSharedValue(0);
-    const playbackRateShared = useSharedValue(options.playbackRate ?? 1.0);
+    const isPlayingShared = useJsShared(false);
+    const lastSyncTimestamp = useJsShared(0);
+    const lastSyncPosition = useJsShared(0);
+    const playbackRateShared = useJsShared(options.playbackRate ?? 1.0);
 
     useEffect(() => {
         const now = Date.now();
@@ -144,13 +161,20 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
     const liveClock = options.liveClock ?? true;
     // Live: none. Played at 1x the distance from the live point doesn't change, and native
     // reports it as is (pinned to the end while at live).
-    const isLiveShared = useSharedValue(false);
+    const isLiveShared = useJsShared(false);
+    const playingUi = isPlayingShared.shared;
+    const scrubbingUi = isScrubbingShared.shared;
+    const durationUi = durationShared.shared;
+    const liveUi = isLiveShared.shared;
+    const syncAtUi = lastSyncTimestamp.shared;
+    const syncPosUi = lastSyncPosition.shared;
+    const rateUi = playbackRateShared.shared;
     const clock = useFrameCallback(() => {
-        if (isPlayingShared.value && !isScrubbingShared.value && durationShared.value > 0 && !isLiveShared.value) {
+        if (playingUi.value && !scrubbingUi.value && durationUi.value > 0 && !liveUi.value) {
             const now = Date.now();
-            const elapsed = (now - lastSyncTimestamp.value) / 1000;
-            let predicted = lastSyncPosition.value + elapsed * playbackRateShared.value;
-            if (predicted > durationShared.value) {predicted = durationShared.value;}
+            const elapsed = (now - syncAtUi.value) / 1000;
+            let predicted = syncPosUi.value + elapsed * rateUi.value;
+            if (predicted > durationUi.value) {predicted = durationUi.value;}
             currentTimeShared.value = predicted;
         }
     }, liveClock);
@@ -729,9 +753,9 @@ export function usePlayerCore(options: UsePlayerCoreOptions): UsePlayerCoreRetur
         lastSeekAtRef,
         state,
         currentTimeShared,
-        durationShared,
-        isScrubbingShared,
-        seekableShared,
+        durationShared: durationShared.shared,
+        isScrubbingShared: isScrubbingShared.shared,
+        seekableShared: seekableShared.shared,
         play,
         pause,
         stop,
