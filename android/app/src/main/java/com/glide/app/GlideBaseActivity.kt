@@ -32,7 +32,6 @@ open class GlideBaseActivity : ReactActivity() {
         super.onCreate(savedInstanceState)
         live[this] = Unit
         keepSystemGesturesWithBarsHidden()
-        val isTv = (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
         if (isTv) TvRemoteModule.watch(window.decorView)
     }
 

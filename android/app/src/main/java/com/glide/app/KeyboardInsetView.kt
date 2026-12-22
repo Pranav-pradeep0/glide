@@ -1,6 +1,5 @@
 package com.glide.app
 
-import android.content.res.Configuration
 import android.os.Build
 import android.view.View
 import android.view.ViewTreeObserver
@@ -35,7 +34,7 @@ class KeyboardInsetView(context: ThemedReactContext) : View(context) {
         if (focused is EditText && Build.VERSION.SDK_INT >= 30) focused.windowInsetsController?.show(WindowInsets.Type.ime())
     }
     // On TV the D-pad moves focus through fields; the keyboard opens only when one is pressed.
-    private val isTv = (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+    private val isTv = context.isTv
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()

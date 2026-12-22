@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.res.Configuration
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -25,7 +24,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.module.annotations.ReactModule
-import java.util.Locale
+import com.glide.app.isTv
 
 /**
  * AudioVolumeModule manages audio volume, hardware button events, and audio routing.
@@ -175,8 +174,7 @@ class AudioVolumeModule(private val reactContext: ReactApplicationContext) :
     private var audioManager: AudioManager? = null
 
     /** See [getMaxVolumeForRoute]. */
-    private val isTv = (reactContext.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
-        Configuration.UI_MODE_TYPE_TELEVISION
+    private val isTv = reactContext.isTv
 
     // Audio routing state
     @Volatile
@@ -246,23 +244,7 @@ class AudioVolumeModule(private val reactContext: ReactApplicationContext) :
         }
 
         try {
-            synchronized(this) {
-                isAppChangingVolume = true
-                lastAppVolumeChangeTime = System.currentTimeMillis()
-            }
-
-            var effectivePercentage = percentage.coerceIn(0, currentMaxVolume)
-            if (ROUTE_SPEAKER == currentRoute && effectivePercentage > 100) {
-                effectivePercentage = 100
-            }
-
-            val systemPercentage = effectivePercentage.coerceAtMost(100)
-            val maxSystemVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            val targetVolume = Math.round((systemPercentage / 100f) * maxSystemVolume)
-
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVolume, 0)
-
-            scheduleVolumeFlagClear()
+            val effectivePercentage = applyVolume(am, percentage)
 
             val result = Arguments.createMap().apply {
                 putInt("volume", effectivePercentage)
@@ -276,6 +258,28 @@ class AudioVolumeModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    /** Sets the system volume and returns the percentage used, after the route's limit. */
+    private fun applyVolume(am: AudioManager, percentage: Int): Int {
+        synchronized(this) {
+            isAppChangingVolume = true
+            lastAppVolumeChangeTime = System.currentTimeMillis()
+        }
+
+        var effectivePercentage = percentage.coerceIn(0, currentMaxVolume)
+        if (ROUTE_SPEAKER == currentRoute && effectivePercentage > 100) {
+            effectivePercentage = 100
+        }
+
+        val systemPercentage = effectivePercentage.coerceAtMost(100)
+        val maxSystemVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val targetVolume = Math.round((systemPercentage / 100f) * maxSystemVolume)
+
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVolume, 0)
+
+        scheduleVolumeFlagClear()
+        return effectivePercentage
+    }
+
     /**
      * Fast synchronous volume setter for gesture performance.
      *
@@ -286,23 +290,7 @@ class AudioVolumeModule(private val reactContext: ReactApplicationContext) :
         val am = audioManager ?: return
 
         try {
-            synchronized(this) {
-                isAppChangingVolume = true
-                lastAppVolumeChangeTime = System.currentTimeMillis()
-            }
-
-            var effectivePercentage = percentage.coerceIn(0, currentMaxVolume)
-            if (ROUTE_SPEAKER == currentRoute && effectivePercentage > 100) {
-                effectivePercentage = 100
-            }
-
-            val systemPercentage = effectivePercentage.coerceAtMost(100)
-            val maxSystemVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            val targetVolume = Math.round((systemPercentage / 100f) * maxSystemVolume)
-
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVolume, 0)
-
-            scheduleVolumeFlagClear()
+            applyVolume(am, percentage)
         } catch (e: Exception) {
             Log.e(TAG, "Error in setVolumeSync", e)
         }
@@ -313,17 +301,13 @@ class AudioVolumeModule(private val reactContext: ReactApplicationContext) :
      */
     @ReactMethod
     fun getVolume(promise: Promise) {
-        val am = audioManager
-        if (am == null) {
+        if (audioManager == null) {
             promise.reject("ERROR", "AudioManager not available")
             return
         }
 
         try {
-            val currentVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC)
-            val maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            val percentage = if (maxVolume > 0) Math.round((currentVolume / maxVolume.toFloat()) * 100) else 0
-
+            val percentage = getSystemVolumePercentage()
             val result = Arguments.createMap().apply {
                 putInt("volume", percentage)
                 putInt("maxVolume", currentMaxVolume)
