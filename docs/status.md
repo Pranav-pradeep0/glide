@@ -73,10 +73,11 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
    seven faults. Six are fixed; the seventh (the keyboard over folder search's "no match") should be gone with the new
    search: look. Look too: closing the Resumed card or Skip intro with its X on TV goes straight to Play (it flashed
    Audio first); light theme on Discover, a film page and a video page: white clock over the picture, dark after scrolling.
-   Phone, 2026-12-23 (API level 41), no crash: search, light theme, names, subtitle sample and Settings › Sync are right.
-   Left on the phone: playback, the speed buttons, music, a video page in light theme, names with "DS4K", and Music's new
-   A–Z strip (owner, 2026-12-23; board "Glide TV polish", page "Music letters"): drag it, flick the songs then grab it
-   at once, and see whether rows keep up in a long library.
+   Phone, 2026-12-23 (API level 41, sound off during a call), no crash: search, light theme, names, subtitle sample,
+   Settings › Sync, playback, the speed buttons, the music controls and queue, and Music's new A–Z strip (205 songs,
+   1 janky frame in 200) are right. Left on the phone: sound itself, volume keys and swipe, a film's own subtitles, the
+   strip in a library of thousands. The next build needs a new `API_LEVEL`: the data track listed as a subtitle in a
+   video's Details is fixed after 41.
 5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it.
 6. "What's new" text, then the release.
 

@@ -487,6 +487,8 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
                         val codecName = mime.substringAfter("audio/").replace("mp4a-latm", "AAC").uppercase(Locale.US)
                         val rate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) "${format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1000} kHz" else null
                         audioInfo = listOfNotNull(codecName, rate).joinToString(" · ")
+                    } else if (mime == "application/octet-stream") {
+                        // A data track (timecode, hints), not subtitles.
                     } else if (mime.startsWith("text/") || mime.startsWith("application/") || mime.contains("sub") || mime.contains("pgs") || mime.contains("tx3g")) {
                         val lang = (if (format.containsKey(MediaFormat.KEY_LANGUAGE)) format.getString(MediaFormat.KEY_LANGUAGE) else "UND")?.uppercase(Locale.US) ?: "UND"
                         val codec = when {
