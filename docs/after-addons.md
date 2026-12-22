@@ -297,3 +297,39 @@ Torrent: github.com/aldenml/libtorrent4j, repo1.maven.org/maven2/org/libtorrent4
 for API level and alignment), LibreTorrent's `libs.versions.toml`, libtorrent.org/streaming.html,
 /upgrade_to_2.0-ref.html, github.com/ikatson/rqbit, github.com/anacrolix/torrent, TorrServer and
 TorrentStream-Android repos. GitHub Acceptable Use Policies.
+
+## 9. Sync from device: phone to TV (after 4.0.0)
+
+> **Status 2026-12-22.** The owner asked for it and approved the mockup. Nothing is built.
+> Mockup (build exactly this): https://claude.ai/artifact/6iZ2wPwwbgyR377LHqZgps (private to the owner).
+
+A one-time copy from Glide on the phone to Glide on the TV, over home Wi-Fi, with no account.
+Automatic two-way sync is not part of this.
+
+**Flow.** TV: Settings › Sync › Sync from device shows a QR code. The phone's camera scans it and opens
+Glide on "Send to TV". The user ticks what to copy and presses Send. The TV shows what was added.
+
+| Copied | Rule on the TV |
+|---|---|
+| Addons, with their links and order | added after the TV's own; one already there stays as it is |
+| Continue watching (addon, network share and Telegram entries) | the entry watched last wins |
+| Saved films and shows | added |
+| Network shares | address and user name; the password is entered again on the TV |
+| Settings (subtitle style, audio language) | replaces the TV's; starts unticked |
+
+- Nothing on the TV is deleted.
+- Not copied: video files, progress on files stored on the phone, the Telegram sign-in, music favourites
+  (the TV has no music), phone-only settings (haptics, shake, brightness), play records and speeds.
+- A Telegram entry only opens if the TV is signed in to an account that has that chat.
+- Adult addons: the TV's own "Allow adult addons" switch still decides.
+
+**Build notes**
+- Reuse the TV's LAN page and QR code (`smb/PhoneSignIn.kt`, `servePhoneLink()`), but not its plain http for
+  the data: addon links can hold keys. The QR carries a random one-time key; the phone encrypts with it
+  (AES-GCM). The code ends after one use, 5 minutes, or leaving the screen.
+- The TV checks everything it receives (size limit, version number, each entry's shape) before saving, and
+  saves all of it or none.
+- To settle first: how the camera opens Glide. Idea: a verified https app link on a domain we control, with
+  the TV's address and key after `#`, so they never reach a server. Without Glide, that page says to install it.
+- Tests: the merge rules, and an encrypted round trip with a wrong key and an expired code.
+- Native changes, so raise `API_LEVEL`. An older Glide on either side must get a clear message.

@@ -85,6 +85,7 @@ Settings › About. Production access, which this release waited for, is granted
 - Profiles, PIN, kids, and private play (the owner calls it "Incognito mode").
 - Moving titles and the frame-stats script (Session 6b), source presets (Session 3), one-screen
   onboarding (Session 10), and Phase 3 in `docs/ux-overhaul.md`.
+- Sync from device (phone to TV, one-time copy), after 4.0.0: `docs/after-addons.md` §9. Mockup approved.
 - Android TV home-screen Watch Next row, random episode, next-episode sources during the credits.
 - The GitHub build with tips and torrents: `docs/after-addons.md`. Desktop and web:
   `docs/desktop-and-web.md` (local file, not in git yet).
