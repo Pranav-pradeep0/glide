@@ -62,8 +62,7 @@ doc. Check `git log` before answering "what's next": work may be newer than this
 ## For the 4.0.0 release
 
 **Plan (owner, 2026-12-22), in this order.** It comes before the focus rebuild's remaining steps, unless the owner says otherwise.
-Parts 1, 2, 3 and 5 are built and their code is reviewed (nothing of part 5's web page is online). None of it has been seen on a device yet:
-one build with all of it goes through part 4.
+Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is online). Nothing of it has been seen on the TV yet.
 1. Leftovers: the repeated stall on a slow line, the wheel's grey tiles (both in `docs/improvements.md`). "Colour" is
    already the one spelling in the app's text (searched 2026-12-22).
 2. Search: recent searches, typo tolerance, a better "Nothing found". Built as the owner approved (`docs/ux-overhaul.md`,
@@ -74,6 +73,10 @@ one build with all of it goes through part 4.
    seven faults. Six are fixed; the seventh (the keyboard over folder search's "no match") should be gone with the new
    search: look. Look too: closing the Resumed card or Skip intro with its X on TV goes straight to Play (it flashed
    Audio first); light theme on Discover, a film page and a video page: white clock over the picture, dark after scrolling.
+   Phone, 2026-12-23 (API level 41), no crash: search, light theme, names, subtitle sample and Settings › Sync are right.
+   Left on the phone: playback, the speed buttons, music, a video page in light theme, names with "DS4K", and Music's new
+   A–Z strip (owner, 2026-12-23; board "Glide TV polish", page "Music letters"): drag it, flick the songs then grab it
+   at once, and see whether rows keep up in a long library.
 5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it.
 6. "What's new" text, then the release.
 

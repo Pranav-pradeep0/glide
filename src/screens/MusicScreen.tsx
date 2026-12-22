@@ -10,7 +10,6 @@ import {
     TextInput,
     View,
 } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -31,7 +30,8 @@ import { metrics, type } from '@/theme/theme';
 import { AudioAlbum, AudioArtist, AudioFolder, AudioTrack, RootStackParamList } from '@/types';
 import { SkeletonList } from '@/components/Skeleton';
 import { Pager } from '@/components/Pager';
-import { letterAtY, letterJumpIndex } from '@/utils/alphabetIndex';
+import { LetterStrip } from '@/components/LetterStrip';
+import { letterIndex, LETTERS } from '@/utils/letterStrip';
 import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
 import { IS_TV } from '@/utils/tv';
 import { usePref } from '@/storage/prefs';
@@ -49,7 +49,6 @@ type TrackSortBy = 'title' | 'artist' | 'dateAdded' | 'duration';
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
 const GRID_HALF_GAP = metrics.space.sm / 2 + 2;
-const ALPHABET = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
 
 const SORT_OPTIONS: { key: TrackSortBy; label: string }[] = [
     { key: 'title', label: 'Title (A–Z)' },
@@ -114,74 +113,24 @@ const AlbumCardArt = React.memo(function AlbumCardArtComponent({
     );
 });
 
-/**
- * The A–Z column beside the songs. Phones: a tap or a drag along it jumps, once per letter.
- * TV: a button per letter, for the remote.
- */
-function AlphabetStrip({ onLetter }: { onLetter: (letter: string, animated: boolean) => void }) {
+/** TV's A–Z column beside the songs: a button per letter, for the remote. Phones: `LetterStrip`. */
+function TvLetterColumn({ onLetter }: { onLetter: (index: number) => void }) {
     const { colors } = useTheme();
-    const height = useRef(0);
-    const last = useRef('');
-    const pick = (y: number) => {
-        const letter = letterAtY(y, height.current, ALPHABET);
-        if (letter === last.current) return;
-        last.current = letter;
-        // No animation under a finger: the list would trail behind it.
-        onLetter(letter, false);
-    };
-    // The next touch jumps even if it lands on the same letter.
-    const lift = () => { last.current = ''; };
-
-    if (IS_TV) {
-        return (
-            <View style={styles.alphabetIndexCol}>
-                {ALPHABET.map((letter) => (
-                    <Touchable
-                        key={letter}
-                        onPress={() => onLetter(letter, true)}
-                        scaleTo={0.9}
-                        style={styles.alphabetItem}
-                    >
-                        <Text style={[styles.alphabetText, { color: colors.textSecondary }]}>
-                            {letter}
-                        </Text>
-                    </Touchable>
-                ))}
-            </View>
-        );
-    }
-
-    // Starts on touch down, so a tap counts and the pager never takes the drag.
-    const drag = Gesture.Pan()
-        .minDistance(0)
-        .runOnJS(true)
-        .onBegin((e) => pick(e.y))
-        .onUpdate((e) => pick(e.y))
-        .onFinalize(() => lift());
-
     return (
-        <GestureDetector gesture={drag}>
-            <View
-                style={styles.alphabetStrip}
-                collapsable={false}
-                onLayout={(e) => { height.current = e.nativeEvent.layout.height; }}
-            >
-                {ALPHABET.map((letter) => (
-                    <View
-                        key={letter}
-                        style={styles.alphabetSlot}
-                        accessible
-                        accessibilityRole="button"
-                        accessibilityLabel={letter}
-                        onAccessibilityTap={() => onLetter(letter, true)}
-                    >
-                        <Text style={[styles.alphabetLetter, { color: colors.textSecondary }]} maxFontSizeMultiplier={1.2}>
-                            {letter}
-                        </Text>
-                    </View>
-                ))}
-            </View>
-        </GestureDetector>
+        <View style={styles.alphabetIndexCol}>
+            {LETTERS.map((letter, i) => (
+                <Touchable
+                    key={letter}
+                    onPress={() => onLetter(i)}
+                    scaleTo={0.9}
+                    style={styles.alphabetItem}
+                >
+                    <Text style={[styles.alphabetText, { color: colors.textSecondary }]}>
+                        {letter}
+                    </Text>
+                </Touchable>
+            ))}
+        </View>
     );
 }
 
@@ -359,16 +308,9 @@ export default function MusicScreen() {
 
     // A–Z strip: letters only mean something when sorted by a name.
     const letterKey = sortBy === 'title' ? trackTitle : sortBy === 'artist' ? trackArtist : null;
-    const handleLetterPress = useCallback(
-        (letter: string, animated: boolean) => {
-            if (!letterKey) return;
-            const targetIndex = letterJumpIndex(shownTracks, letter, letterKey);
-            if (targetIndex >= 0) {
-                lists.current.tracks?.scrollToIndex({ index: targetIndex, animated });
-            }
-        },
-        [shownTracks, letterKey]
-    );
+    const letters = useMemo(() => (letterKey ? letterIndex(shownTracks, letterKey) : null), [shownTracks, letterKey]);
+    const [tracksHeight, setTracksHeight] = useState(0);
+    const tracksList = useCallback(() => lists.current.tracks, []);
 
     // Track row renderer
     const renderTrackItem = useCallback(
@@ -567,11 +509,23 @@ export default function MusicScreen() {
                         contentContainerStyle={listContent}
                         refreshControl={refreshControl}
                         showsVerticalScrollIndicator={false}
+                        onContentSizeChange={page === 'tracks' ? (_w, h) => setTracksHeight(h) : undefined}
                     />
 
-                    {/* A–Z Fast Scroller Column */}
-                    {page === 'tracks' && letterKey && !searchQuery && list.length > 20 && (
-                        <AlphabetStrip onLetter={handleLetterPress} />
+                    {page === 'tracks' && letters && !searchQuery && list.length > 20 && (
+                        IS_TV ? (
+                            <TvLetterColumn
+                                onLetter={(i) => lists.current.tracks?.scrollToIndex({ index: letters.first[i], animated: true })}
+                            />
+                        ) : (
+                            <LetterStrip
+                                list={tracksList}
+                                index={letters}
+                                count={list.length}
+                                contentHeight={tracksHeight}
+                                bottomPadding={listContent.paddingBottom}
+                            />
+                        )
                     )}
                 </View>
             </>
@@ -812,10 +766,6 @@ const styles = StyleSheet.create({
         fontSize: 12,
         fontWeight: '600',
     },
-    // Phone: the whole height, shared by the letters, so each is as tall a target as fits.
-    alphabetStrip: { width: 32 },
-    alphabetSlot: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-    alphabetLetter: { fontSize: 13, lineHeight: 15, fontWeight: '700' },
     albumGridCell: {
         flex: 1,
         paddingHorizontal: GRID_HALF_GAP,

@@ -74,6 +74,8 @@ export const motion = {
     spatial: { mass: 1, stiffness: 700, damping: 48 },
     /** Shape changes meant to be seen, with a small visible overshoot (ζ≈0.8). */
     expressive: { mass: 1, stiffness: 380, damping: 31 },
+    /** The A–Z strip's marker popping out and settling: about 5% past the end, then back. */
+    soft: { mass: 1, stiffness: 300, damping: 24 },
     fadeIn: 120,
     fadeOut: 280,
     pressScale: 0.97,
