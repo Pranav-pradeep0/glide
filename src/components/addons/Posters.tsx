@@ -1,6 +1,6 @@
 // Posters of addon titles and the rows that hold them (docs/addons.md S4, S4b, S4c, S8, 7.5).
-import React, { useCallback, useRef, useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
 import { useNavigation } from '@react-navigation/native';
@@ -14,6 +14,7 @@ import { metrics, type } from '@/theme/theme';
 import { useTvRow } from '@/hooks/video-player/useTvRemote';
 import type { RootStackParamList } from '@/types';
 import { IS_TV } from '@/utils/tv';
+import { rowWindow } from '@/utils/rowWindow';
 import { imageSource } from '@/services/addons/http';
 import { short, trace } from '@/utils/trace';
 
@@ -127,6 +128,12 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare, onEndReach
     return (
         <View ref={rowRef} collapsable={false} style={{ height: rowHeight(shape, bare), marginTop: -FOCUS_PULL }}>
             <PictureRow>
+            {IS_TV ? (
+                <TvPosters
+                    key={items[0] && `${items[0].type}/${items[0].id}`}
+                    items={items} shape={shape} onPress={onPress} onFocusItem={onFocusItem} bare={bare} onEndReached={onEndReached}
+                />
+            ) : (
             <FlashList
                 horizontal
                 data={items}
@@ -137,20 +144,50 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare, onEndReach
                     />
                 )}
                 ItemSeparatorComponent={Gap}
-                // TV: posters drawn a screen ahead, so a held Left / Right finds the next one there.
-                drawDistance={IS_TV ? DRAW_AHEAD : undefined}
-                // TV: the remote's key handling scrolls the row (the focused poster to the centre, in
-                // TvRemoteModule); Android's own scroll-to-focus jumped and fought it on fast keys,
-                // and FlashList's own keeping-in-place moved it off.
-                maintainVisibleContentPosition={IS_TV ? { disabled: true } : undefined}
-                scrollsChildToFocus={!IS_TV}
                 onEndReached={onEndReached}
                 onEndReachedThreshold={1}
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.rowContent}
             />
+            )}
             </PictureRow>
         </View>
+    );
+}
+
+/**
+ * TV: the row's posters in a plain scroll view, only those near the focused one ([rowWindow]). FlashList
+ * redrew itself on every scroll step (66-102 ms each, ~6 a second, 2026-12-19), so a held Left / Right
+ * moved unevenly; here scrolling draws nothing, and the window moves once every few posters.
+ */
+function TvPosters({ items, shape, onPress, onFocusItem, bare, onEndReached }: React.ComponentProps<typeof PosterRow>) {
+    const width = tileWidth(shape);
+    const step = width + GAP;
+    const [at, setAt] = useState(0);
+    const latest = useRef({ items, onFocusItem, onEndReached });
+    useEffect(() => { latest.current = { items, onFocusItem, onEndReached }; });
+    const focusItem = useCallback((item: MetaPreview) => {
+        latest.current.onFocusItem?.(item);
+        const i = latest.current.items.indexOf(item);
+        if (i >= 0) { setAt(rowWindow.anchor(i)); }
+    }, []);
+    const { from, to, nearEnd } = rowWindow.around(at, items.length);
+    useEffect(() => { if (nearEnd) { latest.current.onEndReached?.(); } }, [nearEnd, items.length]);
+    return (
+        <ScrollView
+            horizontal
+            // The remote's key handling scrolls the row (the focused poster to the centre, in
+            // TvRemoteModule); Android's own scroll-to-focus jumped and fought it on fast keys.
+            scrollsChildToFocus={false}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={[styles.rowContent, styles.rowTv]}
+        >
+            {from > 0 && <View key="before" style={{ width: from * step - GAP }} />}
+            {items.slice(from, to).map(item => (
+                <PosterCard key={`${item.type}/${item.id}`} item={item} shape={shape} width={width} onPress={onPress} onFocusItem={focusItem} bare={bare} />
+            ))}
+            {to < items.length && <View key="after" style={{ width: (items.length - to) * step - GAP }} />}
+        </ScrollView>
     );
 }
 
@@ -225,6 +262,7 @@ const styles = StyleSheet.create({
     headerText: { flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: metrics.space.sm },
     shrink: { flexShrink: 1 },
     rowContent: { paddingHorizontal: metrics.gutter, paddingVertical: FOCUS_ROOM },
+    rowTv: { gap: GAP },
     skeleton: {
         flexDirection: 'row', gap: GAP, overflow: 'hidden',
         paddingHorizontal: metrics.gutter, paddingVertical: FOCUS_ROOM,
