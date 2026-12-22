@@ -49,21 +49,6 @@ class PipModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaMod
         promise.resolve(GlideBaseActivity.inPip(activityName))
     }
 
-    @ReactMethod
-    fun isPipSupported(promise: Promise) {
-        val activity = reactApplicationContext.currentActivity
-        if (activity == null) {
-            promise.resolve(false)
-            return
-        }
-
-        promise.resolve(
-            activity.packageManager.hasSystemFeature(
-                android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE
-            )
-        )
-    }
-
     /**
      * Close the external player Activity. Used when playback was opened from outside the
      * app, where going "back" should dismiss it rather than exit the whole process.

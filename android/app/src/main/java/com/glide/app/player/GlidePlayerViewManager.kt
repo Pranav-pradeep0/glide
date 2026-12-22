@@ -1,6 +1,5 @@
 package com.glide.app.player
 
-import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap

@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.glide.app.player
 
 import android.media.MediaExtractor
@@ -108,7 +110,6 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
      * The container ids (Media3 Format.id) of [videoPath]'s audio tracks, in the file's order, as
      * [decodeAudio] numbers them. Reads only the header.
      */
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun audioTrackIds(videoPath: String): List<String?> {
         val ids = ArrayList<String?>()
         var ended = false
@@ -523,7 +524,6 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
      * Embedded subtitle tracks, in the player's own ordinal order (same Media3 extractor), with
      * the container's default and forced flags. Reads only the file header.
      */
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     @ReactMethod
     fun getSubtitleTracks(videoPath: String, promise: Promise) {
         BackgroundWork.submit(promise) {
@@ -556,7 +556,6 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
      * text cues (bitmap, unsupported, empty) or the video is a network stream (this reads the
      * whole file).
      */
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     @ReactMethod
     fun extractSubtitle(videoPath: String, ordinal: Int, promise: Promise) {
         BackgroundWork.submitLong(promise) {

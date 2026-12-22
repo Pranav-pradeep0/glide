@@ -255,9 +255,7 @@ class MediaStoreVideoModule(private val reactContext: ReactApplicationContext) :
         fun loadThumbnailSync(context: Context, videoUriOrPath: String, width: Int, height: Int): String? {
             return try {
                 val cacheDir = File(context.cacheDir, "video_thumbs2")
-                if (!cacheDir.exists()) {
-                    cacheDir.mkdirs()
-                }
+                cacheDir.mkdirs()
 
                 var contentUri: Uri? = null
                 var videoId: Long? = null

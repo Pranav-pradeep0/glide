@@ -4,7 +4,6 @@ import android.app.Activity
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
-import android.view.WindowManager
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
