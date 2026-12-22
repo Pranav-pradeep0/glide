@@ -31,15 +31,13 @@ class TelegramModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
     // Off TDLib's thread: telling a listed chat needs its type (GetChat), and send can't run there.
     private val onMessage: (TdApi.Message) -> Unit = { m -> if (isVideo(m)) events.execute { emitVideo(m) } }
-    private val onChat: (Long) -> Unit = { id -> events.execute { emitChat(id) } }
-    /** Whether the list shows a chat, by id: a chat's type never changes. */
-    private val listed = java.util.concurrent.ConcurrentHashMap<Long, Boolean>()
+    private val onChats: () -> Unit = { events.execute { emitChats() } }
 
     init {
         Td.onAuth += onAuth
         TgSaves.onChange += onSaves
         Td.onMessage += onMessage
-        Td.onChat += onChat
+        Td.onChats += onChats
     }
 
     // Telegram's calls mostly wait on the network: their own threads, so a slow search never holds
@@ -50,7 +48,7 @@ class TelegramModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         Td.onAuth -= onAuth
         TgSaves.onChange -= onSaves
         Td.onMessage -= onMessage
-        Td.onChat -= onChat
+        Td.onChats -= onChats
         events.shutdown()
         pool.shutdown()
         prefetcher.shutdown()
@@ -182,28 +180,31 @@ class TelegramModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
     /**
      * The first [limit] chats of folder [folderId] (0: all chats, with Saved Messages first) in
      * Telegram's order, channels left out (docs/telegram.md "Decisions"): `{ id, title, saved,
-     * group, date, preview }` (the last message: ms, one line). Local, no search: which chats have
-     * videos is only known by searching each (slow, rate-limited), so a chat says so when opened.
+     * group, date, preview, video }` (the last message: ms, one line). A snapshot of [Td.chats]:
+     * TDLib is asked only for a longer page than before. Which chats have videos is only known by
+     * searching each (slow, rate-limited), so a chat says so when opened.
      */
     @ReactMethod
     fun chats(limit: Int, folderId: Int, promise: Promise) = td(promise) {
         val start = System.currentTimeMillis()
         val saved = savedChat()
-        val ids = chatIds(chatList(folderId), limit)
+        if (!Td.chats.isLoaded(folderId, limit)) {
+            load(chatList(folderId), limit)
+            Td.chats.setLoaded(folderId, limit)
+        }
         val out = Arguments.createArray()
         // A folder keeps its own order; all chats lead with Saved Messages, where videos are sent.
         if (folderId == 0) out.pushMap(chat(saved, true))
-        for (id in ids) {
-            if (folderId == 0 && id == saved.id) continue
-            val c = Td.send(TdApi.GetChat(id))
-            if (listable(c)) out.pushMap(chat(c, id == saved.id))
+        for (c in Td.chats.snapshot(folderId, limit)) {
+            if (folderId == 0 && c.id == saved.id) continue
+            out.pushMap(chat(c, c.id == saved.id))
         }
         Log.d(TAG, "chats $limit folder $folderId: ${out.size()} in ${System.currentTimeMillis() - start} ms")
         promise.resolve(out)
     }
 
-    /** The first [limit] chats of [list], loading more from Telegram as needed. */
-    private fun chatIds(list: TdApi.ChatList, limit: Int): LongArray {
+    /** Loads [list] until it has [limit] chats or has no more; they arrive as updates, into [Td.chats]. */
+    private fun load(list: TdApi.ChatList, limit: Int) {
         var ids = Td.send(TdApi.GetChats(list, limit)).chatIds
         while (ids.size < limit) {
             try {
@@ -216,48 +217,36 @@ class TelegramModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             ids = Td.send(TdApi.GetChats(list, limit)).chatIds
             if (ids.size == before) break
         }
-        return ids
     }
 
     private fun chatList(folderId: Int) = if (folderId == 0) TdApi.ChatListMain() else TdApi.ChatListFolder(folderId)
 
-    private fun savedChat() = Td.send(TdApi.CreatePrivateChat(Td.send(TdApi.GetMe()).id, false))
+    /** Saved Messages: asked for once, then read from [Td.chats]. */
+    private fun savedChat(): ChatEntry {
+        Td.chats.get(Td.chats.saved)?.let { return it }
+        // TDLib's `updateNewChat` for it lands before this answer.
+        val chat = Td.send(TdApi.CreatePrivateChat(Td.send(TdApi.GetMe()).id, false))
+        Td.chats.saved = chat.id
+        return Td.chats.get(chat.id) ?: entry(chat)
+    }
 
-    /** Not channels (docs/telegram.md "Decisions") and not secret chats. */
-    private fun listable(c: TdApi.Chat) = c.type.let { t -> t !is TdApi.ChatTypeSecret && !(t is TdApi.ChatTypeSupergroup && t.isChannel) }
-
-    private fun chat(c: TdApi.Chat, saved: Boolean) = Arguments.createMap().apply {
+    private fun chat(c: ChatEntry, saved: Boolean) = Arguments.createMap().apply {
         putDouble("id", c.id.toDouble())
         putString("title", c.title)
         putBoolean("saved", saved)
-        putBoolean("group", c.type !is TdApi.ChatTypePrivate)
-        putDouble("date", (c.lastMessage?.date ?: 0) * 1000.0)
-        // A film last: its name, as the newest-video hint names it, so a stale hint can't win.
-        val film = c.lastMessage?.let(::video)?.second
-        putBoolean("video", film != null)
-        putString("preview", film?.getString("name") ?: preview(c.lastMessage))
+        putBoolean("group", c.group)
+        putDouble("date", c.last.date * 1000.0)
+        putBoolean("video", c.last.video)
+        putString("preview", c.last.text)
     }
-
-    /** The last message in one line, as Telegram's chat list shows it. */
-    private fun preview(m: TdApi.Message?): String = when (val c = m?.content) {
-        null -> ""
-        is TdApi.MessageText -> c.text.text
-        is TdApi.MessageVideo -> c.caption.text.ifBlank { "Video" }
-        is TdApi.MessageDocument -> c.document.fileName.ifBlank { "File" }
-        is TdApi.MessagePhoto -> c.caption.text.ifBlank { "Photo" }
-        is TdApi.MessageAnimation -> "GIF"
-        is TdApi.MessageSticker -> "Sticker"
-        is TdApi.MessageVoiceNote -> "Voice message"
-        is TdApi.MessageVideoNote -> "Video message"
-        is TdApi.MessageAudio -> c.audio.title.ifBlank { "Audio" }
-        else -> ""
-    }.lineSequence().firstOrNull()?.trim()?.take(120).orEmpty()
 
     /** The chat's small photo as a `file://` URI, or null when it has none. */
     @ReactMethod
     fun chatPhoto(chatId: Double, promise: Promise) = td(promise) {
-        val small = Td.send(TdApi.GetChat(chatId.toLong())).photo?.small ?: return@td promise.resolve(null)
-        Td.download(small.id) { promise.resolve(if (it.isEmpty()) null else "file://$it") }
+        val id = chatId.toLong()
+        val photo = (Td.chats.get(id) ?: entry(Td.send(TdApi.GetChat(id)))).photo
+        if (photo == 0) return@td promise.resolve(null)
+        Td.download(photo) { promise.resolve(if (it.isEmpty()) null else "file://$it") }
     }
 
     /**
@@ -383,7 +372,7 @@ class TelegramModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         }
         row.putString("uri", "tg://${m.chatId}/${m.id}")
         row.putDouble("chatId", m.chatId.toDouble())
-        row.putString("name", name.ifEmpty { caption?.text?.lineSequence()?.firstOrNull()?.trim().orEmpty() }.ifEmpty { "Video" })
+        row.putString("name", filmName(name, caption))
         row.putDouble("size", file.total.toDouble())
         row.putDouble("date", m.date * 1000.0)
         return m.id to row
@@ -476,16 +465,14 @@ class TelegramModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
     /** A video just sent to a chat the list shows: a [VIDEO] event, the video as [videos] gives it. */
     private fun emitVideo(m: TdApi.Message) = runCatching {
-        if (!listable(Td.send(TdApi.GetChat(m.chatId)))) return@runCatching
+        if (!(Td.chats.get(m.chatId) ?: entry(Td.send(TdApi.GetChat(m.chatId)))).listed) return@runCatching
         val row = video(m)?.second ?: return@runCatching
         reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)?.emit(VIDEO, row)
     }.onFailure { Log.w(TAG, "video event", it) }
 
     /** A chat the list shows changed (a message of any kind): a [CHAT] event, so the list reloads. */
-    private fun emitChat(chatId: Long) = runCatching {
-        // Asked once per chat: TDLib sends an update for every chat as it loads the list.
-        if (!listed.getOrPut(chatId) { listable(Td.send(TdApi.GetChat(chatId))) }) return@runCatching
-        reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)?.emit(CHAT, chatId.toDouble())
+    private fun emitChats() = runCatching {
+        reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)?.emit(CHAT, null)
     }.onFailure { Log.w(TAG, "chat event", it) }
 
     /** Saves a `tg://` film for offline, queued after any others; [name] goes on the notification. */

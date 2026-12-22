@@ -1,6 +1,9 @@
 package com.glide.app.telegram
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -42,6 +45,12 @@ object Td {
     /** Per file, the last `downloadFile`: offset, prefix already on disk, when (for the first-byte log). */
     private val asked = ConcurrentHashMap<Int, LongArray>()
 
+    /** (chat, message) → film's file id, for this client's run: a seek reopens without asking TDLib. */
+    private val opened = ConcurrentHashMap<Pair<Long, Long>, Int>()
+
+    /** The chat list, from updates ([ChatStore]); emptied when TDLib closes. */
+    val chats = ChatStore()
+
     @Volatile
     var auth: TdApi.AuthorizationState? = null
         private set
@@ -57,8 +66,8 @@ object Td {
     /** Every new message (`updateNewMessage`), on TDLib's thread: the chat list is kept live from these. */
     val onMessage = CopyOnWriteArraySet<(TdApi.Message) -> Unit>()
 
-    /** A chat's last message or place in a list changed, on TDLib's thread. */
-    val onChat = CopyOnWriteArraySet<(Long) -> Unit>()
+    /** A listed chat changed, on the main thread: at most every 2 s, and not while a film streams. */
+    val onChats = CopyOnWriteArraySet<() -> Unit>()
 
     /** Every `updateFile`, on TDLib's thread (the debug screen's download speed). */
     @Volatile
@@ -75,6 +84,7 @@ object Td {
         Client.execute(TdApi.SetLogVerbosityLevel(1))
         Client.create({ onUpdate(it) }, null, null).also {
             client = it
+            network = watchNetwork(it)
             val ms = android.os.SystemClock.elapsedRealtime() - at
             Trace.log("tg", "start $ms ms${Trace.slow(ms, 1000)}")
         }
@@ -104,6 +114,67 @@ object Td {
     fun idle(on: Boolean) {
         handler.removeCallbacks(closeIfIdle)
         if (on && LowMemory.on) handler.postDelayed(closeIfIdle, 30_000)
+    }
+
+    private val gate = ChangeGate(2000)
+
+    private val tellChats = Runnable {
+        if (gate.fire(android.os.SystemClock.elapsedRealtime(), windows.isNotEmpty())) onChats.forEach { it() }
+    }
+
+    private fun scheduleChats() {
+        gate.schedule(android.os.SystemClock.elapsedRealtime(), windows.isNotEmpty())?.let { handler.postDelayed(tellChats, it) }
+    }
+
+    private fun chatsChanged(changed: Boolean) {
+        if (!changed) return
+        gate.changed()
+        scheduleChats()
+    }
+
+    private var network: ConnectivityManager.NetworkCallback? = null
+
+    /**
+     * Tells TDLib when the network changes, so it reconnects at once rather than after a timeout.
+     * Only on a real change: each `setNetworkType` makes it reconnect.
+     */
+    private fun watchNetwork(c: Client): ConnectivityManager.NetworkCallback? {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return null
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private var last: Pair<Network?, Class<*>>? = null
+
+            private fun tell(net: Network?, type: TdApi.NetworkType) {
+                val now = Pair<Network?, Class<*>>(net, type.javaClass)
+                if (now == last) return
+                last = now
+                c.send(TdApi.SetNetworkType(type)) {}
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) =
+                tell(network, networkType(networkCapabilities))
+
+            override fun onLost(network: Network) = tell(null, TdApi.NetworkTypeNone())
+        }
+        return runCatching { cm.registerDefaultNetworkCallback(callback); callback }.getOrNull()
+    }
+
+    private fun networkType(c: NetworkCapabilities): TdApi.NetworkType = when {
+        c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> TdApi.NetworkTypeWiFi()
+        !c.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> TdApi.NetworkTypeOther()
+        Build.VERSION.SDK_INT >= 28 && !c.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) -> TdApi.NetworkTypeMobileRoaming()
+        else -> TdApi.NetworkTypeMobile()
+    }
+
+    private fun unwatchNetwork() {
+        val callback = network ?: return
+        network = null
+        runCatching { app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(callback) }
+    }
+
+    /** What the last client told: none of it holds for the next one. */
+    private fun forget() {
+        chats.clear()
+        opened.clear()
     }
 
     /** Last run's streamed films are cleared once per process, not on every restart after [idle]. */
@@ -163,7 +234,13 @@ object Td {
                 auth = s
                 Log.i(TAG, "auth: ${s.javaClass.simpleName}")
                 when (s) {
-                    is TdApi.AuthorizationStateWaitTdlibParameters -> post(parameters())
+                    is TdApi.AuthorizationStateWaitTdlibParameters -> {
+                        post(parameters())
+                        // None of these is used here; each costs disk writes or a dropped connection.
+                        for (name in listOf("disable_top_chats", "disable_persistent_network_statistics", "disable_time_adjustment_protection")) {
+                            post(TdApi.SetOption(name, TdApi.OptionValueBoolean(true)))
+                        }
+                    }
                     // Last run's streamed films; thumbnails and chat photos stay. Unfinished
                     // saves restart first, so their bytes are kept.
                     is TdApi.AuthorizationStateReady -> kotlin.concurrent.thread {
@@ -175,16 +252,25 @@ object Td {
                     // Signed out elsewhere: the saves can't go on.
                     is TdApi.AuthorizationStateWaitPhoneNumber -> TgSaves.dropQueue()
                     // This client is finished; the next call starts a new one.
-                    is TdApi.AuthorizationStateClosed -> synchronized(this) { client = null }
+                    is TdApi.AuthorizationStateClosed -> synchronized(this) {
+                        unwatchNetwork()
+                        forget()
+                        client = null
+                    }
                     else -> {}
                 }
                 onAuth.forEach { it(s) }
             }
             is TdApi.UpdateChatFolders -> folders = o.chatFolders
             is TdApi.UpdateNewMessage -> onMessage.forEach { it(o.message) }
-            // Any message in, deleted or edited last, or a chat pinned: the chat list moves.
-            is TdApi.UpdateChatLastMessage -> onChat.forEach { it(o.chatId) }
-            is TdApi.UpdateChatPosition -> onChat.forEach { it(o.chatId) }
+            // The chat list: each chat once, then its changes (any message in, deleted or edited
+            // last, or a chat pinned moves it).
+            is TdApi.UpdateNewChat -> chats.add(entry(o.chat))
+            is TdApi.UpdateChatTitle -> chatsChanged(chats.edit(o.chatId) { it.copy(title = o.title) })
+            is TdApi.UpdateChatPhoto -> chatsChanged(chats.edit(o.chatId) { it.copy(photo = o.photo?.small?.id ?: 0) })
+            is TdApi.UpdateChatLastMessage -> chatsChanged(chats.edit(o.chatId) { it.copy(last = lastOf(o.lastMessage), orders = orders(o.positions)) })
+            is TdApi.UpdateChatDraftMessage -> chatsChanged(chats.edit(o.chatId) { it.copy(orders = orders(o.positions)) })
+            is TdApi.UpdateChatPosition -> listKey(o.position.list)?.let { chatsChanged(chats.position(o.chatId, it, o.position.order)) }
             is TdApi.UpdateFile -> {
                 firstByte(o.file)
                 TgSaves.onFile(o.file)
@@ -240,6 +326,8 @@ object Td {
     fun onDisk(chatId: Long, messageId: Long): TdApi.File {
         val f = file(chatId, messageId)
         if (f.local.path.isEmpty() || java.io.File(f.local.path).exists()) return f
+        // Its window still says those bytes are there.
+        windows.remove(f.id)
         delete(f.id)
         return file(chatId, messageId)
     }
@@ -249,6 +337,11 @@ object Td {
      * one film's bytes: every other film streamed or prefetched this run is deleted.
      */
     fun open(chatId: Long, messageId: Long): Pair<TgWindow, Long> {
+        // A seek reopens the film: its window has all that's needed.
+        opened[chatId to messageId]?.let { id ->
+            val w = windows[id]
+            if (w != null && (w.path.isEmpty() || java.io.File(w.path).exists())) return w to w.size
+        }
         val f = onDisk(chatId, messageId)
         for (id in films) if (id != f.id && id !in saving && films.remove(id)) {
             windows.remove(id)
@@ -261,6 +354,7 @@ object Td {
             it.onUpdate(progress(f))
             windows.putIfAbsent(f.id, it)
         }
+        opened[chatId to messageId] = f.id
         return windows.getValue(f.id) to size
     }
 
@@ -305,6 +399,8 @@ object Td {
     fun stopStreams() {
         windows.keys.forEach { post(TdApi.CancelDownloadFile(it, false)) }
         windows.clear()
+        // Chat changes held back while it streamed.
+        scheduleChats()
     }
 
     /** Empties the file cache; the session and chat lists stay. A file still downloading isn't deleted, so stop those first. */
@@ -344,6 +440,7 @@ object Td {
         }
         windows.clear()
         films.clear()
+        forget()
         TgSaves.wipe()
         app.filesDir.resolve("tdlib").deleteRecursively()
         app.cacheDir.resolve("tdlib").deleteRecursively()

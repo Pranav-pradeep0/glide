@@ -128,6 +128,9 @@ function timed<T>(what: string, p: Promise<T>, n?: (r: T) => string): Promise<T>
 }
 
 const chatsInFlight = new Map<string, Promise<TgChat[]>>();
+// A call made before a change may answer with the list as it was: a reload asks anew. Added here,
+// so it runs before any screen's listener.
+if (TELEGRAM_AVAILABLE) { DeviceEventEmitter.addListener('GlideTelegramChat', () => chatsInFlight.clear()); }
 
 export const TelegramService = {
     /** Starts TDLib; `onAuth` gets each later state. Returns the current one and an unsubscribe. */
@@ -157,14 +160,15 @@ export const TelegramService = {
 
     folders: () => timed('folders', native!.folders(), r => `${r.length} folders`),
     /** In Telegram's order; `folderId` 0: all chats, Saved Messages first. Page by a bigger `limit`. */
-    // One call in flight per (limit, folder): tabs that share it (All, Groups, Private) ask at once.
+    // One call in flight per (limit, folder), until the chats change: tabs that share it (All,
+    // Groups, Private) ask at once.
     chats: (limit: number, folderId = 0) => {
         const key = `${limit}:${folderId}`;
         let p = chatsInFlight.get(key);
         if (!p) {
             p = timed(`chats limit ${limit}`, native!.chats(limit, folderId), r => `${r.length} chats`);
             chatsInFlight.set(key, p);
-            const done = () => { chatsInFlight.delete(key); };
+            const done = () => { if (chatsInFlight.get(key) === p) { chatsInFlight.delete(key); } };
             p.then(done, done);
         }
         return p;

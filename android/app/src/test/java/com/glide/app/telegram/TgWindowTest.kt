@@ -17,8 +17,16 @@ private class FakeTd(giveUpMs: Long = TgWindow.GIVE_UP_MS) : TgWindow.Tdlib {
     val ranges = mutableListOf<LongRange>()
     val requests = mutableListOf<Pair<Long, Long>>()
 
+    /** Positions TDLib was asked about. */
+    val asks = mutableListOf<Long>()
+
     @Synchronized
-    override fun prefixAt(pos: Long): Long = ranges.firstOrNull { pos in it }?.let { it.last + 1 - pos } ?: 0
+    override fun prefixAt(pos: Long): Long {
+        asks += pos
+        return onDisk(pos)
+    }
+
+    private fun onDisk(pos: Long): Long = ranges.firstOrNull { pos in it }?.let { it.last + 1 - pos } ?: 0
 
     override fun download(offset: Long, limit: Long) {
         synchronized(this) { requests += offset to limit }
@@ -32,7 +40,7 @@ private class FakeTd(giveUpMs: Long = TgWindow.GIVE_UP_MS) : TgWindow.Tdlib {
     }
 
     fun update(offset: Long, active: Boolean = true) =
-        window.onUpdate(Progress("/tdlib/film.mkv", offset, prefixAt(offset), active, false))
+        window.onUpdate(Progress("/tdlib/film.mkv", offset, synchronized(this) { onDisk(offset) }, active, false))
 
     fun requested(): List<Long> = synchronized(this) { requests.map { it.first } }
 
@@ -61,6 +69,19 @@ class TgWindowTest {
         assertEquals(listOf(5 * MB), td.requested())
         // size / 64: 2000 MB → 31.25 MB.
         assertEquals(listOf(SIZE / 64), td.limits())
+    }
+
+    @Test
+    fun theLastUpdateAnswersWithoutAskingTdlib() {
+        val td = FakeTd()
+        td.arrive(0, 10 * MB)
+        assertEquals(10 * MB, td.window.await(0))
+        assertEquals(MB, td.window.await(9 * MB))
+        assertTrue(td.asks.isEmpty())
+        // Outside what it covers: asked.
+        td.arrive(1000 * MB, 1001 * MB)
+        assertEquals(5 * MB, td.window.await(5 * MB))
+        assertEquals(listOf(5 * MB), td.asks)
     }
 
     @Test

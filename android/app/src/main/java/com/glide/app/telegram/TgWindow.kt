@@ -11,7 +11,7 @@ data class Progress(val path: String, val offset: Long, val prefix: Long, val ac
  * How much is readable comes only from TDLib's numbers, never the file's length on disk: a
  * partial file has holes (tdlib/td#3262).
  */
-class TgWindow(private val size: Long, private val td: Tdlib, private val slack: Long = SLACK, private val giveUpMs: Long = GIVE_UP_MS) {
+class TgWindow(val size: Long, private val td: Tdlib, private val slack: Long = SLACK, private val giveUpMs: Long = GIVE_UP_MS) {
     interface Tdlib {
         /** Bytes on disk from [pos] on (`getFileDownloadedPrefixSize`). */
         fun prefixAt(pos: Long): Long
@@ -61,7 +61,8 @@ class TgWindow(private val size: Long, private val td: Tdlib, private val slack:
             } else if (System.nanoTime() - heardAt > giveUpMs * 1_000_000) {
                 throw IOException("no data from Telegram for $giveUpMs ms")
             }
-            val n = td.prefixAt(pos)
+            // What TDLib last said covers most reads; only outside it is TDLib asked.
+            val n = reported(pos).takeIf { it > 0 } ?: td.prefixAt(pos)
             if (n > 0) {
                 if (due(pos)) fetch(pos)
                 return minOf(n, size - pos)
@@ -74,6 +75,16 @@ class TgWindow(private val size: Long, private val td: Tdlib, private val slack:
                 Thread.currentThread().interrupt()
                 throw InterruptedIOException()
             }
+        }
+    }
+
+    /** Bytes on disk from [pos] going by the last [Progress]; 0 when it doesn't cover [pos]. */
+    private fun reported(pos: Long): Long = synchronized(lock) {
+        val p = last ?: return 0
+        when {
+            p.complete -> size - pos
+            pos >= p.offset && pos < p.offset + p.prefix -> p.offset + p.prefix - pos
+            else -> 0
         }
     }
 

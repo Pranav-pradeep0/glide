@@ -137,8 +137,8 @@ Glide differs, the reason is given.
 
 - `TelegramService` (like `SmbService`): auth state, chat list, video pages. Nothing secret
   stored in MMKV (TDLib holds the session).
-- A rebuilt chat list (native chat store filled from TDLib updates) is planned, not built:
-  `reports/plan-2026-12-17.md` §E.
+- The chat list is kept natively (`ChatStore.kt`), filled from TDLib's updates, in Telegram's own order
+  (design: `reports/plan-2026-12-17.md` §E). Built 2026-12-22 with unit tests; not yet tried signed in.
 - Screens: entry next to Network (phones: a tile under "Sources" on Home; TV: rail
   entry). Signed out → sign-in screen (QR + "Use phone number instead"). Signed in → chat list
   (Saved Messages first, only chats with videos as they're found) → chat's videos, reusing
