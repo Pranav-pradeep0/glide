@@ -6,6 +6,7 @@ import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PictureClock } from '@/components/PictureClock';
 import { LineTabs } from '@/components/LineTabs';
 import { useHeldHistory } from '@/hooks/useHeldHistory';
 import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
@@ -60,7 +61,7 @@ export default function DiscoverScreen() {
     // TV: where the remote is. The featured titles at the top move on unless it is down in the
     // rows; from Continue watching down the still top shows the selected title instead.
     const [zone, setZone] = useState<'top' | 'hero' | 'rows'>('top');
-    // Phone: the featured block is scrolled out of view (set only when it crosses its height).
+    // Phone: the featured block is scrolled out of view (set only when it leaves the clock).
     const [heroGone, setHeroGone] = useState(false);
     const heroHeight = Math.round(useWindowDimensions().width * HERO_RATIO);
     // The still top mounts as the remote comes down, after the first focus: it starts from the last one.
@@ -402,6 +403,7 @@ export default function DiscoverScreen() {
 
     return (
         <View style={[styles.flex, { backgroundColor: colors.background }]}>
+            <PictureClock over={!nothing && featured.length > 0 && !heroGone} />
             {nothing ? <View style={[styles.flex, { paddingTop: insets.top }]}><ListHeader title="Discover" />{empty}</View> : (
                 <FlashList
                     ref={phoneList}
@@ -413,7 +415,7 @@ export default function DiscoverScreen() {
                     ListEmptyComponent={rows === null ? <SkeletonRows bare /> : noRows ? empty : null}
                     contentContainerStyle={styles.list}
                     showsVerticalScrollIndicator={false}
-                    onScroll={e => setHeroGone(e.nativeEvent.contentOffset.y > heroHeight)}
+                    onScroll={e => setHeroGone(e.nativeEvent.contentOffset.y > heroHeight - insets.top)}
                     scrollEventThrottle={100}
                 />
             )}

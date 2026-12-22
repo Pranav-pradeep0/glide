@@ -155,8 +155,9 @@ function Featured({ item, width, height, onPlay, onDetails }: {
                 <Text style={styles.name} numberOfLines={2}>{item.name}</Text>
                 {!!info && <Text style={[type.caption, styles.info]} numberOfLines={1}>{info}</Text>}
                 <View style={styles.buttons}>
-                    <Button label="Play" icon="play" variant="primary" size="lg" onPress={() => onPlay(item)} style={styles.flex} />
-                    <Button label="Details" size="lg" onPress={() => onDetails(item)} style={[styles.flex, styles.details]} />
+                    {/* `onPlayer`: over the dark picture they keep the dark theme's colours in light too. */}
+                    <Button label="Play" icon="play" variant="primary" size="lg" onPress={() => onPlay(item)} onPlayer style={styles.flex} />
+                    <Button label="Details" size="lg" onPress={() => onDetails(item)} onPlayer style={[styles.flex, styles.details]} />
                 </View>
             </View>
         </View>

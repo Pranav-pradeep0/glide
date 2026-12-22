@@ -497,7 +497,7 @@ function DataSaverSwitch() {
         >
             {tvFocused => {
                 const text = tvFocused ? colors.onPrimary : on ? colors.text : colors.textSecondary;
-                const track = tvFocused ? '#161618' : on ? colors.text : 'rgba(255,255,255,0.16)';
+                const track = tvFocused ? '#161618' : on ? colors.text : colors.fillStrong;
                 const icon = tvFocused ? '#FFFFFF' : on ? colors.background : colors.textTertiary;
                 return (
                     <View style={styles.right}>

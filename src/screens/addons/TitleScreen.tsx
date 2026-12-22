@@ -8,6 +8,7 @@ import { ActivityIndicator, Image, StyleSheet, Text, View, useWindowDimensions }
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useIsFocused } from '@react-navigation/native';
+import { PictureClock } from '@/components/PictureClock';
 import { useHeldHistory } from '@/hooks/useHeldHistory';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Feather from '@react-native-vector-icons/feather';
@@ -532,6 +533,7 @@ export default function TitleScreen({ navigation, route }: Props) {
                 contentContainerStyle={{ paddingBottom: metrics.space.xxl + insets.bottom + metrics.overscanY }}
                 showsVerticalScrollIndicator={false}
             />
+            <PictureClock />
             {/* Scrolled, the list ran under Back and Save (black circles on black): a fade keeps them clear. */}
             {!IS_TV && <Gradient colors={['rgba(0,0,0,0.85)', 'rgba(0,0,0,0)']} style={[styles.topFade, { height: insets.top + 72 }]} pointerEvents="none" />}
             {!IS_TV && (

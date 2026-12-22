@@ -10,6 +10,7 @@ import Feather from '@react-native-vector-icons/feather';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../hooks/useTheme';
+import { PictureClock } from '@/components/PictureClock';
 import { useThumbnail } from '@/hooks/useThumbnails';
 import { useAppStore } from '@/store/appStore';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
@@ -40,6 +41,8 @@ const highRes = (url: string) => url.replace(/_S[XY]\d+(?:_CR\d+,\d+,\d+,\d+)?.*
 export default function PlayerDetailScreen() {
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
+    // Phone: scrolled past the clock, which goes back to the theme's own colour.
+    const [pictureGone, setPictureGone] = useState(false);
     const route = useRoute<DetailRouteProp>();
     const navigation = useNavigation<NavigationProp>();
     const hapticsEnabled = useAppStore((state) => state.settings.hapticSettings.enabled);
@@ -177,6 +180,7 @@ export default function PlayerDetailScreen() {
         hapticsEnabled && { label: 'Play with haptics', icon: 'vibrate' as const, onPress: () => play({ haptics: true }) },
     ].filter(t => !!t);
     const hapticsOnly = !IS_TV && tiles.length === 1 && tiles[0].icon === 'vibrate';
+    const pictureHeight = Math.min(width * 470 / 390, 560, height);
     const credits = [
         { label: 'Director', value: director },
         { label: 'Starring', value: starring },
@@ -185,8 +189,8 @@ export default function PlayerDetailScreen() {
 
     return (
         <View style={[styles.flex, { backgroundColor: colors.background }]}>
-            <ScrollView contentContainerStyle={{ paddingBottom: metrics.space.xxl + insets.bottom }} showsVerticalScrollIndicator={false}>
-                <View style={{ height: Math.min(width * 470 / 390, 560, height), backgroundColor: colors.surfaceVariant }}>
+            <ScrollView contentContainerStyle={{ paddingBottom: metrics.space.xxl + insets.bottom }} showsVerticalScrollIndicator={false} onScroll={e => setPictureGone(e.nativeEvent.contentOffset.y > pictureHeight - insets.top)} scrollEventThrottle={100}>
+                <View style={{ height: pictureHeight, backgroundColor: colors.surfaceVariant }}>
                     {pictureImage}
                     {loader}
                     {!picture && !pictureLoading && <View style={styles.placeholder}><Feather name="film" size={48} color={colors.textTertiary} /></View>}
@@ -243,6 +247,7 @@ export default function PlayerDetailScreen() {
                     )}
                 </View>
             </ScrollView>
+            <PictureClock over={!pictureGone} />
             <IconButton
                 icon="arrow-left"
                 onPress={navigation.goBack}
