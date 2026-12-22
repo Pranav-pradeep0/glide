@@ -83,6 +83,7 @@ class FileServiceClass {
             await RNFS.mkdir(cacheDir);
         } catch (error) {
             console.error('[FileService] Failed to clean subtitle cache:', error);
+            throw error;
         }
     }
 

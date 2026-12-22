@@ -97,7 +97,7 @@ const SLIDES: SlideData[] = [
         tagline: 'Experimental features for a better viewing experience.',
         bullets: [
             // Not on TV: it costs picture quality there (docs/android-tv.md).
-            ...(IS_TV ? [] : ['Color enhancement']),
+            ...(IS_TV ? [] : ['Colour enhancement']),
             // TV has no haptics either.
             ...(IS_TV ? [] : ['Haptic movie playback']),
             'Automatic subtitle sync',

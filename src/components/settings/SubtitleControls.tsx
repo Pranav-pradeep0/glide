@@ -1,10 +1,11 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, ScrollView, Image } from 'react-native';
 import Slider from '@react-native-community/slider';
 import Animated, { SharedValue, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { SUBTITLE_FONT_FAMILY, useAppStore } from '@/store/appStore';
+import { create } from 'zustand';
 import { SUBTITLE_COLORS } from '@/utils/constants';
-import { Chip, ListGroup, ListRow, Touchable, useUiTheme } from '@/components/ui';
+import { Chip, ListGroup, ListRow, showDialog, Touchable, useUiTheme } from '@/components/ui';
 import { TvStepper } from '@/components/ui/TvStepper';
 import { metrics, type } from '@/theme/theme';
 import { AppSettings } from '@/types';
@@ -31,18 +32,42 @@ const SUBTITLE_STYLES = [
 // ---------------------------------------------------------------------------
 // Rows the kit does not cover: a slider with its label, and a row of chips.
 
-type SliderProps = React.ComponentProps<typeof Slider>;
-
-export function SliderRow({ title, valueText, caption, tvStep, onPlayer, ...slider }: SliderProps & {
+/**
+ * A slider with its label. While the thumb drags only this row re-renders (label, and `onDrag`
+ * for a live preview); the value is saved on release, or on the way out if the screen closes
+ * first. TV steps and accessibility nudges have no release, so each one saves.
+ */
+export function SliderRow({ title, format, caption, value, onCommit, onDrag, minimumValue, maximumValue, step, tvStep, onPlayer }: {
     title: string;
-    valueText?: string;
+    value: number;
+    format: (value: number) => string;
+    onCommit: (value: number) => void;
+    onDrag?: (value: number) => void;
+    minimumValue: number;
+    maximumValue: number;
+    step?: number;
     caption?: string;
     /** TV step where the slider has none (continuous). */
     tvStep?: number;
     onPlayer?: boolean;
 }) {
     const { colors } = useUiTheme(onPlayer);
-    const { minimumValue = 0, maximumValue = 1, step, value = minimumValue, onValueChange, onSlidingComplete } = slider;
+    // The slider's own `value` holds at `start` while dragging, so nothing pulls the thumb back.
+    const [drag, setDrag] = React.useState<{ start: number; now: number } | null>(null);
+    const sliding = useRef(false);
+    const unsaved = useRef<number | null>(null);
+    const commitRef = useRef(onCommit);
+    commitRef.current = onCommit;
+    useEffect(() => () => {
+        if (unsaved.current !== null) { commitRef.current(unsaved.current); }
+    }, []);
+    const shown = drag?.now ?? value;
+    const move = (v: number) => {
+        onDrag?.(v);
+        if (!sliding.current) { onCommit(v); return; }
+        unsaved.current = v;
+        setDrag(d => d && { ...d, now: v });
+    };
     return (
         <View style={styles.block}>
             <View style={styles.blockHeader}>
@@ -53,18 +78,15 @@ export function SliderRow({ title, valueText, caption, tvStep, onPlayer, ...slid
                 {/* TV: the D-pad can't drag a slider, so the value gets − and + buttons instead. */}
                 {IS_TV ? (
                     <TvStepper
-                        value={value}
+                        value={shown}
                         min={minimumValue}
                         max={maximumValue}
                         step={tvStep ?? step ?? 1}
-                        format={() => valueText ?? String(value)}
-                        onChange={v => {
-                            onValueChange?.(v);
-                            onSlidingComplete?.(v);
-                        }}
+                        format={format}
+                        onChange={move}
                         accessibilityLabel={title}
                     />
-                ) : !!valueText && <Text style={[type.body, styles.tnum, { color: colors.textSecondary }]}>{valueText}</Text>}
+                ) : <Text style={[type.body, styles.tnum, { color: colors.textSecondary }]}>{format(shown)}</Text>}
             </View>
             {!IS_TV && <Slider
                 style={styles.slider}
@@ -72,7 +94,19 @@ export function SliderRow({ title, valueText, caption, tvStep, onPlayer, ...slid
                 minimumTrackTintColor={colors.primary}
                 maximumTrackTintColor={colors.fillStrong}
                 thumbTintColor={colors.primary}
-                {...slider}
+                minimumValue={minimumValue}
+                maximumValue={maximumValue}
+                step={step}
+                value={drag?.start ?? value}
+                onSlidingStart={v => { sliding.current = true; setDrag({ start: v, now: v }); }}
+                onValueChange={move}
+                onSlidingComplete={v => {
+                    sliding.current = false;
+                    unsaved.current = null;
+                    onDrag?.(v);
+                    onCommit(v);
+                    setDrag(null);
+                }}
             />}
         </View>
     );
@@ -88,31 +122,11 @@ export function ChipRow({ title, children, onPlayer }: { title: string; children
     );
 }
 
-// Local state so dragging only re-renders this slider; the preview follows via the shared value.
-const FontSizeSliderControl = React.memo(({ fontSizeSV, onFinalChange, onPlayer }: {
-    fontSizeSV: SharedValue<number>;
-    onFinalChange: (size: number) => void;
-    onPlayer?: boolean;
-}) => {
-    const [displaySize, setDisplaySize] = React.useState(fontSizeSV.value);
-    return (
-        <SliderRow
-            onPlayer={onPlayer}
-            title="Size"
-            caption={IS_TV ? undefined : 'Pinch subtitles in the player to resize'}
-            valueText={`${Math.round(displaySize)} px`}
-            minimumValue={12}
-            maximumValue={40}
-            tvStep={2}
-            value={displaySize}
-            onValueChange={(val) => {
-                fontSizeSV.value = val;
-                setDisplaySize(val);
-            }}
-            onSlidingComplete={(val) => onFinalChange(Math.round(val))}
-        />
-    );
-});
+/**
+ * The style values under a dragging slider, not saved yet: only the sample reads them, so it
+ * follows the finger without the screen re-rendering or the store being written.
+ */
+const useSubtitleDraft = create<Partial<AppSettings>>(() => ({}));
 
 /** The size as a shared value (what the sample follows while the slider drags), kept in step with the saved one. */
 export function useFontSizeSV(saved: number) {
@@ -133,7 +147,7 @@ function toRgba(hex: string, opacity: number) {
  * k = frameW / playerW (1 in the editor, less in the Settings card). Only the slider's shared
  * value moves while dragging.
  */
-export const SubtitleSample = React.memo(({ fontSizeSV, settings, frameW, playerW, playerH, fill }: {
+export const SubtitleSample = React.memo(({ fontSizeSV, settings: saved, frameW, playerW, playerH, fill }: {
     /** The editor: the still covers (crops) the whole frame instead of fitting inside it. */
     fill?: boolean;
     fontSizeSV: SharedValue<number>;
@@ -142,6 +156,8 @@ export const SubtitleSample = React.memo(({ fontSizeSV, settings, frameW, player
     playerW: number;
     playerH: number;
 }) => {
+    const draft = useSubtitleDraft();
+    const settings = { ...saved, ...draft };
     const g = subtitlePreviewGeometry(playerW, playerH, frameW, settings.subtitlePositionLandscape);
 
     // The scale lives in a shared value so the UI thread always has the measured one (before the
@@ -216,8 +232,22 @@ export const SubtitleControls = React.memo(({ fontSizeSV, onPlayer }: {
     const settings = useAppStore((state) => state.settings);
     const updateSettings = useAppStore((state) => state.updateSettings);
     const resetSubtitleSettings = useAppStore((state) => state.resetSubtitleSettings);
-    // Stable, so the memoised slider skips this component's re-renders.
-    const setSubtitleFontSize = useCallback((subtitleFontSize: number) => updateSettings({ subtitleFontSize }), [updateSettings]);
+    const preview = useCallback((patch: Partial<AppSettings>) => useSubtitleDraft.setState(patch), []);
+    const save = useCallback((patch: Partial<AppSettings>) => {
+        updateSettings(patch);
+        useSubtitleDraft.setState({}, true);
+    }, [updateSettings]);
+
+    function confirmReset() {
+        showDialog(
+            'Reset subtitle appearance',
+            'This will reset subtitle appearance to default. Continue?',
+            [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Reset', style: 'destructive', onPress: resetSubtitleSettings },
+            ]
+        );
+    }
 
     function selectSubtitleStyle(key: typeof SUBTITLE_STYLES[number]['key']) {
         if (key === 'box') {
@@ -250,16 +280,28 @@ export const SubtitleControls = React.memo(({ fontSizeSV, onPlayer }: {
                     ))}
                 </View>
             </ChipRow>
-            <FontSizeSliderControl fontSizeSV={fontSizeSV} onFinalChange={setSubtitleFontSize} onPlayer={onPlayer} />
+            <SliderRow
+                onPlayer={onPlayer}
+                title="Size"
+                caption={IS_TV ? undefined : 'Pinch subtitles in the player to resize'}
+                format={size => `${Math.round(size)} px`}
+                minimumValue={12}
+                maximumValue={40}
+                tvStep={2}
+                value={settings.subtitleFontSize}
+                onDrag={size => { fontSizeSV.value = size; }}
+                onCommit={size => save({ subtitleFontSize: Math.round(size) })}
+            />
             <SliderRow
                 onPlayer={onPlayer}
                 title="Weight"
-                valueText={String(Math.round(settings.subtitleFontWeight))}
+                format={weight => String(Math.round(weight))}
                 minimumValue={300}
                 maximumValue={900}
                 step={100}
                 value={settings.subtitleFontWeight}
-                onValueChange={subtitleFontWeight => updateSettings({ subtitleFontWeight })}
+                onDrag={subtitleFontWeight => preview({ subtitleFontWeight })}
+                onCommit={subtitleFontWeight => save({ subtitleFontWeight })}
             />
             <ChipRow title="Colour" onPlayer={onPlayer}>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.swatchRow}>
@@ -302,24 +344,26 @@ export const SubtitleControls = React.memo(({ fontSizeSV, onPlayer }: {
                 <SliderRow
                     onPlayer={onPlayer}
                     title="Outline width"
-                    valueText={settings.subtitleOutlineWidth.toFixed(1)}
+                    format={width => width.toFixed(1)}
                     minimumValue={0.5}
                     maximumValue={6}
                     tvStep={0.5}
                     value={settings.subtitleOutlineWidth}
-                    onValueChange={subtitleOutlineWidth => updateSettings({ subtitleOutlineWidth })}
+                    onDrag={subtitleOutlineWidth => preview({ subtitleOutlineWidth })}
+                    onCommit={subtitleOutlineWidth => save({ subtitleOutlineWidth })}
                 />
             )}
             {settings.subtitleBackgroundColor !== 'transparent' && (
                 <SliderRow
                     onPlayer={onPlayer}
                     title="Background opacity"
-                    valueText={`${Math.round(settings.subtitleBackgroundOpacity * 100)}%`}
+                    format={opacity => `${Math.round(opacity * 100)}%`}
                     minimumValue={0}
                     maximumValue={1}
                     tvStep={0.1}
                     value={settings.subtitleBackgroundOpacity}
-                    onValueChange={subtitleBackgroundOpacity => updateSettings({ subtitleBackgroundOpacity })}
+                    onDrag={subtitleBackgroundOpacity => preview({ subtitleBackgroundOpacity })}
+                    onCommit={subtitleBackgroundOpacity => save({ subtitleBackgroundOpacity })}
                 />
             )}
             <ListRow
@@ -327,7 +371,7 @@ export const SubtitleControls = React.memo(({ fontSizeSV, onPlayer }: {
                 icon="rotate-ccw"
                 title={RESET_LABEL}
                 caption="Subtitle appearance"
-                onPress={resetSubtitleSettings}
+                onPress={confirmReset}
             />
         </ListGroup>
     );

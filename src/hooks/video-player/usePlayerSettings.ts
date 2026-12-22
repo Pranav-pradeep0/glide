@@ -222,8 +222,8 @@ export function usePlayerSettings(options: UsePlayerSettingsOptions = {}): UsePl
         setSettings(prev => {
             const newValue = !prev.videoEnhancement;
             const message = newValue
-                ? 'Color Enhancement Enabled'
-                : 'Color Enhancement Disabled';
+                ? 'Colour enhancement enabled'
+                : 'Colour enhancement disabled';
 
             showToast?.(message);
 

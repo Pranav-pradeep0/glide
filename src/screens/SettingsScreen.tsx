@@ -27,6 +27,7 @@ import { useLessMotion } from '@/hooks/useLessMotion';
 import { LicencesSheet } from '@/components/LicencesSheet';
 import { SliderRow, ChipRow, SubtitleControls, SubtitleSample, RESET_LABEL, useFontSizeSV } from '@/components/settings/SubtitleControls';
 import { Chip, focusColors, groupItemStyle, IconButton, ListGroup, ListRow, SectionLabel, Segmented, Sheet, showDialog, showSnackbar, Touchable } from '@/components/ui';
+import { useSideLine } from '@/components/LineTabs';
 import { metrics, type } from '@/theme/theme';
 import { AppSettings, ShakeAction, ThemeMode } from '../types';
 import pkg from '../../package.json';
@@ -110,32 +111,29 @@ interface Section { key: string; title: string; body: React.ReactNode }
  * TV: one name in the section list. Memoised with stable callbacks, so a focus move re-renders only
  * the row that gains the "chosen" state and the one that loses it. Focus chooses (no picture loads).
  */
-const SectionRow = React.memo(function SectionRow({ id, title, chosen, preferFocus, onChoose }: {
+const SectionRow = React.memo(function SectionRow({ id, title, chosen, preferFocus, onChoose, onHeld }: {
     id: string;
     title: string;
     chosen: boolean;
     preferFocus: boolean;
     onChoose: (id: string) => void;
+    /** The remote came onto it or left it, for the line beside it. */
+    onHeld: (id: string, on: boolean) => void;
 }) {
     const { colors } = useTheme();
     return (
         <Touchable
+            tvFocus="none"
+            scaleTo={1}
             onPress={() => onChoose(id)}
-            onFocus={() => onChoose(id)}
+            onFocus={() => { onHeld(id, true); onChoose(id); }}
+            onBlur={() => onHeld(id, false)}
             preferFocus={preferFocus}
             accessibilityLabel={title}
             accessibilityState={{ selected: chosen }}
-            // Touchable's TV focus fill (white) replaces this grey while the row has focus.
-            style={[styles.tvSection, chosen && { backgroundColor: colors.stripChosen }]}
+            style={styles.tvSection}
         >
-            {tvFocused => (
-                <Text
-                    style={[type.row, chosen && styles.bold, { color: tvFocused ? colors.onPrimary : chosen ? colors.text : colors.textSecondary }]}
-                    numberOfLines={1}
-                >
-                    {title}
-                </Text>
-            )}
+            <Text style={[type.row, styles.tvSectionText, { color: chosen ? colors.text : colors.textSecondary }]} numberOfLines={1}>{title}</Text>
         </Touchable>
     );
 });
@@ -199,8 +197,12 @@ export default function SettingsScreen() {
                     text: 'Clear',
                     style: 'destructive',
                     onPress: async () => {
-                        await FileService.cleanSubtitleCache();
-                        showSnackbar({ text: 'Subtitle cache cleared', tone: 'confirm' });
+                        try {
+                            await FileService.cleanSubtitleCache();
+                            showSnackbar({ text: 'Subtitle cache cleared', tone: 'confirm' });
+                        } catch {
+                            showSnackbar({ text: "Couldn't clear the subtitle cache", tone: 'reject' });
+                        }
                     },
                 },
             ]
@@ -345,12 +347,12 @@ export default function SettingsScreen() {
                 />
                 <SliderRow
                     title="Seek by"
-                    valueText={`${settings.seekDuration} s`}
+                    format={seconds => `${seconds} s`}
                     minimumValue={5}
                     maximumValue={60}
                     step={5}
                     value={settings.seekDuration}
-                    onValueChange={seekDuration => updateSettings({ seekDuration })}
+                    onCommit={seekDuration => updateSettings({ seekDuration })}
                 />
                 <ListRow
                     icon="volume-2"
@@ -445,12 +447,12 @@ export default function SettingsScreen() {
                 <SliderRow
                     title="Shake strength"
                     caption="How hard to shake before it counts"
-                    valueText={`${settings.shakeThreshold.toFixed(1)} g`}
+                    format={g => `${g.toFixed(1)} g`}
                     minimumValue={0.8}
                     maximumValue={4.0}
                     step={0.1}
                     value={settings.shakeThreshold}
-                    onValueChange={shakeThreshold => updateSettings({ shakeThreshold })}
+                    onCommit={shakeThreshold => updateSettings({ shakeThreshold })}
                 />
                 <ListRow
                     icon="smartphone"
@@ -494,12 +496,12 @@ export default function SettingsScreen() {
                 {hapticSettings.enabled && (
                     <SliderRow
                         title="Strength"
-                        valueText={`${Math.round(hapticSettings.strength * 100)}%`}
+                        format={strength => `${Math.round(strength * 100)}%`}
                         minimumValue={HAPTIC_STRENGTH_MIN}
                         maximumValue={1}
                         step={0.05}
                         value={hapticSettings.strength}
-                        onValueChange={setHapticStrength}
+                        onCommit={setHapticStrength}
                     />
                 )}
             </ListGroup>
@@ -655,6 +657,7 @@ export default function SettingsScreen() {
     const currentRowRef = useRef<HostInstance>(null);
     const bodyRef = useRef<ScrollViewInstance>(null);
     const firstFocus = useRef(true);
+    const sideLine = useSideLine(current.key);
     useTvFocusGroup(listRef, currentRowRef, { enterFrom: ['left', 'right'], trap: ['up', 'down'] }, current.key);
     React.useEffect(() => { firstFocus.current = false; }, []);
     React.useEffect(() => { bodyRef.current?.scrollTo({ y: 0, animated: false }); }, [current.key]);
@@ -676,14 +679,19 @@ export default function SettingsScreen() {
                 <View nativeID="tv-light" style={[styles.tvRow, { paddingTop: insets.top + metrics.space.lg + metrics.overscanY }]}>
                     <View ref={listRef} collapsable={false} style={styles.tvList}>
                         <Text style={[type.title, styles.tvTitle, { color: colors.text }]} accessibilityRole="header">Settings</Text>
+                        {sideLine.line}
                         {sections.map((s, i) => (
-                            <View key={s.key} ref={s.key === current.key ? currentRowRef : undefined} collapsable={false}>
+                            <View
+                                key={s.key} ref={s.key === current.key ? currentRowRef : undefined} collapsable={false}
+                                onLayout={e => sideLine.place(s.key, e.nativeEvent.layout.y, e.nativeEvent.layout.height)}
+                            >
                                 <SectionRow
                                     id={s.key}
                                     title={s.title}
                                     chosen={s.key === current.key}
                                     preferFocus={i === 0 && firstFocus.current}
                                     onChoose={setActive}
+                                    onHeld={sideLine.held}
                                 />
                             </View>
                         ))}
@@ -923,8 +931,8 @@ const styles = StyleSheet.create({
     tvList: { width: 260, gap: metrics.space.xs },
     tvTitle: { marginBottom: metrics.space.md },
     tvBody: { paddingLeft: 32, paddingTop: 0 },
-    tvSection: { height: 48, paddingHorizontal: 18, borderRadius: metrics.radius.md, justifyContent: 'center' },
-    bold: { fontWeight: '700' },
+    tvSection: { height: 48, paddingHorizontal: 18, justifyContent: 'center' },
+    tvSectionText: { fontWeight: '600' },
     swatchRow: { gap: metrics.space.xs },
     swatchRing: {
         width: metrics.touch,
