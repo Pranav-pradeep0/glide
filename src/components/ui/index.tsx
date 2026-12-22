@@ -145,6 +145,15 @@ const TvWindowContext = React.createContext(false);
 const TV_WINDOW = IS_TV ? { autoFocus: true, trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true } : undefined;
 
 /**
+ * TV: a picture in a row, with only what one needs: native draws its focus look (TvRemoteModule.look), so a
+ * move along the row redraws nothing here. Touchable re-rendered both posters of a move (~30 ms each).
+ */
+export function TvPicture({ style, ...rest }: Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyle> }) {
+    const inRow = useContext(PictureRowContext);
+    return <Pressable accessibilityRole="button" {...rest} nativeID={inRow ? 'tv-pic-dim' : 'tv-pic'} style={style} />;
+}
+
+/**
  * The one pressable. Long-press gets the system long-press haptic. A button to TalkBack unless told otherwise.
  *
  * D-pad and keyboard: Android focuses it and OK / Enter clicks it (onPress). On a TV, off the
@@ -156,7 +165,7 @@ export function Touchable({
     style, children, scaleTo = motion.pressScale, stateLayer = false, focusRingInside = stateLayer, preferFocus, tvFocus = 'fill', onPlayer,
     onPressIn, onPressOut, onLongPress, onFocus, onBlur, disabled, accessibilityRole = 'button', ref, ...rest
 }: TouchableProps) {
-    const { colors } = useUiTheme(onPlayer);
+    const { colors, dark } = useUiTheme(onPlayer);
     // The ring as before on phones (keyboard focus). TV, the player included: the white fill.
     const ring = !IS_TV;
     const mode = ring ? undefined : tvFocus;
@@ -231,7 +240,7 @@ export function Touchable({
             {...rest}
             {...(startsWindow && { hasTVPreferredFocus: wantsFocus })}
             ref={setRef}
-            nativeID={rest.nativeID ?? (tvPic ? (inRow ? 'tv-pic-dim' : 'tv-pic') : tvRow ? 'tv-row' : undefined)}
+            nativeID={rest.nativeID ?? (tvPic ? (inRow ? 'tv-pic-dim' : 'tv-pic') : tvRow ? (dark ? 'tv-row' : 'tv-row-day') : undefined)}
             // Foreground, so it draws over the row's own fill and art. Its mask is a rectangle;
             // overflow hidden clips it (and the content) to the borderRadius.
             android_ripple={ripple ? { color: colors.pressed, foreground: true } : undefined}

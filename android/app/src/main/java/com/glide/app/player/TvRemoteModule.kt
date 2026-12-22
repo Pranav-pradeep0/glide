@@ -159,6 +159,10 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private var moving = false
         /** When the last focus event went to JS, 0 once JS drew it ([focusDrawn]): repeats are dropped meanwhile. */
         @Volatile private var jsBehindSince = 0L
+        /** Held key: the shortest time between two moves (repeats come every ~50 ms, so about 100), when the last was, and how long it took. */
+        private const val BEAT_MS = 90L
+        private var movedAt = 0L
+        private var beat = BEAT_MS
         /**
          * A key has reached the player since it opened. Before that, what has focus is only
          * Android's first pick (the back arrow), not something the viewer chose to come back to.
@@ -406,7 +410,11 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         fun dispatch(activity: Activity, event: KeyEvent): Boolean {
             // TV only (watched is empty on phones). Held key: a repeat that can't keep up is dropped, so the focus never queues behind the screen.
             if (watched.isNotEmpty() && mode == OFF && event.action == KeyEvent.ACTION_DOWN && DIRECTIONS.containsKey(event.keyCode)) {
-                if (event.repeatCount > 0 && (moving || (jsBehindSince != 0L && SystemClock.uptimeMillis() - jsBehindSince < 400))) return true
+                val now = SystemClock.uptimeMillis()
+                // And no sooner than a steady beat after the last one: as fast as each move allowed, they came 30-160 ms apart.
+                if (event.repeatCount > 0 && (moving || now - movedAt < BEAT_MS || (jsBehindSince != 0L && now - jsBehindSince < 400))) return true
+                beat = if (event.repeatCount > 0) (now - movedAt).coerceIn(BEAT_MS, 2 * BEAT_MS) else BEAT_MS
+                movedAt = now
                 moving = true
                 android.view.Choreographer.getInstance().postFrameCallback { moving = false }
             }
@@ -646,13 +654,36 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             val left = offsetIn(scroller, view, horizontal = true) ?: return
             val max = ((scroller.getChildAt(0)?.width ?: 0) - scroller.width).coerceAtLeast(0)
             val x = (left + view.width / 2 - scroller.width / 2).coerceIn(0, max)
-            // A held key (repeats about 20 times a second): a step per repeat, with the focus. A glide
-            // restarted on every repeat starts fast and slows each time, which stutters.
+            // A held key: at an even speed, taking as long as the last step did, so the row never stops
+            // between steps. A glide restarted on every repeat starts fast and slows each time, which stutters.
+            roll = null
             when {
+                !smooth && android.animation.ValueAnimator.areAnimatorsEnabled() -> roll(scroller, x)
                 !smooth -> scroller.scrollTo(x, 0)
                 scroller is ReactHorizontalScrollView -> scroller.reactSmoothScrollTo(x, 0)
                 else -> scroller.smoothScrollTo(x, 0)
             }
+        }
+
+        /** The even roll under way; replaced by the next step's, null once a normal glide takes over. */
+        private var roll: android.view.Choreographer.FrameCallback? = null
+
+        /** By the frame clock, not an animator: the system's animation scale would end it before the next step. */
+        private fun roll(scroller: HorizontalScrollView, to: Int) {
+            (scroller as? ReactHorizontalScrollView)?.getFlingAnimator()?.cancel()
+            val from = scroller.scrollX
+            val ms = beat * 1.1f
+            var start = 0L
+            roll = object : android.view.Choreographer.FrameCallback {
+                override fun doFrame(nanos: Long) {
+                    if (roll !== this) return
+                    if (start == 0L) start = nanos
+                    // From the first frame on: one frame's way already, or each step would begin with a still one.
+                    val part = ((nanos - start) / 1e6f + 16f) / ms
+                    scroller.scrollTo(if (part >= 1f) to else (from + (to - from) * part).toInt(), 0)
+                    if (part < 1f) android.view.Choreographer.getInstance().postFrameCallback(this) else roll = null
+                }
+            }.also { android.view.Choreographer.getInstance().postFrameCallback(it) }
         }
 
         /**
@@ -731,12 +762,12 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
 
         /**
          * Native focus look, drawn in the frame focus moves (JS can be busy for 100s of ms). A view opts in by
-         * nativeID: "tv-pic" grows 12%, "tv-row" turns white with black text (inverted). Only looks, never moves focus.
+         * nativeID: "tv-pic" grows 12%, "tv-row" turns white with black text (inverted), "tv-row-day" (light theme) near-black with white text. Only looks, never moves focus.
          */
         private fun look(v: View?, on: Boolean) {
             when (v?.getTag(com.facebook.react.R.id.view_tag_native_id)) {
                 "tv-pic", "tv-pic-dim" -> { val s = if (on) 1.12f else 1f; v.animate().cancel(); v.animate().scaleX(s).scaleY(s).setDuration(120).start() }
-                "tv-row" -> {
+                "tv-row", "tv-row-day" -> {
                     // Settings ("tv-light" above it): the ripple's focus tint plus a small grow. Coloured switches
                     // would flip colour inverted.
                     if (generateSequence(v.parent) { it.parent }.any { (it as? View)?.getTag(com.facebook.react.R.id.view_tag_native_id) == "tv-light" }) {
@@ -747,10 +778,11 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                         val r = 12 * v.resources.displayMetrics.density
                         val d = backings.getOrPut(v) {
                             android.graphics.drawable.ShapeDrawable(android.graphics.drawable.shapes.RoundRectShape(FloatArray(8) { r }, null, null)).apply {
-                                paint.color = android.graphics.Color.BLACK
                                 paint.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OVER)
                             }
                         }
+                        // Under the content, then inverted with it: black becomes white, the light theme's near-white near-black.
+                        d.paint.color = if (v.getTag(com.facebook.react.R.id.view_tag_native_id) == "tv-row") android.graphics.Color.BLACK else 0xFFEBEBEB.toInt()
                         d.setBounds(0, 0, v.width, v.height)
                         v.overlay.add(d)
                     } else backings[v]?.let { v.overlay.remove(it) }
@@ -763,7 +795,19 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         }
 
         /** Black layers over row pictures (alpha 0 when not darkened), drawn in the view's overlay: no extra layer. */
-        private val dims = java.util.WeakHashMap<View, android.graphics.drawable.ColorDrawable>()
+        private val dims = java.util.WeakHashMap<View, android.graphics.drawable.GradientDrawable>()
+
+        /** The corners React Native rounds a card by (px): its own, else its picture's (the first child). */
+        private fun cornersOf(v: View): Float {
+            var at: View? = v
+            while (at != null) {
+                val r = com.facebook.react.uimanager.BackgroundStyleApplicator
+                    .getBorderRadius(at, com.facebook.react.uimanager.style.BorderRadiusProp.BORDER_RADIUS)?.resolve(at.width.toFloat())
+                if (r != null && r > 0f) return r * v.resources.displayMetrics.density
+                at = (at as? android.view.ViewGroup)?.getChildAt(0)
+            }
+            return 0f
+        }
         private fun isPic(v: View?) = v?.getTag(com.facebook.react.R.id.view_tag_native_id).let { it == "tv-pic" || it == "tv-pic-dim" }
 
         /**
@@ -775,7 +819,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             fun walk(v: View) {
                 if (v.visibility != View.VISIBLE) return
                 if (v.getTag(com.facebook.react.R.id.view_tag_native_id) == "tv-pic-dim") {
-                    val d = dims.getOrPut(v) { android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK).also { it.alpha = 0; v.overlay.add(it) } }
+                    val d = dims.getOrPut(v) { android.graphics.drawable.GradientDrawable().also { it.setColor(android.graphics.Color.BLACK); it.alpha = 0; v.overlay.add(it) } }
+                    // Rounded as the card is: a square shade showed its corners over the picture behind the row.
+                    d.cornerRadius = cornersOf(v)
                     d.setBounds(0, 0, v.width, v.height)
                     val to = if (on && v !== now) 148 else 0
                     if (d.alpha != to) android.animation.ObjectAnimator.ofInt(d, "alpha", to).setDuration(150).start()

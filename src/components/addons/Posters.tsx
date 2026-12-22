@@ -5,7 +5,7 @@ import Animated from 'react-native-reanimated';
 import { FlashList } from '@shopify/flash-list';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { Button, IconButton, PictureRow, Touchable } from '@/components/ui';
+import { Button, IconButton, PictureRow, Touchable, TvPicture } from '@/components/ui';
 import { Bones, usePulseStyle } from '@/components/Skeleton';
 import { useTheme } from '@/hooks/useTheme';
 import { TILE_RATIO } from '@/services/addons/discover';
@@ -56,16 +56,15 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
     const [failed, setFailed] = useState(false);
     const loadStart = useRef(0);
     const picture = !failed && item.poster;
-    return (
-        <Touchable
-            onPress={() => onPress(item)}
-            onFocus={() => onFocusItem?.(item)}
-            accessibilityLabel={item.name}
-            accessibilityHint={item.releaseInfo}
-            tvFocus="picture"
-            style={[styles.card, width !== undefined && { width }]}
-        >
-            {tvFocused => (<>
+    const card = {
+        onPress: () => onPress(item),
+        onFocus: () => onFocusItem?.(item),
+        accessibilityLabel: item.name,
+        accessibilityHint: item.releaseInfo,
+        style: [styles.card, width !== undefined && { width }],
+    };
+    const content = (tvFocused: boolean) => (
+        <>
             <View style={[styles.tile, { aspectRatio: 1 / TILE_RATIO[shape], backgroundColor: colors.surfaceVariant }]}>
                 {picture ? (
                     <Image
@@ -91,9 +90,10 @@ export const PosterCard = React.memo(function Poster({ item, shape, width, onPre
                     <Text style={[type.caption, { color: colors.textSecondary }]} numberOfLines={1}>{item.releaseInfo ?? ' '}</Text>
                 </View>
             )}
-            </>)}
-        </Touchable>
+        </>
     );
+    // Only a name under the picture changes with the focus (bold).
+    return IS_TV && bare ? <TvPicture {...card}>{content(false)}</TvPicture> : <Touchable {...card} tvFocus="picture">{content}</Touchable>;
 });
 
 /** Title, addon name and an optional "See all" over a row. */
@@ -117,10 +117,12 @@ export function RowHeader({ title, addon, onSeeAll }: { title: string; addon?: s
 const rowHeight = (shape: PosterShape, bare?: boolean) => tileWidth(shape) * TILE_RATIO[shape] + (bare ? 0 : metrics.space.sm + TEXT_H) + FOCUS_ROOM * 2;
 
 /** A lazy horizontal row of posters (7.5: only the tiles near the screen are drawn). */
-export function PosterRow({ items, shape, onPress, onFocusItem, bare, onEndReached }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem' | 'bare'> & {
+export function PosterRow({ items, shape, onPress, onFocusItem, bare, onEndReached, hasMore }: Pick<PosterProps, 'shape' | 'onPress' | 'onFocusItem' | 'bare'> & {
     items: MetaPreview[];
     /** Near the row's end: load its next page. */
     onEndReached?: () => void;
+    /** TV: another page may come: grey tiles stand after the last poster. */
+    hasMore?: boolean;
 }) {
     const width = tileWidth(shape);
     const rowRef = useRef<React.ComponentRef<typeof View>>(null);
@@ -131,7 +133,7 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare, onEndReach
             {IS_TV ? (
                 <TvPosters
                     key={items[0] && `${items[0].type}/${items[0].id}`}
-                    items={items} shape={shape} onPress={onPress} onFocusItem={onFocusItem} bare={bare} onEndReached={onEndReached}
+                    items={items} shape={shape} onPress={onPress} onFocusItem={onFocusItem} bare={bare} onEndReached={onEndReached} hasMore={hasMore}
                 />
             ) : (
             <FlashList
@@ -158,9 +160,10 @@ export function PosterRow({ items, shape, onPress, onFocusItem, bare, onEndReach
 /**
  * TV: the row's posters in a plain scroll view, only those near the focused one ([rowWindow]). FlashList
  * redrew itself on every scroll step (66-102 ms each, ~6 a second, 2026-12-19), so a held Left / Right
- * moved unevenly; here scrolling draws nothing, and the window moves once every few posters.
+ * moved unevenly; here scrolling draws nothing, and each move adds one poster and drops one.
  */
-function TvPosters({ items, shape, onPress, onFocusItem, bare, onEndReached }: React.ComponentProps<typeof PosterRow>) {
+function TvPosters({ items, shape, onPress, onFocusItem, bare, onEndReached, hasMore }: React.ComponentProps<typeof PosterRow>) {
+    const { colors } = useTheme();
     const width = tileWidth(shape);
     const step = width + GAP;
     const [at, setAt] = useState(0);
@@ -169,10 +172,13 @@ function TvPosters({ items, shape, onPress, onFocusItem, bare, onEndReached }: R
     const focusItem = useCallback((item: MetaPreview) => {
         latest.current.onFocusItem?.(item);
         const i = latest.current.items.indexOf(item);
-        if (i >= 0) { setAt(rowWindow.anchor(i)); }
+        if (i >= 0) { setAt(i); }
+        // On each move near the end, so a page that failed is asked for again (one at a time: the page's pager).
+        if (rowWindow.nearEnd(i, latest.current.items.length)) { latest.current.onEndReached?.(); }
     }, []);
-    const { from, to, nearEnd } = rowWindow.around(at, items.length);
-    useEffect(() => { if (nearEnd) { latest.current.onEndReached?.(); } }, [nearEnd, items.length]);
+    const { from, to } = rowWindow.around(at, items.length);
+    // A row too short to fill the screen asks at once; after a page came, again if the end is still near.
+    useEffect(() => { if (to === items.length || (at > 0 && rowWindow.nearEnd(at, items.length))) { latest.current.onEndReached?.(); } }, [items.length]); // eslint-disable-line react-hooks/exhaustive-deps
     return (
         <ScrollView
             horizontal
@@ -187,10 +193,15 @@ function TvPosters({ items, shape, onPress, onFocusItem, bare, onEndReached }: R
                 <PosterCard key={`${item.type}/${item.id}`} item={item} shape={shape} width={width} onPress={onPress} onFocusItem={focusItem} bare={bare} />
             ))}
             {to < items.length && <View key="after" style={{ width: (items.length - to) * step - GAP }} />}
+            {hasMore && to === items.length && Array.from({ length: PLACEHOLDERS }, (_, i) => (
+                <View key={`more${i}`} style={[styles.tile, { width, aspectRatio: 1 / TILE_RATIO[shape], backgroundColor: colors.fillStrong }]} />
+            ))}
         </ScrollView>
     );
 }
 
+/** Grey tiles after a row's last poster while more can come: about half a TV screen. */
+const PLACEHOLDERS = 4;
 const Gap = () => <View style={{ width: GAP }} />;
 /** TV: how far (dp) a list draws past the screen; every tile drawn is a picture decoded in 1 GB. */
 export const DRAW_AHEAD = 400;

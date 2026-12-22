@@ -1,6 +1,6 @@
 // See all (docs/addons.md S4b): one row as a grid, genre chips, endless paging (5.4).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -147,9 +147,10 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
                             </View>
                         )}
                         onEndReached={paged.loading || paged.ended || paged.error ? undefined : more}
-                        onEndReachedThreshold={1}
+                        // Two screens ahead, so a quick scroll rarely meets the end.
+                        onEndReachedThreshold={2}
                         ListFooterComponent={paged.error ? <RowError onRetry={retry} />
-                            : paged.loading ? <Loader fullScreen={false} /> : null}
+                            : paged.loading ? <GridBones shape={shape} lines={1} /> : null}
                         contentContainerStyle={[styles.grid, { paddingBottom: metrics.space.xxl + insets.bottom + metrics.overscanY }]}
                         showsVerticalScrollIndicator={false}
                     />
@@ -160,22 +161,29 @@ export default function CatalogScreen({ navigation, route }: NativeStackScreenPr
 
 /** Three rows of grey posters with their name and year lines, laid out as the grid. */
 function GridSkeleton({ shape }: { shape: PosterShape }) {
+    return (
+        <View style={[styles.flex, styles.skeleton]} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
+            <GridBones shape={shape} lines={3} style={styles.grid} />
+        </View>
+    );
+}
+
+/** Lines of grey posters: the whole grid at first, one line under it while the next page loads. */
+function GridBones({ shape, lines, style }: { shape: PosterShape; lines: number; style?: StyleProp<ViewStyle> }) {
     const { colors } = useTheme();
     const bone = { backgroundColor: colors.fillStrong };
     return (
-        <View style={[styles.flex, styles.skeleton]} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
-            <Bones style={[styles.grid, styles.skeletonGrid]}>
-                {Array.from({ length: COLUMNS * 3 }, (_, i) => (
-                    <View key={i} style={[styles.cell, styles.skeletonCell]}>
-                        <View style={[styles.tile, { aspectRatio: 1 / TILE_RATIO[shape] }, bone]} />
-                        <View>
-                            <View style={[styles.name, bone]} />
-                            <View style={[styles.year, bone]} />
-                        </View>
+        <Bones style={[style, styles.skeletonGrid]}>
+            {Array.from({ length: COLUMNS * lines }, (_, i) => (
+                <View key={i} style={[styles.cell, styles.skeletonCell]}>
+                    <View style={[styles.tile, { aspectRatio: 1 / TILE_RATIO[shape] }, bone]} />
+                    <View>
+                        <View style={[styles.name, bone]} />
+                        <View style={[styles.year, bone]} />
                     </View>
-                ))}
-            </Bones>
-        </View>
+                </View>
+            ))}
+        </Bones>
     );
 }
 
