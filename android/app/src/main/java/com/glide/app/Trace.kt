@@ -93,7 +93,7 @@ object Trace {
         }.start()
     }
 
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }
     @Volatile private var watch: Thread? = null
 
     /** Main-thread stalls while the activity is resumed: a ping posted every 500 ms; one answered over 250 ms late is logged. */
