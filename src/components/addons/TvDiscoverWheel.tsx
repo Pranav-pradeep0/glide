@@ -19,7 +19,7 @@ import { useAskedLessMotion } from '@/hooks/useLessMotion';
 import { imageSource } from '@/services/addons/http';
 import type { ContinueItem } from '@/components/ContinueRow';
 import type { MetaPreview, Row } from '@/services/addons/types';
-import { BAR_TOP, CARD, NAMES, wheelCard, wheelName } from '@/components/addons/wheelGeometry';
+import { ARRIVING, BAR_TOP, CARD, NAMES, SWING, wheelCard, wheelName } from '@/components/addons/wheelGeometry';
 import { tvFocus } from '@/hooks/video-player/useTvRemote';
 import { useIsFocused } from '@react-navigation/native';
 
@@ -44,8 +44,39 @@ const AFTER = 4;
 // A spring that never overshoots (damping 2√stiffness): about 0.4 s for a press. A new step carries on at the
 // speed the wheel already has, so a held key turns it evenly; a timed curve started slowly again on each one.
 const TURN = { stiffness: 200, damping: 28.3, mass: 1, overshootClamping: true };
-/** Up / Down: the new row's cards turn in from this many cards away. */
-const SWING = 0.6;
+/** The remote rests this long before the next rows' pictures load: the turn (TURN) is over by then. */
+const AHEAD_MS = 400;
+const pictureOf = (item: MetaPreview) => item.poster ?? item.background;
+
+/** A card's picture, small in memory. RowsAhead's must be asked for exactly alike (address, size, method) for a card to find it decoded. */
+const CardPicture = React.memo(function CardPicture({ uri }: { uri: string }) {
+    return <Image source={imageSource(uri)} resizeMethod="resize" resizeMode="cover" fadeDuration={0} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />;
+});
+
+/**
+ * The pictures the row above and the row below open with, decoded and held, never drawn (opacity 0). A row's cards
+ * mount only on the press, so their pictures were asked for only then: grey tiles until they were read and decoded.
+ * `Image.prefetch` wouldn't do: it fills the disk only. At most 10 small pictures; a held key loads none.
+ */
+const RowsAhead = React.memo(function RowsAhead({ rows, rowAt, col, arriveAt }: { rows: WheelRow[]; rowAt: number; /** Only to wait again when it changes. */ col: number; arriveAt: (row: WheelRow) => number }) {
+    const [pictures, setPictures] = useState<string[]>([]);
+    useEffect(() => {
+        const t = setTimeout(() => {
+            const next = [rows[rowAt + 1], rows[rowAt - 1]].flatMap(r => {
+                if (!r) { return []; }
+                const at = arriveAt(r);
+                return r.items.slice(Math.max(0, at - ARRIVING.before), at + ARRIVING.after + 1).map(pictureOf);
+            });
+            setPictures([...new Set(next.filter(u => !!u) as string[])]);
+        }, AHEAD_MS);
+        return () => clearTimeout(t);
+    }, [rows, rowAt, col, arriveAt]);
+    return (
+        <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={[styles.card, styles.unseen]}>
+            {pictures.map(u => <CardPicture key={u} uri={u} />)}
+        </View>
+    );
+});
 
 const WheelCard = React.memo(function WheelCard({ item, index, progress, pos }: { item: MetaPreview; index: number; /** Continue watching: how far in, 0 to 1. */ progress?: number; pos: SharedValue<number> }) {
     const place = useAnimatedStyle(() => {
@@ -53,12 +84,12 @@ const WheelCard = React.memo(function WheelCard({ item, index, progress, pos }: 
         return { zIndex: c.z, transform: [{ translateX: c.x }, { translateY: c.y }, { scale: c.scale }] };
     }, [index]);
     const dim = useAnimatedStyle(() => ({ opacity: wheelCard(index - pos.value).dim }), [index]);
-    const picture = item.poster ?? item.background;
+    const picture = pictureOf(item);
     return (
         <Animated.View style={[styles.card, place]}>
             {/* The wrapper clips the poster to the tile's corners; the decode stays small. */}
             <View style={styles.clip}>
-                {!!picture && <Image source={imageSource(picture)} resizeMethod="resize" resizeMode="cover" fadeDuration={0} style={StyleSheet.absoluteFill} accessibilityIgnoresInvertColors />}
+                {!!picture && <CardPicture uri={picture} />}
                 {progress !== undefined && <View style={styles.track}><View style={[styles.done, { width: `${Math.min(1, progress) * 100}%` }]} /></View>}
                 {/* Under the shade, so it goes as the card darkens. */}
                 <View pointerEvents="none" style={styles.edge} />
@@ -138,13 +169,15 @@ export function TvDiscoverWheel({ rows, type, bind, onSelect, onOpen, onMore, on
         const to = now.current.rows[r];
         setNav({ id: to.id, row: r, col: c, key: keyOf(to.items[c]) });
     }, []);
+    /** The card a row opens at: where the remote left it. */
+    const arriveAt = useCallback((r: WheelRow) => Math.max(0, Math.min(cols.current.get(r.id) ?? 0, r.items.length - 1)), []);
     const turn = useCallback((dRow: number, dCol: number) => {
         const { rows: list, rowAt: r, col: c } = now.current;
         if (dRow) {
             const next = list[r + dRow];
             if (!next) { return; }
             cols.current.set(list[r].id, c);
-            const to = Math.max(0, Math.min(cols.current.get(next.id) ?? 0, next.items.length - 1));
+            const to = arriveAt(next);
             heading.current = to;
             swing.current = dRow;
             go(r + dRow, to);
@@ -155,7 +188,7 @@ export function TvDiscoverWheel({ rows, type, bind, onSelect, onOpen, onMore, on
             pos.value = lessMotion ? to : withSpring(to, TURN);
             go(r, to);
         }
-    }, [pos, lessMotion, go]);
+    }, [pos, lessMotion, go, arriveAt]);
 
     // A type chip changed the rows: start the new first row from its first title.
     useEffect(() => { setNav({ row: 0, col: 0 }); }, [type]);
@@ -195,6 +228,8 @@ export function TvDiscoverWheel({ rows, type, bind, onSelect, onOpen, onMore, on
             {!!chips && <View style={styles.chips}>{chips}</View>}
             {/* One static soft shadow under the selected card's place (a boxShadow, drawn once). */}
             <View pointerEvents="none" style={[styles.shadow, { left: at.x, top: at.y, zIndex: 95 }]} />
+            {/* Gone while another page covers this one: a film gets the memory, and clears the picture cache anyway. */}
+            {shown && <RowsAhead rows={rows} rowAt={rowAt} col={col} arriveAt={arriveAt} />}
             {cards}
             <View pointerEvents="none" style={styles.names}>
                 {names.map((r, k) => <Name key={r.id} name={r.name} index={firstName + k} pos={rowPos} />)}
@@ -214,6 +249,7 @@ export function TvDiscoverWheel({ rows, type, bind, onSelect, onOpen, onMore, on
 const R = 12;
 const styles = StyleSheet.create({
     card: { position: 'absolute', left: 0, top: 0, width: CARD.w, height: CARD.h },
+    unseen: { opacity: 0 },
     clip: { flex: 1, borderRadius: R, overflow: 'hidden', backgroundColor: '#2a2a2e' },
     dim: { backgroundColor: '#000' },
     edge: { ...StyleSheet.absoluteFill, borderRadius: R, borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)' },

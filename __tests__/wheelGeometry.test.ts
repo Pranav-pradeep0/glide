@@ -1,5 +1,5 @@
 import { expect, test } from '@jest/globals';
-import { CARD, CENTRE, NAMES, WORDS, wheelCard, wheelName } from '../src/components/addons/wheelGeometry';
+import { ARRIVING, CARD, CENTRE, NAMES, SWING, WORDS, wheelCard, wheelName } from '../src/components/addons/wheelGeometry';
 
 test('wheel: selected card is large, undimmed and on top; others shrink, darken and sit behind', () => {
     const s = wheelCard(0);
@@ -39,4 +39,18 @@ test('wheel: names step back and fade both ways, without a jump, clear of the wo
     expect(wheelName(-2).x).toBe(wheelName(2).x);
     expect(middle + wheelName(-NAMES.above).y - 10).toBeGreaterThan(WORDS.top + WORDS.height);
     expect(NAMES.left + wheelName(NAMES.below).x).toBeGreaterThan(16);
+});
+
+test('wheel: a card whose picture is not loaded ahead is never seen as its row turns in', () => {
+    const top = (d: number) => { const c = wheelCard(d); return c.y + CARD.h / 2 - (CARD.h * c.scale) / 2; };
+    for (let off = -SWING; off <= SWING; off += 0.1) {
+        // After: under the screen's foot (540 dp).
+        expect(top(ARRIVING.after + 1 + off)).toBeGreaterThan(540);
+        // Before: same middle as the card in front of it, and no larger.
+        const hidden = wheelCard(-ARRIVING.before - 1 + off), front = wheelCard(-ARRIVING.before + off);
+        if (off <= 0) { expect([hidden.x, hidden.y]).toEqual([front.x, front.y]); }
+        expect(hidden.scale).toBeLessThanOrEqual(front.scale);
+    }
+    // The last one loaded does show.
+    expect(top(ARRIVING.after)).toBeLessThan(540);
 });

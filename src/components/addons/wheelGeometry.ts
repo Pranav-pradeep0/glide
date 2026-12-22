@@ -30,6 +30,11 @@ export function wheelCard(d: number) {
     };
 }
 
+/** Up / Down: the new row's cards turn in from this many cards away. */
+export const SWING = 0.6;
+/** The cards seen as a row turns in, before and after its selected one: the others are off the screen or behind a larger card. */
+export const ARRIVING = { before: 1, after: 3 };
+
 /** The row names' column: left edge and the most a name may take, 24 short of the card (dp, less the side menu). */
 export const NAMES = { left: 48, width: 185, above: 3, below: 4 };
 const NAME_INDENT = 14;

@@ -17,7 +17,6 @@ Started 2026-10-11 from a walk of the main screens.
 
 ## UI / UX rough edges
 
-- **Discover wheel (TV)** — changing rows shows grey tiles for a split second before the posters — S
 - **Now Playing** — equalizer icon never shows "active" when a preset is on — S
 - **Headers** — Settings uses a raw title (different inset from other tabs); Album/Artist use a centred bar with `chevron-left`, AlbumVideos/Search a left bar with `arrow-left`, PlayerDetail a floating chevron — M
 - **Small features** — consider "Third-party licences" instead of "Open source licences" as the Settings label so nobody reads it as Glide being open source — S each
