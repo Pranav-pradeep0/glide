@@ -41,10 +41,63 @@ class MkvIndexSourceTest {
     private fun second(vararg entries: ByteArray) = el(seekHeadId, entries.reduce { a, b -> a + b }) + ByteArray(50)
     private val goodSecond = second(seek(cuesId, 1234, 4))
 
+    /** The second table is at 99 and real Cues at 1234, both from the Segment's start. */
     private fun patched(f: ByteArray, sec: ByteArray?, n: Int = f.size): Pair<Long?, ByteArray> {
         val c = f.copyOf()
-        val r = MkvIndex.patchSeekHead(c, n) { pos, _ -> if (pos == SEG + 99L && sec != null) sec else null }
+        val r = MkvIndex.patchSeekHead(c, n) { pos, _ -> if (pos == SEG + 99L) sec else if (pos == SEG + 1234L) cuesId else null }
         return r to c
+    }
+
+    /** Follows [tables] (position from the Segment's start to bytes); also returns the positions read. */
+    private fun chain(f: ByteArray, vararg tables: Pair<Long, ByteArray>): Triple<Long?, ByteArray, List<Long>> {
+        val c = f.copyOf()
+        val reads = ArrayList<Long>()
+        val r = MkvIndex.patchSeekHead(c, c.size) { pos, _ -> reads += pos - SEG; tables.firstOrNull { it.first == pos - SEG }?.second }
+        return Triple(r, c, reads)
+    }
+
+    @Test fun threeHopChainIsFollowed() {
+        val f = file(seek(seekHeadId, 99, 4))
+        val (r, c, reads) = chain(f, 99L to second(seek(seekHeadId, 300, 4)), 300L to second(seek(infoId, 5, 4), seek(seekHeadId, 600, 4)),
+            600L to goodSecond, 1234L to cuesId)
+        assertEquals(segStart + 1234L, r)
+        assertArrayEquals(patched(f, goodSecond).second, c)
+        assertEquals(listOf(99L, 300L, 600L, 1234L), reads)
+    }
+
+    @Test fun fourHopsAreFollowedAndNoMore() {
+        fun link(to: Long) = second(seek(seekHeadId, to, 4))
+        val f = file(seek(seekHeadId, 100, 4))
+        assertEquals(segStart + 1234L, chain(f, 100L to link(200), 200L to link(300), 300L to link(400), 400L to goodSecond, 1234L to cuesId).first)
+        val (r, c, reads) = chain(f, 100L to link(200), 200L to link(300), 300L to link(400), 400L to link(500), 500L to goodSecond, 1234L to cuesId)
+        assertNull(r); assertArrayEquals(f, c)
+        assertEquals(listOf(100L, 200L, 300L, 400L), reads)
+    }
+
+    @Test fun loopIsReadOnceAndUnchanged() {
+        val f = file(seek(seekHeadId, 99, 4))
+        // 99 -> 300 -> 99, and 300 -> the first table itself (0)
+        val (r, c, reads) = chain(f, 99L to second(seek(seekHeadId, 300, 4)), 300L to second(seek(seekHeadId, 99, 4), seek(seekHeadId, 0, 4)))
+        assertNull(r); assertArrayEquals(f, c)
+        assertEquals(listOf(99L, 300L), reads)
+    }
+
+    @Test fun wrongOrUnreadableCuesTargetIsUnchanged() {
+        val f = file(seek(seekHeadId, 99, 4))
+        for (target in listOf(infoId, cuesId.copyOf(3), ByteArray(0), null)) {
+            val tables = listOfNotNull(99L to goodSecond, target?.let { 1234L to it }).toTypedArray()
+            val (r, c, _) = chain(f, *tables)
+            assertNull(r); assertArrayEquals(f, c)
+        }
+    }
+
+    @Test fun reportSaysWhyAndLists() {
+        val f = file(seek(seekHeadId, 99, 4))
+        val report = MkvIndex.Report()
+        assertNull(MkvIndex.patchSeekHead(f, f.size, report) { pos, _ -> if (pos == SEG + 99L) goodSecond else infoId })
+        assertTrue(report.unlisted)
+        assertEquals("no Cues at ${SEG + 1234}, where the SeekHead at ${SEG + 99} says", report.why)
+        assertEquals(listOf("SeekHead at $SEG: SeekHead@${SEG + 99}", "SeekHead at ${SEG + 99}: Cues@${SEG + 1234}"), report.lines)
     }
 
     @Test fun chainedSeekHeadIsPatched() {
@@ -115,11 +168,15 @@ class MkvIndexSourceTest {
         override fun close() { closed++ }
     }
 
-    /** The lookup source: serves [data] from its start and checks it was asked for the second table. */
-    private class Lookup(val data: ByteArray) : DataSource {
-        var pos = 0
+    /** The lookup source: serves [table] at the second table's place and [cues] at the Cues'. */
+    private class Lookup(val table: ByteArray, val cues: ByteArray) : DataSource {
+        var data = table; var pos = 0
         override fun addTransferListener(l: TransferListener) {}
-        override fun open(dataSpec: DataSpec): Long { assertEquals(99L + SEG, dataSpec.position); return data.size.toLong() }
+        override fun open(dataSpec: DataSpec): Long {
+            data = when (dataSpec.position) { SEG + 99L -> table; SEG + 1234L -> cues; else -> error("asked at ${dataSpec.position}") }
+            pos = 0
+            return data.size.toLong()
+        }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             if (pos >= data.size) return C.RESULT_END_OF_INPUT
             val n = minOf(length, 2, data.size - pos); System.arraycopy(data, pos, buffer, offset, n); pos += n; return n
@@ -140,14 +197,40 @@ class MkvIndexSourceTest {
         for (step in listOf(1, 2, 3, 100, 5000)) for (chunk in listOf(1, 5, 4096, 10000)) {
             val inner = Fake(f, step)
             val found = HashMap<Uri, Pair<Long, ByteArray>>()
-            val src = MkvIndexSource(inner, { Lookup(goodSecond) }, found)
+            val src = MkvIndexSource(inner, { Lookup(goodSecond, cuesId) }, found)
             assertEquals((f.size).toLong(), src.open(DataSpec(Uri.parse("https://x/f.mkv"))))
             assertEquals(0, src.read(ByteArray(3), 0, 0))
             assertArrayEquals("step=$step chunk=$chunk", want, readAll(src, chunk))
             assertEquals(C.RESULT_END_OF_INPUT, src.read(ByteArray(3), 0, 3))
             src.close()
             assertEquals(1, found.size)
+            // Opened again from the start: the same bytes, nothing asked.
+            val again = MkvIndexSource(Fake(f, step), { error("no lookup") }, found)
+            again.open(DataSpec(Uri.parse("https://x/f.mkv")))
+            assertArrayEquals(want, readAll(again, chunk))
         }
+    }
+
+    /** A lookup that fails with [error] on open. */
+    private class Failing(val error: IOException) : DataSource {
+        override fun addTransferListener(l: TransferListener) {}
+        override fun open(dataSpec: DataSpec): Long = throw error
+        override fun read(buffer: ByteArray, offset: Int, length: Int) = C.RESULT_END_OF_INPUT
+        override fun getUri(): Uri? = null
+        override fun close() {}
+    }
+
+    @Test fun failedLookupPlaysAsBeforeAndCancelStops() {
+        val f = file(seek(seekHeadId, 99, 4))
+        for (e in listOf(IOException("gone"), java.net.SocketTimeoutException("slow"), java.io.InterruptedIOException("timeout"))) {
+            val src = MkvIndexSource(Fake(f, 100), { Failing(e) }, HashMap())
+            src.open(DataSpec(Uri.parse("https://x/f.mkv")))
+            assertArrayEquals(f, readAll(src, 500))
+        }
+        var opened = 0
+        val two = file(seek(seekHeadId, 99, 4) + seek(seekHeadId, 300, 4))
+        val src = MkvIndexSource(Fake(two, 100), { opened++; Failing(IOException(java.io.InterruptedIOException())) }, HashMap())
+        try { src.open(DataSpec(Uri.parse("https://x/f.mkv"))); error("should throw") } catch (e: IOException) { assertEquals(1, opened) }
     }
 
     @Test fun nonMkvAndShortFilesPassThrough() {
