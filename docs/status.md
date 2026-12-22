@@ -17,18 +17,16 @@ doc. Check `git log` before answering "what's next": work may be newer than this
 
 ## Next, in order
 
-1. **Owner's try-out of the 2026-12-22 build** (Settings > Version: API level 39), TV and phone: title page, player,
-   Discover rows and dots, sheets. Numbers: `reports/focus-session-2026-12-18.md`, "2026-12-22". A softer corner
-   shade for the Discover wheel (`DiscoverHero.tsx`) is still uncommitted: the owner's own edit.
-2. **Player start and pause:** JS still stalls 0.8-1.2 s at start on TV. The controls now show in ~0.2 s, but the pause
-   itself waits ~0.6 s for the redraw: do it natively first.
-3. **Glide TV polish** (board linked in the same report, "2026-12-22 evening"): the slanted Discover picture and the type
-   bar are built. The film page's buttons and the source filters wait for the owner's answer. Light theme not seen on TV.
+1. **Source picks on a slow line** (committed, built, not installed on the TV): install, then check that testing doesn't sit
+   idle and that a slow film offers a lighter 1080p or 720p, not 480p. Then the rest of "Still open" in
+   `reports/focus-session-2026-12-18.md`, "2026-12-22 night".
+2. **Phone check:** nothing from 2026-12-22 has been tried on a phone. The list is in the same report, "Try on the phone".
+3. **Owner's OK on new words** (same report, "New words"). The owner's own softer corner shade for the Discover wheel
+   (`DiscoverHero.tsx`, `wheelCorner`) stays uncommitted.
 4. **Focus rebuild,** steps 3–12 of `reports/focus-map-2026-12-18.md` §4 (step 1 done; step 2 built, waiting for the
    owner). The owner tries each step on the TV; a second Opus review comes before step 12.
-5. **Telegram chat list and playback** (`reports/plan-2026-12-17.md` §E): not built.
-6. **MKV skip hardening, The Odyssey that can't skip, Discover wheel padding** (same plan, part 6), and
-   view managers kept from the first React context (`LazyViewManagers.kt`), stale after a reload.
+5. **Telegram playback** (`reports/plan-2026-12-17.md` §E): built; the chat list works on the TV, a film is not tried.
+6. **View managers kept from the first React context** (`LazyViewManagers.kt`), stale after a reload.
 7. **Profile every other page** and agree the fixes with the owner (same plan, part 9).
 8. **Remove the temporary diagnostics** before the final commit: `src/utils/zzCommits.ts` and its import in
    `index.js`, the profile receiver in `GlideNativeModule.kt`, the "TEMP" block in `TvRemoteModule.kt`.

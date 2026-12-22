@@ -155,3 +155,46 @@ Before-numbers from that log: player open 2161 / 1107 / 1494 ms JS blocked; choo
 - Not seen: the light theme, the grey tiles (a 9 s hold never reached them), the wheel with the new type bar, phones.
 - Design (owner, 2026-12-22): board "Glide TV polish", https://claude.ai/artifact/TxhBbPkWBBtF7eMxttkwBa. Approved and built:
   slanted shade, type bar with one underline (no fill). Waiting for an answer: film page with one main button, source filters.
+
+## 2026-12-22 late: third round (API level 40)
+Committed 2026-12-22 (3892126 to e890e97). Results on the TV: the next section. What is not named there is not checked. Seven chats built parts of it; every change was read, and an independent review's eight findings were fixed.
+**Try on the TV**
+- Pause: how soon the film stops. Film page: open a film three times (was ~0.8 s for the player's first draw, then two more redraws).
+- Lists: the next item stays visible beyond the focus until the list ends (`keepRoom`); no jerk in View all on Down.
+- Tabs (`LineTabs`): quick Down in the 250 ms wait keeps the old choice, and Up comes back to it. Type bar the same.
+- Film page buttons open to their name; the last one's pill over the picture; Sources keeps the focus after Back.
+- Continue / Saved: hold OK in Saved offers "Remove from Saved for later" and keeps the place in the film.
+- Settings > Clear watch history keeps Saved for later (it deleted it before).
+- Audio and Subtitles panels in the new grey; the play icon's change; light theme; wheel; dialogs.
+- Telegram: order, Saved Messages, folders; more than 100 chats; a new message moves its chat; skipping far; sign out and
+  in (first button focused at once); Wi-Fi off and on; leave for over 30 s and return.
+- The Odyssey for over a minute, then the `mkv index` log lines; a film with only 4K copies in Recommended.
+**Try on the phone:** A-Z drag, search in a folder, tap the open tab, Settings sliders, volume keys in a film, seek bar with
+chapters, tab lines, Telegram swipe.
+**New words, waiting for the owner's OK:** "Saved for later" (button when saved), "Remove from Saved for later", "Search this
+folder", "Type a name to search this folder", "Reset subtitle appearance", "This will reset subtitle appearance to default.
+Continue?", "Couldn't clear the subtitle cache", "Colour enhancement enabled / disabled".
+
+## 2026-12-22 night: the third round on the TV, the wheel, and sources
+| | Before | After |
+|---|---|---|
+| Pause: key to the film stopping | ~0.6 s | 0.1-0.3 s |
+| Freeze while a film opens | ~0.8 s | ~0.5 s |
+- **Seen working:** closing Audio or Subtitles returns to its button; Resume has the remote after a film opened from Continue
+  watching; Search no longer looks highlighted then; Telegram's headings line up and the next chat shows whole. No crashes.
+- **Found and fixed on the way:** `useTvFocusScope` told native too late what had opened a panel (now a layout effect); a page
+  under the player asked for the remote while it couldn't take it (`preferFocus={seen}`); as another page covers a screen Android
+  gives Search the focus for ~4 ms and its blur never reaches JS (the type bar ignores focus while its page is not in front).
+- **Wheel:** `useLessMotion` is on for low-memory TVs, so it jumped; it now uses `useAskedLessMotion`. A single turn is almost all
+  at 60 fps, a held one misses a few frames, a step every 0.14-0.21 s. The owner tried it: good.
+- **How to measure frames:** gfxinfo's percentiles are latency, not rate. Use the IntendedVsync gaps in `framestats`.
+- **The Odyssey:** the copy played has a working skip index. It stalled because the Wi-Fi was too slow for a 45 GB file.
+- **Sources (owner: a Dolby Vision copy was recommended, and the replacements stalled).** The TV has neither Dolby Vision nor
+  HDR10, but DV+HDR files passed: now ruled out by `dv8`. The line gave 2-4 Mbps against a usual 6-8, so each server was
+  blamed in turn: a second slow server now means the connection. Confirmed in the TV's log.
+- **Built after that, not tried on the TV:** the next source is the sharpest that fits, tested ones first only within a quality
+  (it had offered a tested 480p over a 1080p that fitted); and testing goes on with other servers while one rests. Every row had
+  waited 58 s for PixelDrain and Google links, one per row, with other servers free.
+- **Still open:** one Back press on a film page did nothing, not seen again. Not checked: hold OK on a wheel poster, more than
+  100 Telegram chats (this account has 41), a Telegram film, the light theme, dialogs, a film with only 4K copies, series pages
+  opening on the right button, phones.

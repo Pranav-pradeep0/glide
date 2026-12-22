@@ -1363,8 +1363,8 @@ memory gets Stremio killed during "Open with". Do these first.
   faster source?" (Switch / Not now) after 2 stalls in 5 min or one over 10 s, stalls within 2 s
   of a seek not counted; once a play, gone after 20 s. Switch (`fasterParams`) compares this
   link's speed with the usual one (last plays; none: 25 Mbps): under half means a slow server, so
-  the next ranked source (same size or better); near the usual means the connection, so the best
-  one left that fits the speed, else the smallest. Nothing left: the list. TV: both cards hold the remote (Back
+  another server's copy of the same quality; near the usual, or a second slow server in a row
+  (2026-12-22), means the connection, so the best one left that fits the speed, else the smallest. Nothing left: the list. TV: both cards hold the remote (Back
   dismisses the prompt). Error card on addon plays: Choose another source first and focused,
   Retry only where it can help (`retryHelps`: not formats, broken copies, dead links,
   placeholders), code behind Details, "This device can't play this video's format (4K HEVC)",
@@ -1708,6 +1708,10 @@ about the doubtful ones before 4.0.0.
   text. As built, list rows turn white but don't grow or lift, and rows in Settings get a light fill.
   Pictures (posters, episode stills): the focused one grows 12% (`ui/focus.ts`), while the
   other pictures in picture rows darken under a black layer drawn natively (`TvRemoteModule.kt`), its title turns bold. One change in `Touchable` / the `ui` primitives.
+- **Tabs that change what is below** (owner, 2026-12-22; board "Glide TV polish"): names side by side with one short line
+  under the chosen one, which slides (`LineTabs`). It replaces the chips there; things you press stay buttons and
+  chips. Only Discover's Search and the side menu turn the line into a white pill. Player and app panels share one
+  grey (`panel` in `colors.ts`).
 - **TV pages**: full-bleed backdrop (right ~80% of the screen) fading to black on the left and
   bottom; title 44 dp bold, a details line, plot (2–3 lines), then the buttons. No boxed picture.
 - **The Resume button** (the series page's, used everywhere a video can continue): one white pill;
@@ -2156,6 +2160,14 @@ about 18 dp); stroke 1.5 dp, white, round caps. Dots white at 40% opacity; the l
 
 **3. Wheel layout, version B** (TV only, `IS_TV`; new component next to the rows). Mockup:
 board file `tv-discover-wheel-level.dc.html`.
+Changed 2026-12-22 (owner): Continue watching and Saved for later are its first rows (a progress line
+on the poster, hold OK for More). Spacing, dp from the top: 26, type bar 40, 24, words at most 143 (a
+two-line name gets a one-line story), 24, card (drawn at 257, 257 right of the side menu); so the
+wheel's centre is (144, 666) on the screen. Row names lie on a drawn bowstring (`wheelName`): the current one
+level with the card's middle, 20 dp, white; up to 3 above and 4 below at 16 dp, each step 11 further left and
+fainter (55, 36, 22, 12%); Up/Down slides them along. The turn is a spring without overshoot (about 0.4 s) that keeps its speed under a
+held key; Up/Down turns the new row in. Cards already passed tuck in behind the selected one, their edge
+showing, clear of the names and words. The numbers below are the first version's.
 - Picture: the selected title's backdrop fills the screen right of the side menu; left fade
   black .88 → .7 at 200 dp → .35 at 400 dp → 0 at 620 dp; top fade .45 → 0 over 38%; soft dark
   corner bottom-left. Title, details line and a 2-line story top-left (as rows' top).
