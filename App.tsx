@@ -56,10 +56,10 @@ function App() {
         SmbService.ready().catch(error => console.error('SMB logins:', error));
       }
 
-      setAppReady(true);
       console.log('App initialized successfully');
     } catch (error) {
       console.error('Initialization error:', error);
+    } finally {
       setAppReady(true);
     }
   }
@@ -69,10 +69,7 @@ function App() {
       style={{ flex: 1, backgroundColor: theme.colors.background }}
     >
       <GestureHandlerRootView style={{ flex: 1, backgroundColor: theme.colors.background }}>
-        <ErrorBoundary
-          onError={(error, errorInfo) => console.log('App Error:', error, errorInfo)}
-          onReset={() => console.log('App Reset')}
-        >
+        <ErrorBoundary>
           <RootNavigator onReady={() => setNavReady(true)} />
         </ErrorBoundary>
       </GestureHandlerRootView>

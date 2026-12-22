@@ -94,14 +94,6 @@ const SleepTimerContent = React.memo(({ onClose }: { onClose: () => void }) => {
     );
 });
 
-const SleepTimerSheet = React.memo(({ visible, onClose }: { visible: boolean; onClose: () => void }) => {
-    return (
-        <Sheet visible={visible} onClose={onClose} title="Sleep Timer">
-            {visible ? <SleepTimerContent onClose={onClose} /> : null}
-        </Sheet>
-    );
-});
-
 export default function NowPlayingScreen() {
     const { colors, dark } = useTheme();
     const insets = useSafeAreaInsets();
@@ -742,10 +734,9 @@ export default function NowPlayingScreen() {
                     </Modal>
 
                     {/* Sleep Timer Bottom Sheet */}
-                    <SleepTimerSheet
-                        visible={showSleepTimer}
-                        onClose={() => setShowSleepTimer(false)}
-                    />
+                    <Sheet visible={showSleepTimer} onClose={() => setShowSleepTimer(false)} title="Sleep Timer">
+                        {showSleepTimer ? <SleepTimerContent onClose={() => setShowSleepTimer(false)} /> : null}
+                    </Sheet>
 
                     {/* Equalizer Bottom Sheet */}
                     <Sheet visible={showEqualizer} onClose={() => setShowEqualizer(false)} title="Equalizer Presets">

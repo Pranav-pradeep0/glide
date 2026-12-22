@@ -8,7 +8,6 @@ interface ErrorBoundaryProps {
     children: ReactNode;
     fallback?: React.ComponentType<FallbackProps>;
     onError?: (error: Error, errorInfo: React.ErrorInfo) => void;
-    onReset?: () => void;
 }
 
 interface FallbackProps {
@@ -66,9 +65,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
         console.log('[ErrorBoundary] Resetting error state');
         this.lastResetAt = Date.now();
         this.setState({ error: null });
-        if (this.props.onReset) {
-            this.props.onReset();
-        }
     };
 
     render(): ReactNode {
