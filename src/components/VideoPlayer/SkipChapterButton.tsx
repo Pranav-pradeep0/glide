@@ -31,11 +31,14 @@ export function SkipChapterButton({ kind, onSkip, onClose, bottom, right }: Prop
     const { onLayout, collapse, bodyStyle, closeStyle } = useCollapse(onClose);
     // TV: Skip is the player's front while shown, so focus lands here, not on Play.
     const skipRef = useRef<HostInstance>(null);
-    useTvFront(skipRef, true);
+    const boxRef = useRef<HostInstance>(null);
+    useTvFront(skipRef, true, undefined, boxRef);
     const label = kind === 'intro' ? 'Skip intro' : 'Skip recap';
 
     return (
         <Animated.View
+            ref={boxRef}
+            collapsable={false}
             entering={FadeIn.duration(motion.fadeIn)}
             exiting={FadeOut.duration(motion.fadeOut)}
             style={[styles.wrap, { right: right + metrics.gutter }, liftStyle]}

@@ -106,16 +106,18 @@ export function useTvFocusScope(ref: RefObject<unknown>, open: boolean, focusRef
  * While `shown`, `ref`'s view (a button) is the player's front: focus goes to it, and Play loses
  * the default to it. It is not a trap: the D-pad still leaves it. Newest front wins. `cardRef`:
  * the prompt's card (collapsable={false}); with the controls hidden, OK and moves inside it are
- * its own. Left out: the button alone.
+ * its own. Left out: the button alone. `boxRef`: the whole prompt, when `cardRef` isn't it; focus
+ * left in it as it goes moves on at once.
  */
-export function useTvFront(ref: RefObject<unknown>, shown: boolean, cardRef?: RefObject<unknown>) {
+export function useTvFront(ref: RefObject<unknown>, shown: boolean, cardRef?: RefObject<unknown>, boxRef = cardRef) {
     useEffect(() => {
         if (!IS_TV || !shown) { return; }
         const tag = tagOf(ref);
         if (tag === -1) { return; }
+        const box = tagOf(boxRef);
         TvRemoteModule?.pushFront(tag, tagOf(cardRef));
-        return () => TvRemoteModule?.popFront(tag);
-    }, [shown, ref, cardRef]);
+        return () => TvRemoteModule?.popFront(tag, box);
+    }, [shown, ref, cardRef, boxRef]);
 }
 
 /**

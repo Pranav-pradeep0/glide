@@ -1133,15 +1133,23 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         }
     }
 
-    /** The prompt went: the default goes back to the previous front, else Play. */
+    /** The prompt went ([boxTag]: all of it, its X too): the default goes back to the previous front, else Play. */
     @ReactMethod
-    fun popFront(tag: Int) {
+    fun popFront(tag: Int, boxTag: Int) {
         UiThreadUtil.runOnUiThread {
             frontCards.remove(tag)
             if (!fronts.remove(tag) || mode == OFF || overlays.isNotEmpty()) return@runOnUiThread
             markDefault(home(), FOCUS_TRIES)
-            // Its view already gone with focus on it: the watcher's restore was too early to know.
-            if (reactApplicationContext.currentActivity?.currentFocus == null) focusWhenShown(home(), FOCUS_TRIES)
+            val root = reactApplicationContext.currentActivity?.window?.decorView ?: return@runOnUiThread
+            val focused = root.findFocus()
+            if (focused == null) {
+                // Its view already gone with focus on it: the watcher's restore was too early to know.
+                focusWhenShown(home(), FOCUS_TRIES)
+            } else if (root.findViewById<View>(boxTag)?.let { isInside(it, focused) } == true) {
+                // It fades out still holding focus; once it was gone Android picked the window's first
+                // button (Audio) for a moment. Hand focus over now. Focus already elsewhere stays there.
+                homeView(root)?.let { request(it) }
+            }
         }
     }
 
