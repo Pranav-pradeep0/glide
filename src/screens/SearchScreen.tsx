@@ -31,7 +31,13 @@ import {
     EmptyState, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
     deleteVideo, joinMeta, listContentStyle, shareVideo,
 } from '@/components/VideoRow';
+import { NothingFound, RecentSearches } from '@/components/search/SearchParts';
+import { tvFocus } from '@/hooks/video-player/useTvRemote';
+import { discoverShown } from '@/services/addons/discover';
 import { usePref } from '@/storage/prefs';
+import { rememberSearch } from '@/storage/recentSearches';
+import { useAddonStore } from '@/store/addonStore';
+import { ADDONS_ENABLED } from '@/utils/constants';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 type ViewMode = 'grid' | 'list';
@@ -49,23 +55,28 @@ export default function SearchScreen() {
     const [optionsVisible, setOptionsVisible] = useState(false);
     const [fieldFocused, setFieldFocused] = useState(false);
 
+    // Opened from a folder: only its videos.
+    const folder = useRoute<RouteProp<RootStackParamList, 'Search'>>().params;
+    const within = useMemo(
+        () => folder && ((v: VideoFile) => (folder.bucketId ? v.bucketId === folder.bucketId : v.album === folder.albumTitle)),
+        [folder],
+    );
     const {
         query,
         setQuery,
-        results: allResults,
+        results,
         isIndexReady,
         isPending,
+        searchNow,
         clearSearch,
         forceRefresh,
-    } = useVideoSearch();
-    // Opened from a folder: only its videos.
-    const folder = useRoute<RouteProp<RootStackParamList, 'Search'>>().params;
-    const results = useMemo(
-        () => (folder
-            ? allResults.filter(v => (folder.bucketId ? v.bucketId === folder.bucketId : v.album === folder.albumTitle))
-            : allResults),
-        [allResults, folder],
-    );
+    } = useVideoSearch(undefined, { within });
+    const typed = query.trim();
+    // The words as they are when a result opens, so the rows' callback stays the same while typing.
+    const typedRef = useRef(typed);
+    typedRef.current = typed;
+    // As the TV rail's Search decides: is there a films and shows search to offer?
+    const addonSearch = useAddonStore(s => ADDONS_ENABLED && discoverShown(s));
     const searchLabel = folder ? 'Search this folder' : 'Search all videos';
     const videoAccess = usePermissionStore((s) => s.video.access);
     const initializeIndex = useVideoIndexStore((s) => s.initialize);
@@ -89,6 +100,7 @@ export default function SearchScreen() {
     }, [isIndexReady]);
 
     const handleVideoPress = useCallback((video: VideoFile) => {
+        rememberSearch(typedRef.current);
         NavigationService.handleVideoNavigation(navigation, video.path, {
             videoName: video.name,
             contentUri: video.uri,
@@ -181,6 +193,7 @@ export default function SearchScreen() {
                         selectionColor={theme.colors.primary}
                         value={query}
                         onChangeText={setQuery}
+                        onSubmitEditing={() => rememberSearch(query)}
                         autoCorrect={false}
                         autoCapitalize="none"
                         returnKeyType="search"
@@ -204,11 +217,15 @@ export default function SearchScreen() {
             </View>
 
             <PartialAccessBanner />
-            {results.length === 0 ? (
+            {!typed ? (
+                <RecentSearches onPick={searchNow} onLeave={() => tvFocus(inputRef)} />
+            ) : results.length === 0 ? (
                 // While the typing pause runs there is no answer yet, so say nothing.
                 isPending ? null : (
-                    <EmptyState
-                        text={query.trim() ? `No videos match "${query.trim()}"` : folder ? 'Type a name to search this folder' : 'Type a name to search all your folders'}
+                    <NothingFound
+                        query={typed}
+                        action={addonSearch ? 'Search films and shows' : undefined}
+                        onAction={() => { rememberSearch(typed); navigation.navigate('DiscoverSearch', { query: typed }); }}
                     />
                 )
             ) : (

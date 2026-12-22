@@ -1,6 +1,6 @@
 // Search (docs/addons.md S4c): one row per searchable addon row, then the videos on this device.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StyleSheet, TextInput, type TextInputInstance, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,13 +8,16 @@ import Feather from '@react-native-vector-icons/feather';
 import { focusColors, IconButton } from '@/components/ui';
 import { EmptyState, SectionTitle, VideoRow, joinMeta } from '@/components/VideoRow';
 import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/components/addons/Posters';
+import { NothingFound, RecentSearches } from '@/components/search/SearchParts';
 import { useTheme } from '@/hooks/useTheme';
 import { useVideoSearch } from '@/hooks/useVideoSearch';
+import { tvFocus } from '@/hooks/video-player/useTvRemote';
 import { AddonService } from '@/services/addons/AddonService';
 import { SEARCH_DEBOUNCE_MS, debounced, rowId, searchTerm, tileShape } from '@/services/addons/discover';
 import { searchRows } from '@/services/addons/route';
 import type { MetaPreview, Row } from '@/services/addons/types';
 import { NavigationService } from '@/services/NavigationService';
+import { rememberSearch } from '@/storage/recentSearches';
 import { useActiveAddons } from '@/store/addonStore';
 import { usePermissionStore } from '@/store/permissionStore';
 import { useVideoIndexStore } from '@/store/videoIndexStore';
@@ -31,19 +34,24 @@ const withAnswer = (term: string, row: Row, l: Loaded) => (f: Found): Found =>
     ({ term, rows: { ...(f.term === term ? f.rows : {}), [rowId(row)]: l } });
 type Item = { kind: 'row'; row: Row } | { kind: 'local' } | { kind: 'video'; video: VideoFile };
 
-export default function DiscoverSearchScreen({ navigation }: NativeStackScreenProps<RootStackParamList, 'DiscoverSearch'>) {
+export default function DiscoverSearchScreen({ navigation, route }: NativeStackScreenProps<RootStackParamList, 'DiscoverSearch'>) {
     const openTitle = useOpenTitle();
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
-    const [text, setText] = useState('');
-    const [term, setTerm] = useState<string | null>(null);
+    const inputRef = useRef<TextInputInstance>(null);
+    // Sent on from the videos search: its words, searched at once.
+    const [carried] = useState(route.params?.query ?? '');
+    const [text, setText] = useState(carried);
+    const typed = text.trim();
+    // What the addons are asked: from two letters on. The videos here are searched from the first.
+    const [term, setTerm] = useState<string | null>(() => searchTerm(carried));
     // Answers for one term; a newer term's answers replace them.
     const [found, setFound] = useState<Found>({ term: '', rows: {} });
     const [fieldFocused, setFieldFocused] = useState(false);
     const typing = useMemo(() => debounced(setTerm, SEARCH_DEBOUNCE_MS), []);
     useEffect(() => typing.cancel, [typing]);
 
-    const local = useVideoSearch(SEARCH_DEBOUNCE_MS);
+    const local = useVideoSearch(SEARCH_DEBOUNCE_MS, { initialQuery: carried });
     const videoAccess = usePermissionStore(s => s.video.access);
     const indexReady = useVideoIndexStore(s => s.isIndexReady);
     const initializeIndex = useVideoIndexStore(s => s.initialize);
@@ -66,14 +74,21 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
     const onChange = (v: string) => {
         setText(v);
         typing.push(searchTerm(v));
-        local.setQuery(searchTerm(v) ?? '');
+        local.setQuery(v);
     };
-    const clear = () => {
-        setText('');
+    const searchNow = (v: string) => {
+        setText(v);
         typing.cancel();
-        setTerm(null);
-        local.clearSearch();
+        setTerm(searchTerm(v));
+        local.searchNow(v);
     };
+    // The words as they are when a result opens, so the callbacks stay the same while typing.
+    const typedRef = useRef(typed);
+    typedRef.current = typed;
+    const openFound = useCallback((item: MetaPreview) => {
+        rememberSearch(typedRef.current);
+        openTitle(item);
+    }, [openTitle]);
 
     useEffect(() => {
         if (!term) { return; }
@@ -96,16 +111,18 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
     };
 
     const answers = found.term === term ? found.rows : {};
-    const videos = term ? local.results : [];
-    const items: Item[] = term ? [
-        ...rows
+    const videos = typed ? local.results : [];
+    const items: Item[] = [
+        ...(term ? rows : [])
             .filter(r => { const l = answers[rowId(r)]; return !(l && 'items' in l && l.items.length === 0); })
             .map(row => ({ kind: 'row' as const, row })),
         ...(videos.length > 0 ? [{ kind: 'local' as const }, ...videos.map(video => ({ kind: 'video' as const, video }))] : []),
-    ] : [];
-    const settled = rows.every(r => answers[rowId(r)]) && !local.isPending;
+    ];
+    // Addons still being unlocked have not answered either.
+    const settled = active !== null && rows.every(r => answers[rowId(r)]) && !local.isPending;
 
     const openVideo = useCallback((video: VideoFile) => {
+        rememberSearch(typedRef.current);
         NavigationService.handleVideoNavigation(navigation, video.path, {
             videoName: video.name, contentUri: video.uri, albumName: video.album, bucketId: video.bucketId,
             file: { size: video.size, width: video.width, height: video.height },
@@ -126,7 +143,7 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
                         name={v.name}
                         meta={joinMeta(v.album, v.size > 0 && formatFileSize(v.size))}
                         duration={v.duration}
-                        highlight={term ?? undefined}
+                        highlight={term ?? typed}
                         onPress={openVideo}
                         onMore={openVideo}
                     />
@@ -140,7 +157,7 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
                 <RowHeader title={item.row.catalog.name} addon={item.row.addonName} />
                 {!l ? <SkeletonRow />
                     : 'error' in l ? <RowError onRetry={() => retry(item.row)} />
-                    : <PosterRow items={metas} shape={tileShape(item.row.catalog.type, metas)} onPress={openTitle} />}
+                    : <PosterRow items={metas} shape={tileShape(item.row.catalog.type, metas)} onPress={openFound} />}
             </View>
         );
     };
@@ -152,7 +169,9 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
                 <View style={[styles.field, { backgroundColor: focusColors(colors, fieldFocused).fill ?? colors.cardElevated }]}>
                     <Feather name="search" size={18} color={focusColors(colors, fieldFocused).textSecondary} />
                     <TextInput
-                        autoFocus={!IS_TV}
+                        ref={inputRef}
+                        // With words sent on, the results show first, not the keyboard over them.
+                        autoFocus={!IS_TV && !carried}
                         onFocus={IS_TV ? () => setFieldFocused(true) : undefined}
                         onBlur={IS_TV ? () => setFieldFocused(false) : undefined}
                         style={[type.body, styles.input, { color: focusColors(colors, fieldFocused).text }]}
@@ -161,19 +180,21 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
                         selectionColor={colors.primary}
                         value={text}
                         onChangeText={onChange}
+                        onSubmitEditing={() => rememberSearch(text)}
                         autoCorrect={false}
                         returnKeyType="search"
                         accessibilityLabel="Search films and shows"
                     />
                     {text.length > 0 && (
-                        <IconButton icon="x" iconSize={18} color={colors.textSecondary} onPress={clear} accessibilityLabel="Clear search" />
+                        <IconButton icon="x" iconSize={18} color={colors.textSecondary} onPress={() => searchNow('')} accessibilityLabel="Clear search" />
                     )}
                 </View>
             </View>
-            {!term ? (
-                <EmptyState icon="search" text={IS_TV ? 'Type at least 2 letters to search your addons and this TV' : 'Type at least 2 letters to search your addons and this phone'} />
-            ) : settled && items.length === 0 ? (
-                noFilmSearch ? noFilmSearchState : <EmptyState icon="search" text={`Nothing found for "${term}"`} />
+            {!typed ? (
+                <RecentSearches onPick={searchNow} onLeave={() => tvFocus(inputRef)} />
+            ) : term && settled && items.length === 0 ? (
+                // No "Search all videos" here: this search has already looked through them.
+                noFilmSearch ? noFilmSearchState : <NothingFound query={term} />
             ) : (
                 <FlashList
                     data={items}
@@ -185,7 +206,7 @@ export default function DiscoverSearchScreen({ navigation }: NativeStackScreenPr
                     keyboardDismissMode="on-drag"
                     keyboardShouldPersistTaps="handled"
                     showsVerticalScrollIndicator={false}
-                    ListFooterComponent={noFilmSearch ? <View style={styles.hint}>{noFilmSearchState}</View> : null}
+                    ListFooterComponent={noFilmSearch && term ? <View style={styles.hint}>{noFilmSearchState}</View> : null}
                 />
             )}
         </View>
