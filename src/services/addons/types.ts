@@ -154,6 +154,8 @@ export interface AddonPlayContext {
     fallback?: FallbackSource[];
     /** Which try this is (1 = the one picked), of how many sources, and why the one before failed. */
     tries?: { n: number; of: number; why?: FailReason };
+    /** The server just left for being slow, in this play: a second slow one means the connection is. */
+    slowServer?: string;
 }
 
 /** Why a source failed to start (§6). */

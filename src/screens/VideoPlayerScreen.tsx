@@ -1537,7 +1537,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         if (bufferAsk !== 'ask') { return; }
         // No usual speed yet: a guess would blame the server; fit what this link carries.
         // Every addon's sources, not only those that had answered when it started (a resume, Up next).
-        setSmoother(fasterParams(everyBackup(route.params), downloadBpsRef.current, durationShared.value, PlayRecord.speed(network().kind) ?? 0));
+        setSmoother(fasterParams(everyBackup(route.params), downloadBpsRef.current, durationShared.value, PlayRecord.speed(network().kind) ?? 0, checkedLinks(network().kind)));
         const id = setTimeout(() => setBufferAsk('done'), BUFFER_PROMPT_MS);
         return () => clearTimeout(id);
     }, [bufferAsk, route.params, downloadBpsRef, durationShared, everyBackup]);

@@ -28,20 +28,22 @@ let nextExpiry = Infinity;
 export const hostOf = (url: string) => /^[a-z]+:\/\/([^/?#]+)/i.exec(url)?.[1] ?? '';
 const bareHost = (url: string) => hostOf(url).replace(/:\d+$/, '');
 
+/** This link's server refused for a limit of its own and is left alone for now. */
+export const isResting = (url: string) => Date.now() - (rested.get(bareHost(url)) ?? -Infinity) < REST_MS;
+
 function rebuild() {
     const now = Date.now();
     nextExpiry = Infinity;
     for (const [host, t] of rested) {
         if (now - t >= REST_MS) { rested.delete(host); } else { nextExpiry = Math.min(nextExpiry, t + REST_MS); }
     }
-    const isRested = (url: string) => rested.has(bareHost(url));
     for (const [net, m] of raw) {
         const view = new Map<string, LinkCheck>();
         for (const [url, { check, at }] of m) {
             const ttl = check.refused ? FAIL_MS : check.ok === false ? Infinity : KEEP_MS;
             if (now - at > ttl) { m.delete(url); continue; }
             nextExpiry = Math.min(nextExpiry, at + ttl);
-            view.set(url, isRested(url) || (check.media && isRested(check.media)) ? { ...check, ok: false, refused: true } : check);
+            view.set(url, isResting(url) || (check.media && isResting(check.media)) ? { ...check, ok: false, refused: true } : check);
         }
         for (const url of noSeek) { view.set(url, { ...view.get(url), noIndex: true }); }
         views.set(net, view);

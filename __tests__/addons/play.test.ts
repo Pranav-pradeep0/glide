@@ -405,10 +405,58 @@ describe('Recommended and the row text (ux-overhaul §3, §12.8 part 2)', () => 
         expect(want(tried({ [first]: 900, [second]: 900 }))).toEqual([]);
     });
 
+    it('a copy on a server at rest waits its turn: another server is asked, the resting one only when alone', () => {
+        const copies = ['https://lim/1', 'https://lim/2', 'https://ok/3'].map(u => src(u, '720p', 'Film.720p.WEB 💾 700 MB'));
+        const list = [done('a', copies.map(c => ({ ...c.stream })))];
+        const resting = (u: string) => u.startsWith('https://lim/');
+        expect(linksToCheck(list, {}).map(l => l.url)).toEqual(['https://lim/1']);
+        expect(linksToCheck(list, {}, undefined, resting).map(l => l.url)).toEqual(['https://ok/3']);
+        expect(linksToCheck(list, { checked: new Map([['https://ok/3', { ok: false }]]) as never }, undefined, resting).map(l => l.url)).toEqual(['https://lim/1']);
+    });
+
     it('Play before any row is ready: the first suitable in ranking order, not above the screen', () => {
         const all = [done('a', [sd.stream, uhd.stream, best.stream].map(st => ({ ...st })))];
         expect(bestSource(all, { screen: 1080 })?.stream.url).toBe('https://1');
         expect(bestSource(all, {})?.stream.url).toBe('https://5');
+    });
+
+    it('Play before any test follows Data saver, the connection and the language, as the tested ranking does', () => {
+        // Data saver: the smallest 1080p; without it the Blu-ray.
+        expect(bestSource(answers, { saveData: true })?.stream.url).toBe('https://1');
+        expect(bestSource(answers, {})?.stream.url).toBe('https://2');
+        // 0.5 MB/s: the 6.2 GB copy needs 0.86.
+        expect(bestSource(answers, { runtimeMin: 120, speedBps: 0.5e6 })?.stream.url).toBe('https://1');
+        // A Hindi copy that fits ranks before an English one of unknown size; Recommended leaves it out, so Play does.
+        const hindi = src('https://8', '1080p', 'Film.1080p.WEB-DL.Hindi 💾 2 GB');
+        const english = src('https://9', '720p', 'Film.720p.WEB.English');
+        const list = [done('a', [hindi.stream, english.stream].map(st => ({ ...st })))];
+        const en = { language: 'en', runtimeMin: 120, speedBps: 2e6 };
+        expect(bestSource(list, en)?.stream.url).toBe('https://9');
+        expect(linksToCheck(list, en).map(l => l.url)).toEqual(['https://9']);
+        // The English one is dead: the Hindi one gets its check, and Play.
+        const noEnglish = { ...en, checked: new Map<string, object>([['https://9', { ok: false }]]) };
+        expect(linksToCheck(list, noEnglish).map(l => l.url)).toEqual(['https://8']);
+        expect(bestSource(list, noEnglish)?.stream.url).toBe('https://8');
+    });
+
+    it('nothing works in the rows: copies above the screen are checked one at a time, and Play takes the one that works', () => {
+        const uhd2 = src('https://6', '4K', 'Film.2160p.WEB 💾 15 GB');
+        const list = [done('a', [uhd.stream, uhd2.stream, sd.stream].map(st => ({ ...st })))];
+        const at = (checked: [string, object][]) => ({ screen: 1080, checked: new Map<string, object>(checked) });
+        const want = (...c: [string, object][]) => linksToCheck(list, at(c)).map(l => l.url);
+        const ok = { ok: true, startMs: 900 };
+        // SD can still work, or works: no 4K copy is opened.
+        expect(want()).toEqual(['https://4']);
+        expect(want(['https://4', ok])).toEqual([]);
+        // SD is dead: the first 4K, then the next; one that works ends it, and is what Play plays.
+        const [first] = want(['https://4', { ok: false }]);
+        const [second] = want(['https://4', { ok: false }], [first, { ok: false }]);
+        expect([first, second].sort()).toEqual(['https://5', 'https://6']);
+        expect(want(['https://4', { ok: false }], [first, {}], [second, ok])).toEqual([]);
+        expect(bestSource(list, at([['https://4', { ok: false }], [first, {}], [second, ok]]))?.stream.url).toBe(second);
+        // Only copies above the screen: checked from the start, never one that isn't ready.
+        const only = [done('a', [stream('https://n', { name: '4K ⬇️' }), { ...uhd.stream }])];
+        expect(linksToCheck(only, { screen: 1080 }).map(l => l.url)).toEqual(['https://5']);
     });
 
     it('a next episode starts on last time\'s bingeGroup, another link; not once it is dead', () => {

@@ -154,6 +154,11 @@ describe('ranking (§4.1–4.2)', () => {
         const r = [src('a', '4k HDR'), src('a', '4k SDR')];
         expect(order(r, { hdr: true })).toEqual(['4k HDR', '4k SDR']);
         expect(order(r)).toEqual(['4k SDR', '4k HDR']);
+        // A screen without HDR: the plain copy goes first even when the HDR one worked before.
+        const worked = [{ addonId: 'a', releaseGroup: 'GRP', quality: '4K' }];
+        const g = [src('a', '4k.HDR.x265-GRP'), src('a', '4k.x264-OTHER')];
+        expect(order(g, { hdr: true, worked })[0]).toBe('4k.HDR.x265-GRP');
+        expect(order(g, { hdr: false, worked })[0]).toBe('4k.x264-OTHER');
     });
 
     it("falls back to each addon's own order, then the user's addon order", () => {
@@ -194,6 +199,11 @@ describe('device check (§4.1)', () => {
         expect(at({ av1Main10: 0 }, 'Film.1080p.10bit.AV1')).toBe('10-bit not supported by this device');
         expect(at({ av1Main10: 2160 }, 'Film.1080p.10bit.AV1')).toBeUndefined();
         expect(at({}, 'Film.1080p.10bit.AV1')).toBeUndefined();
+    });
+
+    it('Dolby Vision over HDR10 needs a screen with either; an APK too old to say rules nothing out', () => {
+        const at = (dv8?: boolean) => deviceProblem({ ...tv, dv8 } as never, one({ name: 'A', title: 'Film.1080p.WEB-DL.DV.HDR.HEVC' }));
+        expect([at(false), at(true), at()]).toEqual(['Dolby Vision not supported', undefined, undefined]);
     });
 
     it('sharper than the screen: ranked after the rest (1080p always allowed), never dimmed', () => {

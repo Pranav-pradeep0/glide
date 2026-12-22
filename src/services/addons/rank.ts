@@ -219,7 +219,9 @@ const HEIGHT: Record<string, number> = { '4K': 2160, '1440p': 1440, '1080p': 108
  */
 export function deviceProblem(caps: VideoCaps | null, s: Source, lowMemory = false): string | undefined {
     if (!caps) { return undefined; }
-    if (s.tags.includes('DV') && !s.tags.includes('HDR') && !(caps.dv5 ?? caps.dv)) { return 'Dolby Vision not supported'; }
+    // Its HDR10 base helps only a screen with HDR10 (`dv8` counts that): on one with neither, a Dolby Vision
+    // copy was recommended to a plain 720p TV (owner, 2026-12-22). `dv8` is missing on an older APK.
+    if (s.tags.includes('DV') && (s.tags.includes('HDR') ? caps.dv8 === false : !(caps.dv5 ?? caps.dv))) { return 'Dolby Vision not supported'; }
     const need = HEIGHT[s.quality];
     if (!need) { return undefined; }
     const codec = s.tags.find(t => t === 'AV1' || t === 'HEVC' || t === 'H.264');
@@ -308,6 +310,8 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number,
         spoken ? 0 : lang,
         // Among those too heavy, the lighter stalls less. Data saver: the smallest at each quality.
         fit === 2 ? needBps(s, ctx)! : ctx.saveData ? bytes ?? Infinity : 0,
+        // A screen known to have no HDR: such a copy after every plain one, even one that worked before.
+        hdr && ctx.hdr === false ? 1 : 0,
         worked ? 0 : 1,
         // A debrid copy already on the server starts at once; an unmarked one may still be fetched.
         s.ready === true ? 0 : 1,
@@ -322,7 +326,7 @@ function keys(s: Source, ctx: RankContext, addonPos: number, posInAddon: number,
 
 /** The checks of [keys], in order: what a "beat" line names. */
 const CHECKS = ['link dead', 'fit', 'above screen', 'cut copy', 'language', 'starts late', 'quality', 'language', 'weight',
-    'worked before', 'ready', 'source type', 'HDR', "addon's order", 'addon order'];
+    'HDR on a plain screen', 'worked before', 'ready', 'source type', 'HDR', "addon's order", 'addon order'];
 
 /**
  * Playable sources best first (by quality level, then §4.2), and those never auto-picked with

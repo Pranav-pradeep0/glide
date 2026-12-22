@@ -612,6 +612,29 @@ describe('fallback when a source fails to start, from the mock (docs/ux-overhaul
         expect(play.fasterParams({ ...p, addon: { ...p.addon, fallback: undefined } }, 1, 600)).toBeNull();
     });
 
+    it('a faster source on a slow evening (2026-12-22): the second slow server means the connection; tested links first', () => {
+        const f = (url: string, gb: number, quality = '1080p') => ({ url, bytes: gb * 1e9, quality, addonId: 'a', addonName: 'A' });
+        const Mbps = 1e6 / 8, len = 6874;
+        const start: any = {
+            videoPath: 'https://one/dv',
+            addon: { quality: '1080p', fallback: [f('https://two/h264', 3.04), f('https://one/untested', 3.05), f('https://two/x264', 1.91), f('https://two/720', 1.1, '720p')] },
+        };
+        const checked = new Map([['https://two/h264', { ok: true, startMs: 482 }], ['https://two/720', { ok: true, startMs: 573 }]]);
+        // The first: another server's 1080p that 3.34 Mbps carries, not the heavier next one.
+        const second = play.fasterParams(start, 3.34 * Mbps, len, 8.09 * Mbps, checked);
+        expect(second.videoPath).toBe('https://two/x264');
+        // That is slow as well: the line. One known to work that it carries, not the untested heavy copy.
+        const third = play.fasterParams(second, 2.89 * Mbps, len, 8.09 * Mbps, checked);
+        expect(third.videoPath).toBe('https://two/720');
+        // Picture before "tested": an untested 1080p copy the line carries, not a tested SD one.
+        const heavy: any = { videoPath: 'https://one/h264', addon: { quality: '1080p', slowServer: 'two', fallback: [f('https://two/sd', 0.38, 'SD'), f('https://two/x264', 1.91)] } };
+        const sd = new Map([['https://two/sd', { ok: true, startMs: 712 }]]);
+        expect(play.fasterParams(heavy, 3.14 * Mbps, len, 5.99 * Mbps, sd).videoPath).toBe('https://two/x264');
+        // A link known dead is never offered.
+        const dead = new Map([['https://two/x264', { ok: false }]]);
+        expect(play.fasterParams(start, 3.34 * Mbps, len, 8.09 * Mbps, dead).videoPath).toBe('https://two/h264');
+    });
+
     it('the error card on an addon play speaks of sources; Retry only where it can help', () => {
         expect(describePlayerError('ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES', undefined, undefined, { format: '4K HEVC' }))
             .toEqual({ title: 'Format not supported', body: "This phone can't play 4K HEVC video." });

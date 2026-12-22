@@ -39,6 +39,7 @@ export function storedContext(a: AddonPlayContext): AddonPlayContext {
     delete kept.tags;
     delete kept.kind;
     delete kept.fallback;
+    delete kept.slowServer;
     delete kept.tries;
     return kept;
 }
@@ -465,7 +466,7 @@ function picks(answers: Answer[], last: LastUsed | undefined, ctx: RankContext, 
     // A held pick in another language gives way too (a copy found to be in the user's language).
     const other = otherLanguage(trusted, ctx);
     return {
-        play, external, ranked, excluded, beat, lastPlayed, usable, trusted,
+        play, external, ranked, excluded, beat, lastPlayed, usable, trusted, other,
         // Last played can stay held: back from the player, its row keeps it (2026-12-08).
         recommended: holdPicks(held, recommendedPicks(trusted, ctx), [...(usable ? [usable] : []), ...trusted.filter(s => !other(s))], ctx),
     };
@@ -560,7 +561,8 @@ export function externalLink(s: Stream, tv: boolean): string | undefined {
  */
 function lanes(answers: Answer[], ctx: RankContext) {
     const { ranked } = rankedFor(answers, ctx);
-    const other = otherLanguage(ranked, ctx);
+    // As Recommended ([picks]): once every copy in the user's language is dead, the others count.
+    const other = otherLanguage(ctx.language ? ranked.filter(s => !dead(s, ctx)) : ranked, ctx);
     const usable = ranked.filter(s => !other(s) && s.ready !== false && !aboveScreen(s, ctx.screen));
     const tried = (s: Source) => dead(s, ctx) || !!ctx.checked?.has(s.stream.url!);
     return (ctx.rows ?? PHONE_ROWS).map(quality => {
@@ -570,12 +572,32 @@ function lanes(answers: Answer[], ctx: RankContext) {
     });
 }
 
+const restingLast = (list: Source[], resting: (url: string) => boolean) =>
+    [...list].sort((x, y) => +resting(x.stream.url!) - +resting(y.stream.url!));
+
 /**
  * What to check now per lane: its first untried one while it has no pick; a row with a pick, `backup`:
- * the next, until one backup works (it walked the whole row before, 2026-12-19).
+ * the next, until one backup works (it walked the whole row before, 2026-12-19). A copy on a server
+ * at rest only when no other is left: rows sat still for its whole minute (2026-12-22).
  */
-function wanted(rows: ReturnType<typeof lanes>, backup: (quality: string) => boolean) {
-    return rows.map(r => r.untried.slice(0, !r.pick ? 1 : r.good < 2 && backup(r.quality) ? 1 : 0));
+function wanted(rows: ReturnType<typeof lanes>, backup: (quality: string) => boolean, resting: (url: string) => boolean) {
+    return rows.map(r => restingLast(r.untried, resting).slice(0, !r.pick ? 1 : r.good < 2 && backup(r.quality) ? 1 : 0));
+}
+
+/**
+ * No row has a copy that works, or one left to check: Play plays one outside them (sharper than the
+ * screen, a quality with no row, another language), so those are checked too, one at a time in
+ * ranking order, until one works. Without this Play started one never checked.
+ */
+function outsideRows(answers: Answer[], rows: ReturnType<typeof lanes>, ctx: RankContext, resting: (url: string) => boolean): Source[] {
+    const check = (s: Source) => ctx.checked?.get(s.stream.url!);
+    if (rows.some(r => r.untried.length || r.all.some(s => !dead(s, ctx) && check(s)?.ok))) { return []; }
+    const inRow = new Set(rows.flatMap(r => r.all));
+    const rest = rankedFor(answers, ctx).ranked.filter(s => !inRow.has(s) && s.ready !== false && !dead(s, ctx));
+    if (rest.some(s => startsInTime(check(s)))) { return []; }
+    const other = otherLanguage(rest, ctx);
+    const untried = restingLast(rest.filter(s => !check(s)), resting);
+    return [untried.find(s => !other(s)) ?? untried[0]].filter(Boolean);
 }
 
 /** The row Play plays from: the first with a pick that fits, else any pick, else (nothing tried) the top-ranked row. */
@@ -587,14 +609,16 @@ function playRow(rows: ReturnType<typeof lanes>, ctx: RankContext) {
  * §4: the links to check now ([checkLinks]), by Recommended's rows: each row without a pick wants its
  * first untried copy in ranking order; Play's row and the focused one (TV) also a backup once they
  * have a pick. Play's row first. Called again after every batch of results: filled rows want nothing.
- * Not ready ones are never opened (a request could start their download).
+ * Rows that end with nothing: [outsideRows].
+ * Not ready ones are never opened (a request could start their download). `resting`: this link's
+ * server refused for a limit of its own, and native waits before asking it again.
  */
-export function linksToCheck(answers: Answer[], ctx: RankContext, focusedRow?: string): { url: string; headers?: Record<string, string> }[] {
+export function linksToCheck(answers: Answer[], ctx: RankContext, focusedRow?: string, resting: (url: string) => boolean = () => false): { url: string; headers?: Record<string, string> }[] {
     const rows = lanes(answers, ctx);
     const play = playRow(rows, ctx)?.quality;
-    const want = wanted(rows, q => q === play || q === focusedRow);
+    const want = wanted(rows, q => q === play || q === focusedRow, resting);
     const order = rows.map((_, i) => i).sort((x, y) => +(rows[y].quality === play) - +(rows[x].quality === play) || x - y);
-    return order.flatMap(i => want[i]).map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
+    return [...order.flatMap(i => want[i]), ...outsideRows(answers, rows, ctx, resting)].map(s => ({ url: s.stream.url!, headers: s.stream.headers }));
 }
 
 /** The list's status line: Recommended's rows settled, of those with any copy to check. */
@@ -608,21 +632,25 @@ export function checkProgress(answers: Answer[], ctx: RankContext): { done: numb
 /**
  * A film's Play (S5), once one addon has answered: what the list shows first ([picks]): last time's
  * link while it can play, else Recommended's first row (tested, held while it stays good). Until
- * one is tested: the first in ranking order the device can play (not above the screen, not dead). Every source ruled out (all not ready,
+ * one is tested: the first in ranking order the device can play (not above the screen, not dead,
+ * not in another language when some copy is in the user's, as Recommended). Every source ruled out (all not ready,
  * all too heavy): the addons' first one. `held`: the list's, shared ([useSources]).
  */
 export function bestSource(answers: Answer[], ctx: RankContext = {}, last?: LastUsed, held?: Map<string, string>): Source | null {
     // Last time's addon still answering: its copy may be the one Resume plays, so nothing is named
     // yet (Love Actually's line named Flix-Streams, then Resume played last time's PenguPlay, 2026-12-09).
     if (last && answers.some(a => a.addonId === last.addonId && a.state === 'loading')) { return null; }
-    const { play, ranked, usable, trusted, recommended, beat } = picks(answers, last, ctx, held);
+    const { play, ranked, usable, trusted, other, recommended, beat } = picks(answers, last, ctx, held);
     // The first row that works and fits (owner, 2026-12-08); none fits: the first that works. No row
     // has one (still testing, or the working copies are at other qualities): a copy that started in
     // time, one that fits first; else the first suitable in ranking order.
     const works = (s: Source) => startsInTime(ctx.checked?.get(s.stream.url!));
-    const tested = trusted.find(s => works(s) && fitOf(s, ctx) < 2) ?? trusted.find(works);
-    const early = ranked.find(s => !aboveScreen(s, ctx.screen) && !untrusted(s, ctx));
-    const best = usable ?? recommended.find(p => fitOf(p, ctx) < 2) ?? recommended[0] ?? tested ?? early ?? ranked[0];
+    // Copies in another language only once none in the user's is left to try, as Recommended leaves them out.
+    const mine = trusted.filter(s => !other(s));
+    const working = (list: Source[]) => list.find(s => works(s) && fitOf(s, ctx) < 2) ?? list.find(works);
+    const early = () => mine.find(s => !aboveScreen(s, ctx.screen) && !ctx.checked?.has(s.stream.url!));
+    const tested = working(mine) ?? (early() ? undefined : working(trusted));
+    const best = usable ?? recommended.find(p => fitOf(p, ctx) < 2) ?? recommended[0] ?? tested ?? early() ?? mine[0] ?? ranked[0];
     const out = best ?? play.find(s => !noIndex(s, ctx)) ?? play[0] ?? null;
     traceChange('play', 'best', () => `Play picks ${out ? traceSource(out, ctx) : 'nothing'} (${usable ? 'last played' : recommended[0] ? 'Recommended' : tested ? 'tested, outside the rows' : best ? 'nothing tested yet: ranking order' : 'every source ruled out: the first listed'})`);
     traceChange('rank', 'pick', () => `pick ${out ? short(out.stream.url) : 'none'} of ${play.length}: top 3 ranked`
@@ -668,7 +696,8 @@ export function nextFeed(answers: Answer[], source: Source): Source[] | undefine
  * A film or episode's sources to fall back to (§6): first the trusted ones at the failed source's
  * quality (the user chose that quality, or the ranking did for the connection), the same file on
  * another server first (addons often list one file on several, at very different speeds), then
- * the ranked rest, best first; none if it's the only one.
+ * the ranked rest, best first; none if it's the only one. In each, those whose link was tried and
+ * starts come first, and past the ones tried by themselves, so "switch" has some known to work.
  */
 export function nextSources(answers: Answer[], source: Source, ctx: RankContext = {}): Source[] | undefined {
     const { play } = playable(answers, ctx);
@@ -676,7 +705,10 @@ export function nextSources(answers: Answer[], source: Source, ctx: RankContext 
     const rest = rankSources(play, ctx).ranked.filter(s => s.stream.url !== source.stream.url);
     const same = rest.filter(s => s.quality === me.quality && !untrusted(s, ctx));
     const twin = (s: Source) => twins(me, s);
-    const out = [...same.filter(twin), ...same.filter(s => !twin(s)), ...rest.filter(s => !same.includes(s))];
+    const tested = (s: Source) => startsInTime(ctx.checked?.get(s.stream.url!));
+    const testedFirst = (list: Source[]) => [...list.filter(tested), ...list.filter(s => !tested(s))];
+    const all = [...testedFirst(same.filter(twin)), ...testedFirst(same.filter(s => !twin(s))), ...rest.filter(s => !same.includes(s))];
+    const out = [...all.slice(0, MAX_TRIES), ...testedFirst(all.slice(MAX_TRIES))];
     trace('play', () => `backups for ${short(source.stream.url)}: ${out.slice(0, CARRIED).map((x, i) => `\n  ${i + 1}. ${traceSource(x, ctx)}`).join('') || 'none'}`);
     return out.length ? out : undefined;
 }
@@ -728,27 +760,39 @@ export function refreshedParams<P extends PlayParams>(p: P, s: Stream): P {
 /**
  * Mid-film "Switch to a faster source" (§6). This link's speed (`bps`) against the usual one
  * (recent plays; none: [ASSUMED_SPEED]) says what is slow:
- * - under half the usual, or unknown: its server. The next ranked source, same size or better.
- * - near the usual: the connection. The best one left that fits `bps` (size ÷ length × 1.2),
- *   else the smallest known.
+ * - under half the usual, or unknown: its server. Another server's copy of the same quality, one that
+ *   fits `bps` if there is one; else the next ranked.
+ * - near the usual, or a second server is slow too: the connection. The best one left that fits `bps`
+ *   (size ÷ length × 1.2), else the smallest known. (A slow evening against a faster usual speed blamed
+ *   server after server and offered copies as heavy, 2026-12-22.)
+ * Links known dead (`checked`) are never offered; within a quality, those tried and working go before untried ones.
  * A fresh start of the try count: the user asked. Null: nothing left to switch to.
  */
-export function fasterParams<P extends PlayParams>(p: P, bps: number, durationSec: number, usualBps = ASSUMED_SPEED): P | null {
-    const list = p.addon?.fallback;
+export function fasterParams<P extends PlayParams>(p: P, bps: number, durationSec: number, usualBps = ASSUMED_SPEED, checked?: RankContext['checked']): P | null {
+    const list = p.addon?.fallback?.filter(f => checked?.get(f.url)?.ok !== false);
     if (!list?.length || !p.addon) { return null; }
-    let i = 0;
-    if (bps > 0 && durationSec > 0 && bps >= usualBps / 2) {
-        const fits = list.findIndex(f => !!f.bytes && !tooSlow(f.bytes, durationSec, bps));
-        i = fits >= 0 ? fits : list.reduce((best, f, j) => (f.bytes && f.bytes < (list[best].bytes ?? Infinity) ? j : best), 0);
+    const { quality, slowServer } = p.addon;
+    const here = serverOf(p.videoPath);
+    const pick = (from: FallbackSource[]): FallbackSource | undefined => from.find(f => startsInTime(checked?.get(f.url))) ?? from[0];
+    const fits = (f: FallbackSource) => !!f.bytes && !tooSlow(f.bytes, durationSec, bps);
+    const connection = bps > 0 && durationSec > 0 && (bps >= usualBps / 2 || (!!slowServer && slowServer !== here));
+    let next: FallbackSource;
+    if (connection) {
+        // The sharpest quality it carries, tested or not: a tested SD copy was offered over a 1080p one that fitted.
+        const fitting = list.filter(fits);
+        const best = Math.min(...fitting.map(f => LEVELS.indexOf(f.quality ?? 'Source')));
+        next = pick(fitting.filter(f => LEVELS.indexOf(f.quality ?? 'Source') === best)) ?? list.reduce((best, f) => (f.bytes && f.bytes < (best.bytes ?? Infinity) ? f : best), list[0]);
     } else {
         // The server is slow: another server. The same file from another addon on this one gave 0 KB
         // for 35 s (2026-12-19). Only this server left: nothing to switch to.
-        i = list.findIndex(f => serverOf(f.url) !== serverOf(p.videoPath));
-        if (i < 0) { trace('play', 'faster source: every backup is on this slow server'); return null; }
+        const others = list.filter(f => serverOf(f.url) !== here);
+        if (!others.length) { trace('play', 'faster source: every backup is on this slow server'); return null; }
+        const same = others.filter(f => f.quality === quality);
+        next = pick(same.filter(fits)) ?? pick(same) ?? others[0];
     }
-    const fallback = [list[i], ...list.filter((_, j) => j !== i)];
-    trace('play', `faster source: this link ${mbps(bps)} vs usual ${mbps(usualBps)} -> ${bps > 0 && bps >= usualBps / 2 ? 'the connection is slow: lighter file' : 'this server is slow: next ranked'}: ${list[i].quality} ${list[i].addonName} ${list[i].bytes ? `${(list[i].bytes! / 1e9).toFixed(2)}GB` : ''}`);
-    return fallbackParams({ ...p, addon: { ...p.addon, fallback, tries: { n: 1, of: p.addon.tries?.of ?? 1 + list.length } } }, 'slow');
+    const fallback = [next, ...list.filter(f => f !== next)];
+    trace('play', `faster source: this link ${mbps(bps)} vs usual ${mbps(usualBps)} -> ${connection ? 'the connection is slow: lighter file' : 'this server is slow: another server'}: ${next.quality} ${next.addonName} ${next.bytes ? `${(next.bytes / 1e9).toFixed(2)}GB` : ''}`);
+    return fallbackParams({ ...p, addon: { ...p.addon, slowServer: here, fallback, tries: { n: 1, of: p.addon.tries?.of ?? 1 + list.length } } }, 'slow');
 }
 
 const serverOf = (url: string) => url.split('/')[2];

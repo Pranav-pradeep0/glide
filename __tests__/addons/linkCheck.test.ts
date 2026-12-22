@@ -49,6 +49,7 @@ describe('the bridge to the native link checker', () => {
         mockSend({ home: { 'https://lim:8080/f/A': { ok: true, startMs: 900 } } });
         mockSend({ home: { 'https://lim:8080/f/B': { ok: false, refused: true, limited: 'lim' } } });
         expect(bridge.checkedLinks('home').get('https://lim:8080/f/A')).toMatchObject({ ok: false, refused: true });
+        expect([bridge.isResting('https://lim:8080/f/new'), bridge.isResting('https://other/f')]).toEqual([true, false]);
         bridge.markFailed('https://f/1', 'home');
         expect(bridge.checkedLinks('home').get('https://f/1')).toMatchObject({ ok: false, refused: true });
         expect(mockNative.markFailed).toHaveBeenCalledWith('https://f/1', 'home', undefined);

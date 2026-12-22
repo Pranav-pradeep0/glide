@@ -13,7 +13,7 @@ import { usePulseStyle } from '@/components/Skeleton';
 import { joinMeta } from '@/components/VideoRow';
 import { useTheme } from '@/hooks/useTheme';
 import { AddonService } from '@/services/addons/AddonService';
-import { cancelWaiting, checkedLinks, checkLinks, forgetLinks, LinkChecks } from '@/services/addons/linkCheck';
+import { cancelWaiting, checkedLinks, checkLinks, forgetLinks, isResting, LinkChecks } from '@/services/addons/linkCheck';
 import { rankContext } from '@/services/addons/playRecord';
 import { throttle } from '@/hooks/video-player/types';
 import { onNetworkChange } from '@/native/GlideNative';
@@ -165,7 +165,7 @@ export function useSources(meta: Meta | MetaPreview, videoId: string, metaAddonI
         if (!focused) { return; }
         const run = () => {
             const { answers, ranking } = store.get();
-            if (answers && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking, store.focusedRow()), ranking.network ?? ''); }
+            if (answers && !isChannel(meta)) { checkLinks(linksToCheck(answers, ranking, store.focusedRow(), isResting), ranking.network ?? ''); }
         };
         run();
         const off = [store.subscribe(run), store.onFocusedRow(run)];
