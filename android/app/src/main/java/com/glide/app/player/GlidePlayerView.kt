@@ -1234,6 +1234,19 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
         // Outside everything, so the index lookup is served from the fetched end ([AddonSource.Tail]) and local, SMB and Telegram files get it too.
         val base = SmbAwareDataSource.Factory(DefaultDataSource.Factory(context, httpSource))
         val withIndex = DataSource.Factory { MkvIndexSource(base.createDataSource(), { base.createDataSource() }, AddonSource.mkvIndex) }
+        // Read-ahead sits in the Java heap. media3's default (50 s, up to 131 MB) held
+        // 42 MB of an 80 MB heap on a 1 GB TV: the system, short of RAM, kept forcing
+        // GCs and the picture stuttered. A quarter of the app's heap: 20 MB there, 64 MB
+        // on a typical phone, still tens of seconds of a film.
+        val readAhead = context.getSystemService(ActivityManager::class.java).memoryClass * (1 shl 20) / 4
+        val loadControl = when {
+            isLocalUri(uri) -> DefaultLoadControl.Builder().setTargetBufferBytes(readAhead).build()
+            // Low memory + a server on this device (Stremio): it already holds the film, so
+            // read ahead little and leave RAM for it; Android kills it first when short.
+            com.glide.app.LowMemory.on && PlayerErrorPolicy.isLoopback(uri) ->
+                StreamLoadControl(8 shl 20, minMs = 15_000, maxMs = 30_000, startMs = 2_500)
+            else -> StreamLoadControl(readAhead)
+        }
         val p = ExoPlayer.Builder(context, renderers)
             // smb:// to the network-share reader, tg:// to Telegram, everything else as before.
             .setMediaSourceFactory(DefaultMediaSourceFactory(withIndex, extractors)
@@ -1251,26 +1264,7 @@ class GlidePlayerView(private val reactContext: ThemedReactContext) :
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(wakeMode)
-            .setLoadControl(DefaultLoadControl.Builder()
-                // Read-ahead sits in the Java heap. media3's default (50 s, up to 131 MB) held
-                // 42 MB of an 80 MB heap on a 1 GB TV: the system, short of RAM, kept forcing
-                // GCs and the picture stuttered. A quarter of the app's heap: 20 MB there, 64 MB
-                // on a typical phone, still tens of seconds of a film.
-                .setTargetBufferBytes(context.getSystemService(ActivityManager::class.java).memoryClass * (1 shl 20) / 4)
-                .apply {
-                    // Low memory + a server on this device (Stremio): it already holds the film, so
-                    // read ahead little and leave RAM for it; Android kills it first when short.
-                    if (com.glide.app.LowMemory.on && PlayerErrorPolicy.isLoopback(uri)) {
-                        setTargetBufferBytes(8 shl 20)
-                        setBufferDurationsMs(15_000, 30_000, 2_500, 5_000)
-                    }
-                    // Telegram takes ~3 s to answer from a new spot; starting on 1 s of video (media3:
-                    // 2.5 s, 5 s after a stall) takes ~1.5 s off each jump (docs/telegram.md seek matrix).
-                    if (uri.startsWith("tg://")) setBufferDurationsMs(
-                        DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, 1000, 2000,
-                    )
-                }
-                .build())
+            .setLoadControl(loadControl)
             .build()
 
         // Seeded before prepare, so the first track selection is already the right one.

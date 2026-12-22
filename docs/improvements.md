@@ -12,7 +12,6 @@ Started 2026-10-11 from a walk of the main screens.
 - **Perf** — measured on a Nothing Phone 2 (release build, temporary render counter) — S–M
   - Above 100% volume, each volume key press still redraws the player once
   - A server answering HTTP 429 while a film plays logs a NullPointerException or IllegalStateException in the extractor; playback recovers by itself. Seen on the TV, 2026-12-22
-  - After a stall the player starts again with ~2 s buffered (`setBufferDurationsMs`, 2.5 s to start, 5 s after a stall), so on a slow line it stalls again within seconds
   - Other per-step state found (batch 8 item 7): the speed hold gesture sets React state per 0.25× step; `play()` / `pause()` / `handleEnd` always build a new state object (per tap, not per frame). Playback progress itself renders nothing: refs and shared values only
 
 ## UI / UX rough edges
