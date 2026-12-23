@@ -386,7 +386,8 @@ export function TvSelectedTop({ bind, wheel }: { bind: (set: (s: TvSelected) => 
                 <>
                     <Gradient horizontal colors={['rgba(0,0,0,0.88)', 'rgba(0,0,0,0.7)', 'rgba(0,0,0,0.35)', 'rgba(0,0,0,0)']} locations={[0, 200 / w, 400 / w, 620 / w]} style={StyleSheet.absoluteFill} />
                     <Gradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']} locations={[0, 0.38]} style={StyleSheet.absoluteFill} />
-                    <Gradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']} locations={[0.3, 1]} style={styles.wheelCorner} />
+                    {/* Round, from the corner: a box faded only downwards left a hard right edge. */}
+                    <View style={styles.wheelCorner} />
                 </>
             ) : <SlantShade />}
             {sel && (
@@ -457,6 +458,6 @@ const styles = StyleSheet.create({
     stillText: { position: 'absolute', left: metrics.gutter, top: 56, width: 470, gap: 10 },
     // Wheel: the words, between the type bar and the card (wheelGeometry).
     wheelText: { position: 'absolute', left: metrics.gutter, top: WORDS.top, height: WORDS.height, overflow: 'hidden', width: 460, gap: 8 },
-    wheelCorner: { position: 'absolute', left: 0, bottom: 0, width: '60%', height: '70%' },
+    wheelCorner: { ...StyleSheet.absoluteFill, backgroundImage: 'radial-gradient(ellipse 70% 85% at 0% 100%, rgba(0,0,0,0.75) 0%, rgba(0,0,0,0.5) 45%, rgba(0,0,0,0) 100%)' },
     stillName: { fontSize: 36, lineHeight: 42, fontWeight: '700', letterSpacing: -0.5 },
 });
