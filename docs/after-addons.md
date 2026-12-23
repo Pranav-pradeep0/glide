@@ -174,9 +174,9 @@ Do the money and identity parts yourself; no agent needs those details.
 A second way to test, without a new upload: Google lets a licence tester install a build from a computer if its app id
 is the Play one, whatever its signature. It has to replace the Play install and its data, so use a spare device.
 
-### 3.5 Words for the privacy page and Data safety (draft, the owner approves)
+### 3.5 Words for the privacy page and Data safety
 
-- `docs/privacy.html`, one row in the table: **Tips** · "Which tip you choose. You pay on Google Play's own screen, and
+- `docs/privacy.html`, one row in the table (approved by the owner and added 2026-12-23; live once `main` is pushed): **Tips** · "Which tip you choose. You pay on Google Play's own screen, and
   Glide never sees your card or payment details." · "Google Play, directly" · "Only if you leave a tip".
 - **Data safety: nothing to add.** Google's help (answer/10787469) says that an app using Google Play's billing system
   doesn't declare what that service collects, and data that stays on the device isn't declared either. Glide sends
