@@ -149,7 +149,7 @@ Built:
   Until then: ring + TV grow + focus tint in `Touchable`; `preferFocus` (TV-only, released after
   first blur so FlashList recycling can't steal focus back); `focusRing={false}` opt-out; toggle
   rows are one stop on TV; sheets/dialogs hide the close X on TV and start focus on content;
-  `TV_SCALE` 1.2, gutter 48, overscan 27, 3-column grid; grid default on TV; card ⋮ hidden on TV
+  `TV_SCALE` 1.2, gutter 48, overscan 27, 3-column grid; grid default on TV (since 2026-12-23 Home and a folder's videos start as a list, the owner's choice); card ⋮ hidden on TV
   (options via list view's row → Right → ⋮).
   `TvRemoteModule.watch` (every window, TV): Android's own focus restores and clear-focus
   fallbacks used to land on the window's first focusable view (the player's back arrow); Play or

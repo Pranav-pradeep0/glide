@@ -73,8 +73,7 @@ export default function AlbumVideosScreen() {
     const sort = storedSort || undefined;
     const { videos, order, loading, loadingMore, hasMore, loadMore, refetch } = useAlbumVideos(albumTitle, bucketId, sort);
     const videoAccess = usePermissionStore((s) => s.video.access);
-    // Cards on a TV: bigger targets, and the D-pad moves across as well as down.
-    const [viewMode, setViewMode] = usePref<ViewMode>('albumVideos.viewMode', IS_TV ? 'grid' : 'list');
+    const [viewMode, setViewMode] = usePref<ViewMode>('albumVideos.viewMode', 'list');
     const [selectedVideo, setSelectedVideo] = useState<VideoFile | null>(null);
     const [optionsVisible, setOptionsVisible] = useState(false);
     // Only a pull shows the spinner: `loading` is also set by the quiet reload on opening.

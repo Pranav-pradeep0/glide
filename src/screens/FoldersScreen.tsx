@@ -218,8 +218,7 @@ export default function FoldersScreen() {
     const { albums, loading, error, refetch } = useAlbums();
     const videoAccess = usePermissionStore((s) => s.video.access);
 
-    // Cards on a TV: bigger targets, and the D-pad moves across as well as down.
-    const [viewMode, setViewMode] = usePref<ViewMode>('folders.viewMode', IS_TV ? 'grid' : 'list');
+    const [viewMode, setViewMode] = usePref<ViewMode>('folders.viewMode', 'list');
     const [sortBy, setSortBy] = usePref<SortByOption>('folders.sortBy', 'name');
     const flashListRef = useRef<any>(null);
     useTabScrollToTop(() => flashListRef.current);
