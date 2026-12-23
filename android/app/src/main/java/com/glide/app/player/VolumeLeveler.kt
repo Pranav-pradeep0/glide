@@ -17,7 +17,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
-import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -29,17 +28,18 @@ import kotlin.math.sqrt
  * The volume leveler: quieter action, clearer voices (docs/volume-leveler.md).
  *
  * Always in the sink's chain, so a toggle never rebuilds the player. Per frame:
- * dialogue-first mix (5.1/7.1 to stereo, centre lifted) -> compressor with make-up gain ->
- * look-ahead true-peak limiter. Off, the input passes through bit-exact.
+ * dialogue-first mix (5.1/7.1 to stereo, centre lifted) -> [DialogueGain], which holds loud
+ * scenes and songs at the dialogue's level -> look-ahead true-peak limiter. Off, the input
+ * passes through bit-exact.
  *
- * The output is held [latencyFrames] behind the input (the limiter's look-ahead) and the
- * held frames are released at end of stream, so frames out equal frames in and A/V sync
- * is untouched -- the sink's clock counts frames written.
+ * The output is held [latencyFrames] behind the input (the gain's 0.3 s and the limiter's
+ * look-ahead) and the held frames are released at end of stream, so frames out equal frames in
+ * and A/V sync is untouched -- the sink's clock counts frames written.
  *
  * 5.1 and 7.1 change channel count when on, which only a sink reconfigure can apply:
  * [needsReconfigure] says so and [LevelerAudioSink] does it. Until then, and for other
  * counts (3, 4, 5, 7: FFmpeg and Android order them differently, so the centre is not
- * known), the dynamics run on all channels and the platform folds them down, as before.
+ * known), the gain runs on all channels and the platform folds them down, as before.
  *
  * Runs after DefaultAudioSink's ToInt16 stage (custom processors only run without float
  * output), so 16-bit is the only encoding it can see; anything else stands it aside.
@@ -83,11 +83,17 @@ class VolumeLeveler : BaseAudioProcessor() {
     private var hold = 0
     var latencyFrames = 0
         private set
+    /** Frames from the input to the limiter: the gain's look-ahead. */
+    private var ahead = 0
+    private var limiterLatency = 0
+    private var holdFrames = 0
     private var ringFrames = 0
     private var xRing = ShortArray(0)
+    /** The mix, waiting [ahead] frames for its gain. */
+    private var mixRing = FloatArray(0)
     private var yRing = DoubleArray(0)
-    /** Per frame, the largest |value| in [yRing] across channels: bounds the true peak. */
-    private var yPeak = DoubleArray(0)
+    /** The last frame with a value over [LOUD]: only near one can the true peak pass the ceiling. */
+    private var lastLoud = 0L
     private var scratch = ShortArray(0)
     private var frame = 0L
 
@@ -96,22 +102,22 @@ class VolumeLeveler : BaseAudioProcessor() {
     private var mix = 0.0
     private var fadeStep = 0.0
 
-    // Compressor.
+    // Gain: K-weighted powers per block into [DialogueGain], ramped linearly between blocks.
+    private val dialogue = DialogueGain()
     private var shelf = Biquad.IDENTITY
     private var highPass = Biquad.IDENTITY
+    private var bandLow = Biquad.IDENTITY
+    private var bandHigh = Biquad.IDENTITY
     private var kState = DoubleArray(0)
-    private var aDet = 0.0
-    private var aAtt = 0.0
-    private var aRel = 0.0
-    private var aAttN = 0.0
-    private var aRelN = 0.0
-    private var power = 0.0
-    private var gainDb = 0.0
-    /** Linear gain now, and its per-frame step toward the next control point. */
+    private var block = 0
+    private var inBlock = 0
+    private var sumTotal = 0.0
+    private var sumVoice = 0.0
+    private var sumBand = 0.0
+    /** Linear gain now, its per-frame step, and where this block's ramp ends. */
     private var gLin = 1.0
     private var gStep = 0.0
-    /** Frames since the wet chain (re)started; the detector primes on the first ones. */
-    private var primed = 0
+    private var gNext = Double.NaN
     private var w = DoubleArray(0)
 
     // Limiter: segment peaks, sliding minimum, release, box average.
@@ -139,23 +145,23 @@ class VolumeLeveler : BaseAudioProcessor() {
         dryMix = if (outCh != inCh) downmix(inCh, REFERENCE) else null
 
         hold = max(1, (rate * LOOKAHEAD_S).roundToInt())
-        latencyFrames = hold + TAPS / 2 - 1
-        ringFrames = latencyFrames + TAPS + 1
-        xRing = ShortArray(ringFrames * inCh)
+        block = (rate * DialogueGain.BLOCK_S).roundToInt()
+        ahead = block * DialogueGain.AHEAD
+        limiterLatency = hold + TAPS / 2 - 1
+        latencyFrames = ahead + limiterLatency
+        holdFrames = latencyFrames + 1
+        ringFrames = limiterLatency + TAPS + 1
+        xRing = ShortArray(holdFrames * inCh)
+        mixRing = FloatArray(ahead * outCh)
         yRing = DoubleArray(ringFrames * outCh)
-        yPeak = DoubleArray(ringFrames)
         w = DoubleArray(outCh)
         frame = 0L
 
         fadeStep = 1.0 / (rate * FADE_S)
         shelf = Biquad.highShelf(rate, 1500.0, 4.0, 0.7071)
         highPass = Biquad.highPass(rate, 38.0, 0.5)
-        aDet = coefficient(DETECT_S)
-        aAtt = coefficient(ATTACK_S)
-        aRel = coefficient(RELEASE_S)
-        // The same smoothing, applied once per CONTROL frames.
-        aAttN = 1 - (1 - aAtt).pow(CONTROL)
-        aRelN = 1 - (1 - aRel).pow(CONTROL)
+        bandLow = Biquad.highPass(rate, 300.0, 0.7071)
+        bandHigh = Biquad.lowPass(rate, 3400.0, 0.7071)
         aLimRel = coefficient(LIMIT_RELEASE_S)
         dqIndex = LongArray(hold + 1)
         dqValue = DoubleArray(hold + 1)
@@ -208,12 +214,12 @@ class VolumeLeveler : BaseAudioProcessor() {
 
         for (i in 0 until frames) {
             val t = frame
-            val slot = (t % ringFrames).toInt()
+            val slot = (t % holdFrames).toInt()
             for (c in 0 until inCh) {
                 xRing[slot * inCh + c] = if (input == null) 0 else scratch[i * inCh + c]
             }
             if (on && !wetRunning) startWet()
-            val gain = if (wetRunning) wetFrame(t, slot) else 1.0
+            val gain = if (wetRunning) wetFrame(t, slot, input != null) else 1.0
 
             val f = t - latencyFrames
             if (f >= 0) {
@@ -221,7 +227,7 @@ class VolumeLeveler : BaseAudioProcessor() {
                 if (f >= wetFrom || target == 0.0) {
                     mix = if (mix < target) min(target, mix + fadeStep) else max(target, mix - fadeStep)
                 }
-                writeFrame(out!!, (f % ringFrames).toInt(), gain)
+                writeFrame(out!!, (f % holdFrames).toInt(), (Math.floorMod(t - limiterLatency, ringFrames.toLong())).toInt(), gain)
                 if (mix == 0.0 && !on) wetRunning = false
             }
             frame++
@@ -233,12 +239,17 @@ class VolumeLeveler : BaseAudioProcessor() {
         wetRunning = true
         wetFrom = frame
         yRing.fill(0.0)
-        yPeak.fill(0.0)
+        lastLoud = Long.MIN_VALUE / 2
+        mixRing.fill(0f)
+        dialogue.restart()
+        kState = DoubleArray((outCh + 1) * 8 + 8)
+        inBlock = 0
+        sumTotal = 0.0
+        sumVoice = 0.0
+        sumBand = 0.0
+        gLin = 1.0
         gStep = 0.0
-        kState = DoubleArray(outCh * 4 * 2)
-        power = 0.0
-        gainDb = 0.0
-        primed = 0
+        gNext = Double.NaN
         lastSegment = 0.0
         dqHead = 0
         dqSize = 0
@@ -249,58 +260,37 @@ class VolumeLeveler : BaseAudioProcessor() {
 
     /**
      * Runs the wet chain for input frame [t] and returns the limiter gain for the frame
-     * that leaves the delay now, t - [latencyFrames].
+     * that leaves the delay now, t - [latencyFrames]. [heard] is false for the silence that
+     * flushes the tail: the gain holds, so the last moments don't swell.
      */
-    private fun wetFrame(t: Long, slot: Int): Double {
+    private fun wetFrame(t: Long, xSlot: Int, heard: Boolean): Double {
         // Mix.
         val m = wetMix
         for (o in 0 until outCh) {
             if (m == null) {
-                w[o] = xRing[slot * inCh + o] / 32768.0
+                w[o] = xRing[xSlot * inCh + o] / 32768.0
             } else {
                 var s = 0.0
-                for (c in 0 until inCh) s += m[o * inCh + c] * xRing[slot * inCh + c]
+                for (c in 0 until inCh) s += m[o * inCh + c] * xRing[xSlot * inCh + c]
                 w[o] = s / 32768.0
             }
         }
 
-        // Compressor: K-weighted mean square, soft-knee curve, attack/release in dB.
-        var ms = 0.0
-        for (o in 0 until outCh) {
-            val k = highPass.run(shelf.run(w[o], kState, o * 8), kState, o * 8 + 4)
-            ms += k * k
-        }
-        // Until the look-ahead has filled once (after a seek or a switch-on), the level is the
-        // plain mean so far and the gain follows it at once. Starting from silence instead
-        // would play the first ~20 ms at full make-up gain: a bump after every seek.
-        val priming = primed < latencyFrames
-        if (priming) power += (ms / outCh - power) / ++primed else power += (ms / outCh - power) * aDet
-        // The gain curve (a log and a pow) once per CONTROL frames, ramped linearly between.
-        // This runs on ExoPlayer's playback thread, which also releases video frames; per
-        // frame it was the leveler's largest cost and a 1 GB TV dropped frames. Exact for a
-        // target held over the block ((1 - a)^N is N one-frame steps); the target moves on a
-        // 10 ms detector, the block is ~0.17 ms. The limiter follows the gain, so the ceiling
-        // is unaffected.
-        if (priming || (t - wetFrom) % CONTROL == 0L) {
-            val over = 10 * log10(power + 1e-10) - THRESHOLD_DB
-            val target = when {
-                2 * over < -KNEE_DB -> 0.0
-                2 * abs(over) <= KNEE_DB -> SLOPE * (over + KNEE_DB / 2).pow(2) / (2 * KNEE_DB)
-                else -> SLOPE * over
-            }
-            gainDb = if (priming) target else gainDb + (target - gainDb) * (if (target < gainDb) aAttN else aRelN)
-            val next = 10.0.pow((gainDb + MAKEUP_DB) / 20)
-            if (priming) { gLin = next; gStep = 0.0 } else gStep = (next - gLin) / CONTROL
-        }
+        if (heard) measure(xSlot, m != null) else gStep = 0.0
+
+        // The mix of [ahead] frames ago, at the gain chosen having heard what came after it.
+        val slot = (t % ringFrames).toInt()
+        val at = ((t - wetFrom) % ahead).toInt()
         gLin += gStep
         val g = gLin
         var framePeak = 0.0
         for (o in 0 until outCh) {
-            val y = w[o] * g
+            val y = mixRing[at * outCh + o] * g
+            mixRing[at * outCh + o] = w[o].toFloat()
             yRing[slot * outCh + o] = y
             framePeak = max(framePeak, abs(y))
         }
-        yPeak[slot] = framePeak
+        if (framePeak > LOUD) lastLoud = t
 
         // Limiter. The segment between j and j+1 (j = t - TAPS/2) is now interpolable;
         // frame j's peak covers both segments either side of it.
@@ -328,21 +318,50 @@ class VolumeLeveler : BaseAudioProcessor() {
         return min(1.0, boxSum / hold)
     }
 
+    /** Adds the frame in [w] to the block's powers, and at the block's end takes the next gain. */
+    private fun measure(xSlot: Int, folded: Boolean) {
+        var common = 0.0
+        var commonK = 0.0
+        for (o in 0 until outCh) {
+            val k = highPass.run(shelf.run(w[o], kState, o * 8), kState, o * 8 + 4)
+            sumTotal += k * k
+            common += w[o]
+            commonK += k
+        }
+        // The voice part: the centre as the mix carries it, or what the channels share (whose
+        // weighting is the mean of theirs: the filters are linear).
+        val v = if (folded) wetMix!![CENTER] * xRing[xSlot * inCh + CENTER] / 32768.0 else common / outCh
+        val at = outCh * 8
+        val vk = if (folded) highPass.run(shelf.run(v, kState, at), kState, at + 4) else commonK / outCh
+        val vb = bandHigh.run(bandLow.run(v, kState, at + 8), kState, at + 12)
+        sumVoice += vk * vk
+        sumBand += vb * vb
+        if (++inBlock < block) return
+
+        // A mono track plays from both speakers; the voice part is in every channel.
+        val heardFrom = max(2, outCh).toDouble()
+        val both = if (outCh == 1) 2.0 else 1.0
+        val db = dialogue.next(sumTotal * both / block, sumVoice * heardFrom / block, sumBand * heardFrom / block, folded)
+        inBlock = 0
+        sumTotal = 0.0
+        sumVoice = 0.0
+        sumBand = 0.0
+        if (db.isNaN()) return
+        // The first gain applies at once: a ramp from 0 dB would be a bump after every seek.
+        if (gNext.isNaN()) gNext = 10.0.pow(db / 20)
+        gLin = gNext
+        gNext = 10.0.pow(db / 20)
+        gStep = (gNext - gLin) / block
+    }
+
     /** Largest |value| between frames j and j+1 at 4x, all channels. */
     private fun segmentPeak(j: Long): Double {
+        // Exact shortcut: an interpolated value is at most max|y| * sum|h|. With no frame of the
+        // window over [LOUD] that bound is under the ceiling and decides nothing (only values over
+        // CEILING do), so the filter is skipped.
+        if (j + TAPS / 2 - lastLoud >= TAPS) return 0.0
         var peak = 0.0
         val start = Math.floorMod(j - TAPS / 2 + 1, ringFrames.toLong()).toInt()
-        // Exact shortcut: an interpolated value is at most max|y| * sum|h|. Under the ceiling
-        // that bound decides nothing (only values over CEILING do), so the filter is skipped.
-        var s = start
-        var windowMax = 0.0
-        for (i in 0 until TAPS) {
-            windowMax = max(windowMax, yPeak[s])
-            if (++s == ringFrames) s = 0
-        }
-        // The margin covers rounding: the filter's own sum may land an ulp above the bound.
-        val bound = windowMax * H_ABS_SUM * (1 + 1e-9)
-        if (bound <= CEILING) return bound
         for (o in 0 until outCh) {
             for (q in 0 until 3) {
                 var v = 0.0
@@ -358,14 +377,14 @@ class VolumeLeveler : BaseAudioProcessor() {
         return peak
     }
 
-    private fun writeFrame(out: ByteBuffer, fs: Int, gain: Double) {
+    private fun writeFrame(out: ByteBuffer, fs: Int, ys: Int, gain: Double) {
         val d = dryMix
         if (mix == 0.0 && d == null) {
             for (c in 0 until inCh) out.putShort(xRing[fs * inCh + c])
             return
         }
         for (o in 0 until outCh) {
-            val wet = if (mix > 0.0) yRing[fs * outCh + o] * gain else 0.0
+            val wet = if (mix > 0.0) yRing[ys * outCh + o] * gain else 0.0
             val dry = if (mix < 1.0) {
                 if (d == null) xRing[fs * inCh + o] / 32768.0
                 else {
@@ -418,18 +437,18 @@ class VolumeLeveler : BaseAudioProcessor() {
                 val a0 = 1 + alpha
                 return Biquad((1 + cw) / 2 / a0, -(1 + cw) / a0, (1 + cw) / 2 / a0, -2 * cw / a0, (1 - alpha) / a0)
             }
+
+            fun lowPass(rate: Int, fc: Double, q: Double): Biquad {
+                val w0 = 2 * PI * fc / rate
+                val alpha = sin(w0) / (2 * q)
+                val cw = cos(w0)
+                val a0 = 1 + alpha
+                return Biquad((1 - cw) / 2 / a0, (1 - cw) / a0, (1 - cw) / 2 / a0, -2 * cw / a0, (1 - alpha) / a0)
+            }
         }
     }
 
     companion object {
-        const val THRESHOLD_DB = -30.0
-        const val RATIO = 3.0
-        const val KNEE_DB = 12.0
-        const val MAKEUP_DB = 9.0
-        private const val SLOPE = 1 / RATIO - 1
-        const val DETECT_S = 0.010
-        const val ATTACK_S = 0.005
-        const val RELEASE_S = 0.300
         /** -1 dBTP. */
         val CEILING = 10.0.pow(-1.0 / 20)
         const val LOOKAHEAD_S = 0.005
@@ -451,8 +470,8 @@ class VolumeLeveler : BaseAudioProcessor() {
         /** The largest sum|h| of the phases: the most an interpolation can exceed its inputs. */
         private val H_ABS_SUM = PHASES.maxOf { h -> h.sumOf { abs(it) } }
 
-        /** Frames per gain-curve evaluation. */
-        private const val CONTROL = 8
+        /** The margin covers rounding: the filter's own sum may land an ulp above the bound. */
+        private val LOUD = CEILING / (H_ABS_SUM * (1 + 1e-9))
 
         private fun sinc(x: Double) = if (x == 0.0) 1.0 else sin(PI * x) / (PI * x)
 
