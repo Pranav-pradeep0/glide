@@ -34,6 +34,10 @@ Needs a build with the hook-up commit on both. The page need not be online. On t
 later), once, to let the test build open the link:
 `adb shell pm set-app-links --package com.glide.player.test 2 glide.glidemediaplayer.workers.dev`
 
+Without changing that setting, adb can open the link in the test build, with the text read from the TV's code (tried
+2026-12-23, it reaches "Send to TV"). This tests everything but the camera's own hand-over:
+`adb shell am start -a android.intent.action.VIEW -d '<link>' -n com.glide.player.test/com.glide.app.MainActivity`
+
 TV, with the remote:
 
 - [ ] Settings > Sync sits between Subtitles and Storage; the row takes focus and opens the sheet.

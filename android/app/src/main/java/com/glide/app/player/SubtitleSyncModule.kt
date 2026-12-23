@@ -487,24 +487,28 @@ class SubtitleSyncModule(context: ReactApplicationContext) : ReactContextBaseJav
                         val codecName = mime.substringAfter("audio/").replace("mp4a-latm", "AAC").uppercase(Locale.US)
                         val rate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) "${format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1000} kHz" else null
                         audioInfo = listOfNotNull(codecName, rate).joinToString(" · ")
-                    } else if (mime == "application/octet-stream") {
-                        // A data track (timecode, hints), not subtitles.
-                    } else if (mime.startsWith("text/") || mime.startsWith("application/") || mime.contains("sub") || mime.contains("pgs") || mime.contains("tx3g")) {
-                        val lang = (if (format.containsKey(MediaFormat.KEY_LANGUAGE)) format.getString(MediaFormat.KEY_LANGUAGE) else "UND")?.uppercase(Locale.US) ?: "UND"
-                        val codec = when {
-                            mime.contains("subrip") || mime.contains("srt") -> "SRT"
-                            mime.contains("pgs") -> "PGS"
-                            mime.contains("ssa") || mime.contains("ass") -> "SSA"
-                            mime.contains("vtt") -> "VTT"
-                            mime.contains("tx3g") || mime.contains("quicktime") -> "MOV"
-                            else -> mime.substringAfterLast("/").uppercase(Locale.US)
-                        }
-                        subtitleTracks.pushMap(Arguments.createMap().apply {
-                            putString("lang", lang)
-                            putString("codec", codec)
-                            putInt("index", i)
-                        })
                     }
+                }
+
+                // The player's own list: Android's extractor misses an MKV's subtitles and
+                // counts data tracks (timecode, hints) as some.
+                val tracks = try {
+                    EmbeddedSubtitles.listTracks(context, EmbeddedSubtitles.toUri(videoPath))
+                } catch (_: Exception) { emptyList() }
+                for (t in tracks) {
+                    subtitleTracks.pushMap(Arguments.createMap().apply {
+                        putString("lang", t.language.uppercase(Locale.US))
+                        putString("codec", when (t.codec) {
+                            "subrip" -> "SRT"
+                            "ass" -> "SSA"
+                            "webvtt" -> "VTT"
+                            "mov_text" -> "MOV"
+                            "hdmv_pgs_subtitle" -> "PGS"
+                            "dvd_subtitle" -> "VOBSUB"
+                            "dvb_subtitle" -> "DVB"
+                            else -> t.codec.uppercase(Locale.US)
+                        })
+                    })
                 }
 
                 promise.resolve(Arguments.createMap().apply {
