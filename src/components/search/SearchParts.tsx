@@ -1,9 +1,10 @@
 // What both search screens show around their results (board page 3, "Search").
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { type RefObject, useEffect, useRef } from 'react';
+import { ScrollView, StyleSheet, Text, type TextInputInstance, View } from 'react-native';
 import Feather from '@react-native-vector-icons/feather';
 import { Button, focusColors, IconButton, ListGroup, Touchable } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
+import { tvFocus } from '@/hooks/video-player/useTvRemote';
 import { clearRecentSearches, forgetSearch, useRecentSearches } from '@/storage/recentSearches';
 import { metrics, type } from '@/theme/theme';
 import { IS_TV } from '@/utils/tv';
@@ -17,16 +18,23 @@ function Page({ children }: { children: React.ReactNode }) {
     );
 }
 
-/** The field is empty: the last searches, or nothing. `onLeave` runs before a pressed control goes away (TV: focus moves off it). */
-export function RecentSearches({ onPick, onLeave }: { onPick: (query: string) => void; onLeave: () => void }) {
+/** The field is empty: the last searches, or nothing. TV: focus goes to `field` before a pressed control goes away. */
+export function RecentSearches({ onPick, field }: { onPick: (query: string) => void; field: RefObject<TextInputInstance | null> }) {
     const { colors } = useTheme();
     const recent = useRecentSearches();
+    // Words the app puts in a field leave its cursor at the start: typing went in front of them, and on a TV
+    // Right had to pass every letter to reach the X. To the end, once the field has them (this list is gone then).
+    const picked = useRef(0);
+    useEffect(() => () => {
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- the field as it is then
+        if (picked.current) { field.current?.setSelection(picked.current, picked.current); }
+    }, [field]);
     if (recent.length === 0) { return null; }
-    const clear = () => { onLeave(); clearRecentSearches(); };
+    const clear = () => { tvFocus(field); clearRecentSearches(); };
     const rows = recent.map(query => (
         <Touchable
             key={query}
-            onPress={() => { onLeave(); onPick(query); }}
+            onPress={() => { tvFocus(field); picked.current = query.length; onPick(query); }}
             stateLayer={!IS_TV}
             scaleTo={IS_TV ? undefined : 1}
             accessibilityLabel={`Search ${query}`}

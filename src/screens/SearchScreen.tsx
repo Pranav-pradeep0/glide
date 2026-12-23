@@ -32,7 +32,6 @@ import {
     deleteVideo, joinMeta, listContentStyle, shareVideo,
 } from '@/components/VideoRow';
 import { NothingFound, RecentSearches } from '@/components/search/SearchParts';
-import { tvFocus } from '@/hooks/video-player/useTvRemote';
 import { discoverShown } from '@/services/addons/discover';
 import { usePref } from '@/storage/prefs';
 import { rememberSearch } from '@/storage/recentSearches';
@@ -218,7 +217,7 @@ export default function SearchScreen() {
 
             <PartialAccessBanner />
             {!typed ? (
-                <RecentSearches onPick={searchNow} onLeave={() => tvFocus(inputRef)} />
+                <RecentSearches onPick={searchNow} field={inputRef} />
             ) : results.length === 0 ? (
                 // While the typing pause runs there is no answer yet, so say nothing.
                 isPending ? null : (

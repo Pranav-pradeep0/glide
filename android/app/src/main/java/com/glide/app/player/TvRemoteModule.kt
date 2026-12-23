@@ -241,6 +241,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         private var loopMoves = 0
         private var chosen: WeakReference<View>? = null
 
+        /** The rail item Android itself moved focus to (the page's focused view went away); any later move ends it. */
+        private var strayInRail: WeakReference<View>? = null
+
         /** The newest page start still on screen (not in [exclude]: an old tab's), else null. */
         private fun pageStart(rail: View, exclude: Collection<View> = emptyList()): View? =
             pageStarts.asReversed().firstNotNullOfOrNull { ref ->
@@ -952,6 +955,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                 // Posters only: See all is reached by Up, never the place a row is entered at.
                 now?.let { v -> rowOf(v)?.let { if (scrollerOf(v, it) != null) lastInRow[it.id] = WeakReference(v) } }
                 val rail = railView(decor)
+                strayInRail = null
                 // Focus that follows a direction key is the viewer's choice; a page start never takes it.
                 if (now != null && SystemClock.uptimeMillis() - keyAt <= CHOSEN_MS) chosen = WeakReference(now)
                 // Focus left the rail by itself (OK on Search opened its screen), not into the page by us.
@@ -971,6 +975,7 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                         // list re-drawing) and Android P+ gives focus to the window's first view, the
                         // rail's Search. Back into the page.
                         com.glide.app.Trace.log("focus", "Android moved focus into the rail (from ${old?.javaClass?.simpleName}); back to the page")
+                        strayInRail = WeakReference(now)
                         val id = rail.id
                         decor.post { module?.get()?.enterPageTry(id, PAGE_TRIES, emptyList()) }
                     }
@@ -1293,8 +1298,9 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
         pageStarts.add(WeakReference(view))
         if (pageStarts.size > 8) pageStarts.removeAt(0)
         val cur = activity.currentFocus
-        // Take focus unless the viewer chose it with a key; the rail is only ever reached by keys.
-        val viewerChose = cur != null && (cur === chosen?.get() || isInside(rail, cur))
+        // Take focus unless the viewer chose it with a key. In the rail they did, except where Android put it:
+        // a page slower than enterPageTry waits (signing out of Telegram) then left the remote on Search.
+        val viewerChose = cur != null && (cur === chosen?.get() || (isInside(rail, cur) && cur !== strayInRail?.get()))
         if (view.isShown && view.isFocusable && !view.hasFocus() && !viewerChose) {
             own(view)
         }

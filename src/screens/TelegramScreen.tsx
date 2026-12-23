@@ -66,6 +66,10 @@ export default function TelegramScreen() {
         return () => { stop(); TelegramService.idle(true); };
     }, [attempt]));
 
+    // TV starts with the QR code (no typing with a remote); "Use phone number instead" sets this. Kept here:
+    // starting over signs out first, and the loader shown meanwhile unmounts SignIn.
+    const [wantPhone, setWantPhone] = useState(!IS_TV);
+    useEffect(() => { if (auth.state === 'ready') { setWantPhone(!IS_TV); } }, [auth.state]);
     const logOut = () => showDialog('Sign out of Telegram?', 'Videos downloaded from Telegram are deleted from this device.', [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Sign out', style: 'destructive', onPress: () => { TelegramService.logOut().catch(e => showDialog("Couldn't sign out", errorText(e))); } },
@@ -99,7 +103,7 @@ export default function TelegramScreen() {
                 // adjustResize no longer shrinks an edge-to-edge window: pad by the keyboard instead.
                 <KeyboardAvoidingView behavior="padding" style={styles.container}>
                     <ScrollView contentContainerStyle={tvPage ? styles.tvScroll : [styles.signInScroll, phoneQr && styles.qrScroll]} keyboardShouldPersistTaps="handled">
-                        <SignIn auth={auth} />
+                        <SignIn auth={auth} wantPhone={wantPhone} setWantPhone={setWantPhone} />
                     </ScrollView>
                 </KeyboardAvoidingView>
             )}
@@ -130,13 +134,13 @@ function BigInput({ label, centered, ...input }: TextInputProps & { label: strin
 }
 
 /** One step of Telegram's sign-in, whichever TDLib is waiting for. */
-function SignIn({ auth }: { auth: TgAuth }) {
+function SignIn({ auth, wantPhone, setWantPhone }: {
+    auth: TgAuth; wantPhone: boolean; setWantPhone: (want: boolean) => void;
+}) {
     const { colors } = useTheme();
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    // TV starts with the QR code (no typing with a remote); "Use phone number instead" sets this.
-    const [wantPhone, setWantPhone] = useState(!IS_TV);
     // The badge makes way for the field and its button while the keyboard is up.
     const [typing, setTyping] = useState(false);
     useEffect(() => {
@@ -831,7 +835,8 @@ const styles = StyleSheet.create({
     tvQrPage: { height: 540 },
     tvQr: { position: 'absolute', left: 48, top: 84 },
     tvQrText: { position: 'absolute', left: 340, top: 68, width: 232, height: 296, justifyContent: 'center', gap: metrics.space.md },
-    tvQrAction: { alignItems: 'flex-start', paddingTop: metrics.space.sm },
+    // Wider than the text, into the gaps beside it, so the button's label fits.
+    tvQrAction: { width: 252, marginLeft: -8, paddingTop: metrics.space.sm },
     tvQrNotes: { position: 'absolute', left: 48, top: 392, width: 588, gap: metrics.space.sm },
     tvColumn: { flexGrow: 1, width: 420, marginLeft: 48, justifyContent: 'center', paddingVertical: metrics.overscanY, gap: 10 },
     tvFieldGap: { marginTop: metrics.space.sm },

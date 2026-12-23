@@ -174,7 +174,8 @@ class SmbModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(c
     private fun reason(e: Throwable, host: String): String {
         val api = generateSequence(e) { it.cause }.filterIsInstance<SMBApiException>().firstOrNull()
         return when (api?.status) {
-            NtStatus.STATUS_LOGON_FAILURE -> "Wrong username or password"
+            // ACCOUNT_DISABLED: a guest sign-in on Windows, whose guest account is off.
+            NtStatus.STATUS_LOGON_FAILURE, NtStatus.STATUS_ACCOUNT_DISABLED -> "Wrong username or password"
             NtStatus.STATUS_BAD_NETWORK_NAME -> "No share by that name on $host"
             NtStatus.STATUS_OBJECT_NAME_NOT_FOUND, NtStatus.STATUS_OBJECT_PATH_NOT_FOUND -> "Not found on $host"
             NtStatus.STATUS_ACCESS_DENIED -> "$host refused access"

@@ -1,7 +1,7 @@
 # Current status
 
 Written for: the owner and agent sessions. This is the one list of what is open and what comes next.
-Last updated 2026-12-22, from the reports named below and a check against the code.
+Last updated 2026-12-23, from the reports named below and a check against the code.
 
 **Keeping it true:** when work is finished, remove its line here and write the result in the feature's own
 doc. Check `git log` before answering "what's next": work may be newer than this file.
@@ -62,7 +62,7 @@ doc. Check `git log` before answering "what's next": work may be newer than this
 ## For the 4.0.0 release
 
 **Plan (owner, 2026-12-22), in this order.** It comes before the focus rebuild's remaining steps, unless the owner says otherwise.
-Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is online). Nothing of it has been seen on the TV yet.
+Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is online). The first TV check is under part 4.
 1. Leftovers: the repeated stall on a slow line, the wheel's grey tiles (both in `docs/improvements.md`). "Colour" is
    already the one spelling in the app's text (searched 2026-12-22).
 2. Search: recent searches, typo tolerance, a better "Nothing found". Built as the owner approved (`docs/ux-overhaul.md`,
@@ -76,8 +76,15 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
    Phone, 2026-12-23 (API level 41, sound off during a call), no crash: search, light theme, names, subtitle sample,
    Settings › Sync, playback, the speed buttons, the music controls and queue, and Music's new A–Z strip (205 songs,
    1 janky frame in 200) are right. Left on the phone: sound itself, volume keys and swipe, a film's own subtitles, the
-   strip in a library of thousands. The next build needs a new `API_LEVEL`: the data track listed as a subtitle in a
-   video's Details is fixed after 41.
+   strip in a library of thousands. Also the data track listed as a subtitle in a video's Details, fixed after 41, and the
+   page's Google Play button.
+   TV, 2026-12-23 (API level 44), no crash. Right: the four QR screens and their dots (30 frames a second, none late on
+   the 1 GB TV), every button, field and the keyboard on them, a link sent to Add addon, its error, setup and Install
+   pages; the wheel's posters on row changes (no grey); recent searches, a typo and "Nothing found". Found and fixed there:
+   "Use phone number instead" came back to the QR code; a page slower than a few seconds left the remote on the rail's
+   Search; a recent search left the cursor at its start; a guest sign-in Windows refuses showed a raw code.
+   Left on the TV, with the owner: scanning each code with a real phone, signing in to Telegram again, a slow film, and
+   closing the Resumed card or Skip intro with its X. Music's A–Z column needs no TV check: Music isn't on the TV.
 5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it.
 6. "What's new" text, then the release.
 

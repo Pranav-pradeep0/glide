@@ -11,7 +11,6 @@ import { PosterRow, RowError, RowHeader, SkeletonRow, useOpenTitle } from '@/com
 import { NothingFound, RecentSearches } from '@/components/search/SearchParts';
 import { useTheme } from '@/hooks/useTheme';
 import { useVideoSearch } from '@/hooks/useVideoSearch';
-import { tvFocus } from '@/hooks/video-player/useTvRemote';
 import { AddonService } from '@/services/addons/AddonService';
 import { SEARCH_DEBOUNCE_MS, debounced, rowId, searchTerm, tileShape } from '@/services/addons/discover';
 import { searchRows } from '@/services/addons/route';
@@ -191,7 +190,7 @@ export default function DiscoverSearchScreen({ navigation, route }: NativeStackS
                 </View>
             </View>
             {!typed ? (
-                <RecentSearches onPick={searchNow} onLeave={() => tvFocus(inputRef)} />
+                <RecentSearches onPick={searchNow} field={inputRef} />
             ) : term && settled && items.length === 0 ? (
                 // No "Search all videos" here: this search has already looked through them.
                 noFilmSearch ? noFilmSearchState : <NothingFound query={term} />
