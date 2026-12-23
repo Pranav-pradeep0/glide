@@ -57,7 +57,10 @@ object PlayTips {
 
     fun state() = tips.state()
     fun open() = tips.open()
-    fun returned() = tips.returned()
+    /** Also called as the app starts, when no buy screen can be open: that must not make the billing client. */
+    fun returned() {
+        if (used) tips.returned()
+    }
     fun thanked() = tips.thanked()
 
     fun buy(id: String, activity: Activity?) = tips.buy(id) { product ->

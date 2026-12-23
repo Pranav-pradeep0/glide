@@ -83,6 +83,8 @@ class PlayTipsTest {
     @Test fun `starting the app does nothing about tips until later`() {
         PlayTips.init(RuntimeEnvironment.getApplication())
         (ProcessLifecycleOwner.get().lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_START)
+        // React Native reports the first screen as a return too.
+        PlayTips.returned()
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(PlayTips.FIRST_START_MS - 1))
         assertFalse(PlayTips.used)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(5))
