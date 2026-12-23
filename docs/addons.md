@@ -1140,7 +1140,7 @@ safety), 9899234 (enforcement), 14151465 (production access); blog.stremio.com/w
 **Play release checklist for the addons release (owner + agent, on the day):**
 1. Agent: copyright contact (glidemediaplayer@gmail.com) in Settings › About and on
    `docs/privacy.html`; push the privacy page. (2026-12-22: the address is under Contact on
-   `docs/privacy.html`; Settings › About is not done.)
+   `docs/privacy.html`; in Settings › About since 2026-12-23.)
 2. Owner, Play Console: turn on Managed publishing first.
 3. Owner: store listing from `glide-play-screenshots/store-listing.txt` (on the owner's Desktop, with the disclaimer
    paragraph and the copyright email); screenshots Blender films only.

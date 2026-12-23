@@ -14,7 +14,7 @@ import {
 import { DEFAULT_APP_SETTINGS, HAPTIC_PRESETS, HAPTIC_STRENGTH_MIN, hapticPresetAt, useAppStore } from '../store/appStore';
 import { useVideoHistoryStore } from '../store/videoHistoryStore';
 import { useTheme } from '../hooks/useTheme';
-import { ADDONS_ENABLED, PRIVACY_POLICY_URL } from '../utils/constants';
+import { ADDONS_ENABLED, CONTACT_EMAIL, PRIVACY_POLICY_URL } from '../utils/constants';
 import { shownAddons, useAddonStore } from '@/store/addonStore';
 import { FileService } from '@/services/FileService';
 import { LANGUAGES } from '@/utils/languages';
@@ -583,6 +583,13 @@ export default function SettingsScreen() {
                     title="Offer to send crash reports"
                     caption="After a crash, ask to email the error details. Nothing is sent unless you press Send"
                     toggle={{ value: settings.crashReportsEnabled, onChange: setCrashReportsEnabled }}
+                />
+                <ListRow
+                    icon="mail"
+                    title="Contact"
+                    caption={CONTACT_EMAIL}
+                    // A TV has no mail app: there the address is just to read.
+                    onPress={IS_TV ? undefined : () => Linking.openURL(`mailto:${CONTACT_EMAIL}`).catch(() => showSnackbar({ text: CONTACT_EMAIL }))}
                 />
                 <ListRow
                     icon="shield"

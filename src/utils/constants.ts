@@ -37,3 +37,5 @@ export const OMDB_API_URL = AI_PROXY_URL && `${AI_PROXY_URL}/v1/omdb`;
 
 // Served by GitHub Pages from the public repo; the Play listing links the same page.
 export const PRIVACY_POLICY_URL = 'https://pranav-pradeep0.github.io/glide/privacy';
+/** Also for rights owners. The same address is on the privacy page. */
+export const CONTACT_EMAIL = 'glidemediaplayer@gmail.com';
