@@ -5,7 +5,9 @@ Written for: the agent session that starts **after `docs/addons.md` is finished*
 **unverified** marks what wasn't checked on an official page. Plan each session before coding;
 re-check versions and policy text before relying on them.
 
-> **Status 2026-12-22.** Only the Telegram wording (section 2) is done. Everything else is an unbuilt plan: re-check versions before use.
+> **Status 2026-12-22.** The Telegram wording (section 2) is done. Tips (section 3): the payment
+> code and its tests are built, the screen waits for the owner's approval of the design; see 3.3. Everything else
+> is an unbuilt plan: re-check versions before use.
 
 ---
 
@@ -70,11 +72,12 @@ tips ship.
   GitHub Sponsors / UPI / Ko-fi links or text in the Play build.
 - Developer Distribution Agreement §4.5: don't use Play to facilitate distribution outside Play →
   no "get the GitHub version" anywhere in the Play build or listing.
-- Play Billing Library: latest **9.1.0** (2026-06-18). v7 is past its deadline; v8 is required
-  until 2027-08-31. Use 9.1.0 (re-check the release notes first).
+- Play Billing Library: **9.2.1** (2026-12-08; checked 2026-12-23). Accepted by Play until 2028-08-31
+  (v8 until 2027-08-31).
 - Consumables: acknowledge/consume each purchase (`consumeAsync`) or it's refunded after 3 days;
   consuming lets the same person tip again.
-- Fee: 15% on the first $1M a year (15% tier; owner confirms enrolment in Console).
+- Fee: 15% on the first $1M a year (15% tier; owner confirms enrolment in Console). Google's new
+  structure (10% + 5% for Play Billing on the first $1M) reaches every country by 2027-09-30.
 - Owner needs a **payments profile** (legal name, real address, no PO box) and **PAN** under
   Payments profile › Settings › India tax info (0.1% withholding with PAN, 5% without). GST only
   if GST-registered (unverified).
@@ -83,20 +86,97 @@ tips ship.
 
 - Products (Console, by the owner): `tip_small` ₹49, `tip_medium` ₹149, `tip_large` ₹399, one-time,
   consumable. Prices in other countries: Play's automatic conversion.
-- `playImplementation "com.android.billingclient:billing:9.1.0"` (flavor-only, section 4.1).
-- Native module `BillingModule` in `src/play/java/…`: `products()` (formatted local prices from
+- Built without a flavor, so in `src/main`: 3.3 says what moves when section 4.1 adds one.
+- Native module: `products()` (formatted local prices from
   `queryProductDetailsAsync`), `buy(id)`, consume on success, and on every app start finish any
   pending/unconsumed purchase (`queryPurchasesAsync`). Emits `purchased` / `cancelled` / `error`.
   No server: tips unlock nothing, so no verification backend is needed.
 - JS: Settings › About › **"Support Glide"** row → a screen with one short line ("Glide is free
   and has no ads. If you enjoy it, you can buy the developer a coffee."), three buttons with Play's
-  prices, a thank-you state after a purchase. Remember "has supported" in MMKV only to show a small
+  prices, a thank-you state after a purchase. Remember "has supported" only to show a small
   thanks; nothing else changes. Hidden when Billing is unavailable (no Play Store, some TVs).
   D-pad reachable with focus states (AGENTS.md "Android TV").
 - No supporter perk for now (alternate icons etc.: later, if asked).
 - Test with license testers (Play Console › Settings › License testing) on the internal track.
 - Data safety: check whether Console asks about purchase history for Play Billing (unverified);
   privacy page: one line "Tips are processed by Google Play; Glide never sees your payment details."
+
+### 3.3 What is built (2026-12-23)
+
+- `android/…/tips/Tips.kt`: every decision, without Android or Play types. `PlayTips.kt`: Google Play,
+  what is saved on the device, and the app-start hook. `TipsModule.kt`: the bridge.
+  `src/native/TipsNative.ts`: the bridge's other side and what the page shows for each state (no words).
+- **Flavors**: none added. When section 4.1 adds `play` and `github`, move `PlayTips.kt`, its test and
+  the `billing` dependency (`playImplementation`) to `play`. `TipsModule.kt` and two lines in
+  `MainApplication.kt` name it, so they move too or `github` gets an empty `PlayTips`. Without the
+  module, `watchTips` never reports and Settings shows no row.
+- A paid tip is thanked for as soon as Play says it is paid, then consumed, tried again (2 s to 15 min
+  apart) while the app runs and at every start or return. Known limit: if a slow payment completes while
+  Glide is closed and it isn't opened within 3 days, Google refunds that tip. Closing the gap needs a
+  server or a background job; not worth it for tips.
+- The Settings row shows only once Play has returned at least one product, and goes away when Play says that
+  billing or the products aren't there. A device that has shown it keeps it while offline. Nothing billing does
+  happens during the app's start: Play is first asked 3 seconds after it.
+- Saved: `glide_tips` preferences (row shown, thank-you due, has supported, hashes of the last 20
+  payments). No tokens or order ids, there or in the trace log (answer codes only, area `tips`).
+
+**Only a real purchase can prove** what 3.4 step 9 lists: the test build is `com.glide.player.test`, so Play
+returns no products for it. Google's pages don't say whether one-time purchases work on Android TV: if
+Play says no there, the row stays hidden, and a TV can be tried in the same round.
+
+### 3.4 Owner's steps, in order (checked on Google's pages 2026-12-23)
+
+Do the money and identity parts yourself; no agent needs those details.
+
+1. Play Console: finish the **payments profile** (name, bank account), and PAN under its India tax info. Google
+   asks for the profile before anything can be sold.
+2. After the tips branch is merged into `main`: a version with tips goes to **Internal testing**. The usual tag does
+   this (`android-ci.yml` uploads to the internal track). Use a number **below 4.0.0** and above 3.3.0, such as
+   `3.9.0`: Play never takes the same number twice, so 4.0.0 stays free if a test finds a fault. A tag also makes
+   a public GitHub Release. Google shows the products pages only after a version with billing is on a track.
+3. **Monetize with Play › Products › One-time products › Create one-time product**, three times:
+   | Product ID (can never be changed) | Name | Price in India |
+   |---|---|---|
+   | `tip_small` | Small tip | ₹49 |
+   | `tip_medium` | Medium tip | ₹149 |
+   | `tip_large` | Large tip | ₹399 |
+   Description, for all three: "An optional tip for Glide's developer. It doesn't unlock anything." Then the tax page.
+4. In each, add one purchase option: ID `buy`, type **Buy**, not Rent, with "Quantities and limits" left off. Available
+   in all countries, the India price above, Google's conversion for the rest. "Consumable" is not a setting: the app does it.
+5. Press **Activate** on each. A product that isn't active is not returned to the app.
+6. **Manage account › Play apps settings › Monetization settings › License testing**: add the tester's Google account by
+   email list, save. The account that owns Play Console always counts as one.
+7. **Internal testing › Testers**: add the same account, open the join link with it and accept. A new link can take
+   several hours; a new version takes minutes.
+8. Install Glide **from Google Play** on the phone with that account. Don't start if the buy screen doesn't show
+   "Test instrument": it would be a real payment.
+9. Try, in this order. Between steps nothing should be bought by itself.
+
+| # | Do | Should happen |
+|---|---|---|
+| 1 | Open Settings › About, with the network on | "Support Glide" is there, with Play's prices inside |
+| 2 | Medium tip, press Back on Play's screen | "Payment cancelled." The tip can be pressed again |
+| 3 | Medium tip, "Test instrument, always declines" | A "didn't go through" line, no thank-you |
+| 4 | Medium tip, "Test instrument, always approves" | One thank-you |
+| 5 | Medium tip again, the same way | Play sells it again, one more thank-you |
+| 6 | Small tip, "Slow test card, approves after a few minutes" | "Payment pending", no thank-you; that tip can't be pressed. Close Glide fully, wait until Google's email, open Support Glide: one thank-you |
+| 7 | Small tip, "Slow test card, declines after a few minutes" | Pending, later gone; no thank-you |
+| 8 | Large tip, approve, and close Glide from Recents while Play's screen is still open | Open Glide again and Support Glide: one thank-you if Google took the payment, none if not |
+| 9 | Airplane mode, then open Support Glide | "Couldn't load prices" or the earlier prices; no crash |
+| 10 | 10 minutes later: Play Console › Order management | The approved orders are **not** refunded or cancelled. Test orders the app did not finish are refunded after 3 minutes, so this proves that it finishes them |
+
+10. Before 4.0.0 goes to production: the texts in 3.5, and the store description's money line (section 2, "3.2").
+
+A second way to test, without a new upload: Google lets a licence tester install a build from a computer if its app id
+is the Play one, whatever its signature. It has to replace the Play install and its data, so use a spare device.
+
+### 3.5 Words for the privacy page and Data safety (draft, the owner approves)
+
+- `docs/privacy.html`, one row in the table: **Tips** · "Which tip you choose. You pay on Google Play's own screen, and
+  Glide never sees your card or payment details." · "Google Play, directly" · "Only if you leave a tip".
+- **Data safety: nothing to add.** Google's help (answer/10787469) says that an app using Google Play's billing system
+  doesn't declare what that service collects, and data that stays on the device isn't declared either. Glide sends
+  nothing about tips anywhere: "Purchase history" and "User payment info" stay unticked.
 
 ---
 
