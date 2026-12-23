@@ -104,8 +104,9 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
 6. "What's new" text (new draft with the owner, 2026-12-23), then the release. The temporary diagnostics are out (API level 51).
    "Contact" is in Settings › About (owner, 2026-12-23). The web page's app link file is online. Left: measure how fast the TV's
    subtitle panel opens on this clean build (1.26 s on 2026-12-23, with the diagnostics in). Tips ("Support Glide")
-   go into 4.0.0 (owner, 2026-12-23), built on their own branch. Their row stays hidden until Play returns the products, so the
-   release need not wait for the owner's payments profile. A real test purchase comes before the products are switched on for all.
+   go into 4.0.0, and 4.0.0 is not released until they work (owner, 2026-12-23): the payments profile's name and
+   bank account verified, the products made, and a real test purchase passed. Built on their own branch. Their row still hides
+   when Play returns no products.
 
 The release checklist is at the end of `docs/addons.md` §13. Still missing: the copyright contact in
 Settings › About. Production access, which this release waited for, is granted.
