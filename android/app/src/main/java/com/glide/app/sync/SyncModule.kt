@@ -130,11 +130,11 @@ class SyncModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(
         reactApplicationContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)?.emit(event, text)
     }
 
-    /** The link, removed from the intent. Not one that Recents replays: that code is long gone. */
+    /** The link, removed from the intent. One that recent apps replays never gets here (MainActivity.onCreate). */
     private fun take(intent: Intent): String? {
         val link = intent.dataString?.takeIf { intent.action == Intent.ACTION_VIEW && SyncCode.isLink(it) } ?: return null
         intent.data = null
-        return link.takeIf { intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0 }
+        return link
     }
 
     private companion object {

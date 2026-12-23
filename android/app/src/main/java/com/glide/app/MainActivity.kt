@@ -57,6 +57,11 @@ class MainActivity : GlideBaseActivity() {
         })
       }
     }
+    // Android hands a restored activity, and one opened from recent apps, the intent it first started with: a link
+    // or song long dealt with. Without the history flag when only the process had died, so the saved state tells too.
+    if (savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) {
+      intent = Intent(Intent.ACTION_MAIN)
+    }
     dropPrivateUri(intent)
     super.onCreate(savedInstanceState)
     
