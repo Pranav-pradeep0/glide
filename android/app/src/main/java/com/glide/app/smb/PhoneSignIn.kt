@@ -55,11 +55,11 @@ object PhoneSignIn {
         server = null
     }
 
-    /** [url] as a QR code, quiet zone included, 8 px a module. */
+    /** [url] as a QR code, quiet zone included, 16 px a module: a TV shows it large. */
     fun qr(url: String): BitMatrix {
         val hints = mapOf(EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.M, EncodeHintType.MARGIN to 4)
         val raw = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, 0, 0, hints)
-        return QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, raw.width * 8, raw.height * 8, hints)
+        return QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, raw.width * 16, raw.height * 16, hints)
     }
 
     fun qrBitmap(url: String): Bitmap {

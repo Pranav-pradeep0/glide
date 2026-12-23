@@ -3,14 +3,15 @@
 // Network shares (docs/network-shares.md): servers found on the network, sign in, pick a share,
 // browse its folders with the library's rows, cards and thumbnails, and play a file.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Linking, ScrollView, StyleSheet, Text, TextInput, TextInputProps, type TextInputInstance, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TextInputProps, type TextInputInstance, View } from 'react-native';
 import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { RootStackParamList, VideoFile } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
-import { Button, Card, IconButton, ListGroup, ListRow, SectionLabel, Sheet, showDialog } from '@/components/ui';
+import { Button, Card, IconButton, ListGroup, ListRow, QrCode, SectionLabel, Sheet, showDialog, TvPage } from '@/components/ui';
+import { QrDots } from '@/components/QrDots';
 import { EmptyState, ListHeader, VideoCard, VideoItemCell, VideoItemComponent, VideoRow, listContentStyle } from '@/components/VideoRow';
 import { VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
 import { Loader } from '@/components/Loader';
@@ -226,56 +227,99 @@ function SignInSheet({ target, visible, onClose, onAdded }: {
 
     const errorLine = !!error && <Text style={[type.body, { color: colors.error }]}>{error}</Text>;
     const name = target.name ?? target.host;
+    const title = shares ? 'Pick a share' : name ? `Sign in to ${name}` : 'Add by IP';
+    const back = shares ? () => { setShares(null); setError(''); } : undefined;
+    // TV starts on "Sign in", not in a field: the keyboard would cover the code.
+    const ipField = !target.host && (
+        <Field label="IP address" value={host} onChangeText={setHost} placeholder="192.168.1.5" keyboardType="numbers-and-punctuation" autoFocus={!IS_TV} {...next(0)} />
+    );
+    const userField = <Field ref={fields[0]} label="Username" value={user} onChangeText={setUser} placeholder="Empty for guest" autoFocus={!IS_TV && !!target.host} {...next(1)} />;
+    const passwordField = <Field ref={fields[1]} label="Password" value={password} onChangeText={setPassword} secureTextEntry {...next(2)} />;
+    const domainField = <Field ref={fields[2]} label="Domain (optional)" value={domain} onChangeText={setDomain} returnKeyType="go" submitBehavior="submit" onSubmitEditing={() => signIn()} />;
+    const windowsNote = (
+        <Text style={[type.caption, { color: colors.textSecondary }]}>
+            Windows 11 needs your Windows username and password.
+        </Text>
+    );
+    /** The second step: the server's shares, or a field for the name when it won't list them. */
+    const picker = shares && (shares.length > 0 ? <>
+        <ListGroup inset={!IS_TV}>
+            {shares.map((s, i) => (
+                <ListRow key={s} icon="folder" title={s} preferFocus={i === 0} chevron onPress={() => !busy && save(s)} />
+            ))}
+        </ListGroup>
+        {errorLine}
+        {busy && <Loader fullScreen={false} />}
+    </> : <>
+        <Text style={[type.body, { color: colors.textSecondary }]}>
+            {login.host} didn't list its shares. Type the shared folder's name, as in \\{login.host}\Movies.
+        </Text>
+        <Field label="Share" value={share} onChangeText={setShare} placeholder="Movies" autoFocus returnKeyType="go" submitBehavior="submit" onSubmitEditing={() => save(share)} />
+        {errorLine}
+        <Button label="Connect" variant="primary" block loading={busy} onPress={() => save(share)} />
+    </>);
+
+    if (IS_TV) {
+        return (
+            <TvPage visible={visible} onClose={back ?? onClose}>
+                <QrDots subject="server" arrived={!!shares} waitingInset={132} style={[styles.dots, shares ? styles.dotsArrived : styles.dotsWaiting]} />
+                {picker ? (
+                    <View style={styles.tvShares}>
+                        <View style={styles.tvTitle}>
+                            <IconButton icon="chevron-left" iconSize={26} onPress={back!} accessibilityLabel="Back" />
+                            <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">{title}</Text>
+                        </View>
+                        <ScrollView style={styles.tvScroll} contentContainerStyle={styles.tvScrollBody} showsVerticalScrollIndicator={false}>
+                            {picker}
+                        </ScrollView>
+                    </View>
+                ) : <>
+                    {phone && <QrCode uri={phone.qr} size={259} style={styles.tvQr} />}
+                    <View style={styles.tvWords}>
+                        <Text style={[type.title, { color: colors.text }]} numberOfLines={2} accessibilityRole="header">{title}</Text>
+                        {phone && <>
+                            <Text style={[type.row, { color: colors.text }]}>Sign in from your phone</Text>
+                            <Text style={[type.body, { color: colors.textSecondary }]}>
+                                Scan the code with your phone's camera, or open <Text style={{ color: colors.text }}>{phone.url}</Text>
+                            </Text>
+                            <Text style={[type.caption, { color: colors.textSecondary }]}>
+                                The login travels over your home Wi-Fi unencrypted, like your router's settings page.
+                            </Text>
+                        </>}
+                    </View>
+                    <View style={styles.tvForm}>
+                        <View style={styles.tvFields}>
+                            {!!ipField && <View style={styles.tvField}>{ipField}</View>}
+                            <View style={styles.tvField}>{userField}</View>
+                            <View style={styles.tvField}>{passwordField}</View>
+                            <View style={styles.tvField}>{domainField}</View>
+                            <Button label="Sign in" variant="primary" size="lg" loading={busy} preferFocus onPress={() => signIn()} style={styles.tvSignIn} />
+                        </View>
+                        {windowsNote}
+                        {errorLine}
+                    </View>
+                </>}
+            </TvPage>
+        );
+    }
+
     return (
         <Sheet
             visible={visible}
             onClose={onClose}
-            title={shares ? 'Pick a share' : name ? `Sign in to ${name}` : 'Add by IP'}
-            onBack={shares ? () => { setShares(null); setError(''); } : undefined}
+            title={title}
+            onBack={back}
             maxHeight={0.9}
         >
             <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-                {!shares ? <>
-                    {phone && (
-                        <View style={styles.phone}>
-                            <Image source={{ uri: phone.qr }} style={styles.qr} accessibilityLabel="QR code" />
-                            <View style={styles.phoneText}>
-                                <Text style={[type.row, { color: colors.text }]}>Sign in from your phone</Text>
-                                <Text style={[type.body, { color: colors.textSecondary }]}>
-                                    Scan the code with your phone's camera, or open {phone.url}
-                                </Text>
-                                <Text style={[type.caption, { color: colors.textSecondary }]}>
-                                    The login travels over your home Wi-Fi unencrypted, like your router's settings page.
-                                </Text>
-                            </View>
-                        </View>
-                    )}
-                    {!target.host && (
-                        <Field label="IP address" value={host} onChangeText={setHost} placeholder="192.168.1.5" keyboardType="numbers-and-punctuation" autoFocus {...next(0)} />
-                    )}
-                    <Field ref={fields[0]} label="Username" value={user} onChangeText={setUser} placeholder="Empty for guest" autoFocus={!!target.host} {...next(1)} />
-                    <Field ref={fields[1]} label="Password" value={password} onChangeText={setPassword} secureTextEntry {...next(2)} />
-                    <Field ref={fields[2]} label="Domain (optional)" value={domain} onChangeText={setDomain} returnKeyType="go" submitBehavior="submit" onSubmitEditing={() => signIn()} />
-                    <Text style={[type.caption, { color: colors.textSecondary }]}>
-                        Windows 11 needs your Windows username and password.
-                    </Text>
+                {picker || <>
+                    {ipField}
+                    {userField}
+                    {passwordField}
+                    {domainField}
+                    {windowsNote}
                     {errorLine}
                     <Button label="Sign in" variant="primary" block loading={busy} onPress={() => signIn()} />
-                </> : shares.length > 0 ? <>
-                    <ListGroup inset>
-                        {shares.map((s, i) => (
-                            <ListRow key={s} icon="folder" title={s} preferFocus={i === 0} chevron onPress={() => !busy && save(s)} />
-                        ))}
-                    </ListGroup>
-                    {errorLine}
-                    {busy && <Loader fullScreen={false} />}
-                </> : <>
-                    <Text style={[type.body, { color: colors.textSecondary }]}>
-                        {login.host} didn't list its shares. Type the shared folder's name, as in \\{login.host}\Movies.
-                    </Text>
-                    <Field label="Share" value={share} onChangeText={setShare} placeholder="Movies" autoFocus returnKeyType="go" submitBehavior="submit" onSubmitEditing={() => save(share)} />
-                    {errorLine}
-                    <Button label="Connect" variant="primary" block loading={busy} onPress={() => save(share)} />
                 </>}
             </ScrollView>
         </Sheet>
@@ -432,10 +476,19 @@ const styles = StyleSheet.create({
     step: { flexDirection: 'row', gap: metrics.space.md },
     stepNumber: { width: 16 },
     stepText: { flex: 1 },
-    phone: { flexDirection: 'row', gap: metrics.space.lg, alignItems: 'center' },
-    // White around the code is the quiet zone a camera needs to find it.
-    qr: { width: 176, height: 176, borderRadius: metrics.radius.md },
-    phoneText: { flex: 1, gap: metrics.space.sm },
+    dots: { position: 'absolute', left: 504, top: 27, width: 440 },
+    dotsWaiting: { height: 329 },
+    dotsArrived: { height: 486 },
+    tvQr: { position: 'absolute', left: 48, top: 73 },
+    tvWords: { position: 'absolute', left: 335, top: 54, width: 288, height: 296, justifyContent: 'center', gap: 10 },
+    tvForm: { position: 'absolute', left: 48, top: 374, width: 864, gap: 10 },
+    tvFields: { flexDirection: 'row', alignItems: 'flex-end', gap: metrics.space.md },
+    tvField: { flex: 1 },
+    tvSignIn: { width: 138, marginHorizontal: 5 },
+    tvShares: { position: 'absolute', left: 48, top: 27, width: 440, height: 486, justifyContent: 'center', gap: 18 },
+    tvTitle: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.xs, marginLeft: -10 },
+    tvScroll: { flexGrow: 0 },
+    tvScrollBody: { gap: metrics.space.md },
     label: { marginBottom: metrics.space.xs },
     input: { borderRadius: metrics.radius.md, borderWidth: 2, paddingHorizontal: metrics.space.md, paddingVertical: metrics.space.sm },
 });

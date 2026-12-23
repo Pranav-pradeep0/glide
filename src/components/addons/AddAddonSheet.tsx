@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Image, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Feather from '@react-native-vector-icons/feather';
-import { Button, IconName, ListGroup, ListRow, Sheet, showSnackbar, useUiTheme } from '@/components/ui';
+import { Button, IconName, ListGroup, ListRow, QrCode, Sheet, showSnackbar, TvPage, useUiTheme } from '@/components/ui';
+import { QrDots } from '@/components/QrDots';
 import { readClipboard, servePhoneLink, type PhonePage } from '@/native/GlideNative';
 import { AddonService, type Preview } from '@/services/addons/AddonService';
 import { typeLabel } from '@/services/addons/parse';
@@ -143,75 +144,115 @@ export function AddAddonSheet({ visible, onClose, link, onAdultSetting }: Props)
         : found.status === 'adultBlocked' ? { label: 'Go to setting', onPress: onAdultSetting }
         : { label: 'Done', onPress: onClose };
 
-    return (
-        <Sheet visible={visible} onClose={onClose} title="Add addon">
-            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-                {phone && (!found || found.status === 'needsSetup') && (
-                    <View style={styles.phone}>
-                        <Image source={{ uri: phone.qr }} style={styles.qr} accessibilityLabel="QR code" />
-                        <View style={styles.flex}>
+    const input = (
+        <View style={[styles.input, IS_TV && (found ? styles.tvInputSetup : styles.flex), { backgroundColor: colors.fill, borderColor: focused ? colors.primary : colors.fill }]}>
+            <TextInput
+                value={text}
+                onChangeText={t => {
+                    request.current?.abort();
+                    setText(t);
+                    setResult(null);
+                    setChecking(false);
+                }}
+                onSubmitEditing={() => text.trim() && check(text)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                placeholder="https://"
+                placeholderTextColor={colors.textTertiary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                returnKeyType="go"
+                // The link can hold a sign-in: never offered to autofill.
+                importantForAutofill="no"
+                accessibilityLabel="Addon link"
+                style={[type.body, styles.inputText, { color: colors.text }]}
+            />
+            <Button label="Paste" icon="clipboard" onPress={paste} />
+        </View>
+    );
+    const offerRow = !!offer && offer !== text && !checking && (
+        <ListGroup inset>
+            <ListRow icon="clipboard" title="Use the copied link" caption={hostOf(offer)} onPress={() => check(offer)} />
+        </ListGroup>
+    );
+    const progress = checking && (
+        <View style={styles.checking}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={[type.body, { color: colors.textSecondary }]}>Checking the link…</Text>
+        </View>
+    );
+    const errorLine = result && !found && <Text style={[type.body, { color: colors.error }]}>{ERRORS[result.status]}</Text>;
+    const cancel = (style?: object, preferFocus?: boolean) => (
+        <Button label="Cancel" onPress={onClose} size="lg" style={style} preferFocus={preferFocus} />
+    );
+    const main = (style?: object, preferFocus?: boolean) => (
+        <Button variant="primary" size="lg" style={style} loading={installing} preferFocus={preferFocus} {...primary} />
+    );
+
+    if (IS_TV) {
+        // A full page: the code and what's happening above, the link field across the bottom. A
+        // found addon takes the left side; one that needs setup keeps the code and field beside it.
+        const setup = found?.status === 'needsSetup';
+        const wide = !!found && !setup;
+        return (
+            <TvPage visible={visible} onClose={onClose}>
+                {!setup && <QrDots subject="parcel" arrived={wide} waitingInset={132} style={[styles.dots, wide ? styles.dotsArrived : styles.dotsWaiting]} />}
+                {!wide && phone && <QrCode uri={phone.qr} size={259} style={setup ? styles.tvQrSetup : styles.tvQr} />}
+                {!found && (
+                    <View style={styles.tvWords}>
+                        <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">Add addon</Text>
+                        {phone && <>
                             <Text style={[type.row, { color: colors.text }]}>Send the link from your phone</Text>
                             <Text style={[type.body, { color: colors.textSecondary }]}>
-                                Scan the code with your phone's camera, or open {phone.url}
+                                Scan the code with your phone's camera, or open <Text style={{ color: colors.text }}>{phone.url}</Text>
                             </Text>
-                            <Text style={[type.caption, { color: colors.textTertiary }]}>Or type it below.</Text>
+                        </>}
+                        {progress || errorLine || offerRow || (phone && <Text style={[type.caption, { color: colors.textTertiary }]}>Or type it below.</Text>)}
+                    </View>
+                )}
+                {found && (
+                    <View style={[styles.tvFound, setup && styles.tvFoundSetup]}>
+                        <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">Add addon</Text>
+                        <ScrollView style={styles.tvScroll} contentContainerStyle={styles.tvScrollBody} showsVerticalScrollIndicator={false}>
+                            <Found p={found} />
+                            {wide && <View style={styles.tvButtons}>{cancel(styles.flex)}{main(styles.flex, true)}</View>}
+                        </ScrollView>
+                    </View>
+                )}
+                {/* One field through waiting and setup: typing in it must not remount it. */}
+                {!wide && (
+                    <View style={[styles.tvBand, setup && styles.tvBandSetup]}>
+                        <Text style={[type.label, styles.fieldLabel, { color: colors.textSecondary }]}>Addon link</Text>
+                        {/* The same buttons in both, only wrapped: new ones would take focus from the field mid-typing. */}
+                        <View style={[styles.tvRow, setup && styles.tvRowSetup]}>
+                            {input}
+                            {cancel(undefined, !setup)}
+                            {main(setup ? styles.flex : undefined, setup)}
                         </View>
                     </View>
                 )}
+            </TvPage>
+        );
+    }
+
+    return (
+        <Sheet visible={visible} onClose={onClose} title="Add addon">
+            <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
                 <View style={styles.field}>
                     <Text style={[type.label, styles.fieldLabel, { color: colors.textSecondary }]}>Addon link</Text>
-                    <View style={[styles.input, { backgroundColor: colors.fill, borderColor: focused ? colors.primary : colors.fill }]}>
-                        <TextInput
-                            value={text}
-                            onChangeText={t => {
-                                request.current?.abort();
-                                setText(t);
-                                setResult(null);
-                                setChecking(false);
-                            }}
-                            onSubmitEditing={() => text.trim() && check(text)}
-                            onFocus={() => setFocused(true)}
-                            onBlur={() => setFocused(false)}
-                            placeholder="https://"
-                            placeholderTextColor={colors.textTertiary}
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                            keyboardType="url"
-                            returnKeyType="go"
-                            // The link can hold a sign-in: never offered to autofill.
-                            importantForAutofill="no"
-                            accessibilityLabel="Addon link"
-                            style={[type.body, styles.inputText, { color: colors.text }]}
-                        />
-                        <Button label="Paste" icon="clipboard" onPress={paste} />
-                    </View>
+                    {input}
                 </View>
 
-                {!!offer && offer !== text && !checking && (
-                    <ListGroup inset>
-                        <ListRow icon="clipboard" title="Use the copied link" caption={hostOf(offer)} onPress={() => check(offer)} />
-                    </ListGroup>
-                )}
+                {offerRow}
 
-                {checking && (
-                    <View style={styles.checking}>
-                        <ActivityIndicator color={colors.primary} />
-                        <Text style={[type.body, { color: colors.textSecondary }]}>Checking the link…</Text>
-                    </View>
-                )}
-                {result && !found && <Text style={[type.body, { color: colors.error }]}>{ERRORS[result.status]}</Text>}
+                {progress}
+                {errorLine}
                 {found && <Found p={found} />}
 
                 <View style={styles.buttons}>
-                    <Button label="Cancel" onPress={onClose} size="lg" style={styles.flex} />
-                    <Button
-                        variant="primary"
-                        size="lg"
-                        style={styles.flex}
-                        loading={installing}
-                        preferFocus={IS_TV && !!found}
-                        {...primary}
-                    />
+                    {cancel(styles.flex)}
+                    {main(styles.flex)}
                 </View>
             </ScrollView>
         </Sheet>
@@ -402,8 +443,24 @@ const styles = StyleSheet.create({
         height: 52, borderRadius: metrics.radius.pill, borderWidth: 2, paddingLeft: metrics.space.lg, paddingRight: 4,
     },
     inputText: { flex: 1, paddingVertical: 0 },
-    phone: { flexDirection: 'row', gap: metrics.space.lg, alignItems: 'center' },
-    qr: { width: 176, height: 176, borderRadius: metrics.radius.md },
+    dots: { position: 'absolute', left: 504, top: 27, width: 440 },
+    dotsWaiting: { height: 345 },
+    dotsArrived: { height: 486 },
+    tvQr: { position: 'absolute', left: 48, top: 85 },
+    tvQrSetup: { position: 'absolute', left: 626, top: 27 },
+    tvWords: { position: 'absolute', left: 335, top: 66, width: 288, height: 296, justifyContent: 'center', gap: metrics.space.md },
+    tvFound: { position: 'absolute', left: 48, top: 27, width: 440, height: 486, justifyContent: 'center', gap: metrics.space.sm },
+    tvFoundSetup: { width: 520 },
+    // Room round the buttons for their focus growth and shadow, which a ScrollView would clip.
+    tvScroll: { flexGrow: 0, marginHorizontal: -metrics.space.md },
+    tvScrollBody: { gap: metrics.space.lg, paddingHorizontal: metrics.space.md, paddingVertical: metrics.space.sm },
+    tvButtons: { flexDirection: 'row', gap: metrics.space.xl },
+    tvBand: { position: 'absolute', left: 48, top: 390, width: 864, gap: 6 },
+    tvBandSetup: { left: 600, top: 302, width: 312 },
+    tvRow: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+    tvRowSetup: { flexWrap: 'wrap' },
+    // As wide as the row, so the buttons wrap under it.
+    tvInputSetup: { width: '100%' },
     checking: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },
     panel: { borderRadius: metrics.radius.card, padding: metrics.space.lg, gap: metrics.space.md },
     header: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md },

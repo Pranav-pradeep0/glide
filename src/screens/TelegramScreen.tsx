@@ -15,7 +15,8 @@ import { FlashList } from '@shopify/flash-list';
 import { RootStackParamList, VideoFile, VideoHistoryEntry } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
 import { useSharedValue } from 'react-native-reanimated';
-import { Button, focusColors, IconButton, showDialog, Touchable } from '@/components/ui';
+import { Button, focusColors, IconButton, QrCode, showDialog, Touchable } from '@/components/ui';
+import { QrDots } from '@/components/QrDots';
 import {
     EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
     joinMeta, listContentStyle, prettyTitle, progressOf, timeLabel,
@@ -73,10 +74,21 @@ export default function TelegramScreen() {
     if (auth.state === 'ready' && !error) {
         return <Home name={auth.name} onLogOut={logOut} />;
     }
+    // TV's QR, phone number and password steps are pages of their own, with the dots beside them.
+    const tvPage = IS_TV && !error && (auth.state === 'qr' || auth.state === 'phone' || auth.state === 'password');
+    // Phones' QR step: the dots above the code, up to the top, so the back arrow floats over them.
+    const phoneQr = !IS_TV && !error && auth.state === 'qr';
     return (
         <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+            {tvPage && (
+                <QrDots subject="chat" arrived={auth.state === 'password'} waitingInset={104} style={[styles.tvDots, auth.state === 'password' ? styles.tvDotsArrived : styles.tvDotsWaiting]} />
+            )}
             {/* Phones open this from Videos; on TV it is a rail page. Sign-in steps carry their own title. */}
-            <ListHeader title={IS_TV ? 'Telegram' : ''} onBack={IS_TV ? undefined : navigation.goBack} />
+            {!tvPage && (
+                <View style={phoneQr && [styles.floatingHeader, { top: insets.top }]} pointerEvents="box-none">
+                    <ListHeader title={IS_TV ? 'Telegram' : ''} onBack={IS_TV ? undefined : navigation.goBack} />
+                </View>
+            )}
             {!TELEGRAM_AVAILABLE ? (
                 <EmptyState icon="send" text="Update Glide to watch videos from Telegram." />
             ) : error ? (
@@ -86,7 +98,7 @@ export default function TelegramScreen() {
             ) : (
                 // adjustResize no longer shrinks an edge-to-edge window: pad by the keyboard instead.
                 <KeyboardAvoidingView behavior="padding" style={styles.container}>
-                    <ScrollView contentContainerStyle={styles.signInScroll} keyboardShouldPersistTaps="handled">
+                    <ScrollView contentContainerStyle={tvPage ? styles.tvScroll : [styles.signInScroll, phoneQr && styles.qrScroll]} keyboardShouldPersistTaps="handled">
                         <SignIn auth={auth} />
                     </ScrollView>
                 </KeyboardAvoidingView>
@@ -163,7 +175,7 @@ function SignIn({ auth }: { auth: TgAuth }) {
     const errorLine = !!error && <Text style={[type.body, { color: colors.error }]}>{error}</Text>;
     // A label over the field, the field, and what went wrong right under it.
     const field = (props: React.ComponentProps<typeof BigInput>) => (
-        <View style={styles.field}>
+        <View style={[styles.field, IS_TV && auth.state !== 'code' && styles.tvFieldGap]}>
             <Text style={[type.label, { color: colors.textSecondary }]}>{props.label}</Text>
             <BigInput value={text} onChangeText={setText} autoFocus returnKeyType="go" submitBehavior="submit" onSubmitEditing={submit} {...props} />
             {errorLine}
@@ -224,19 +236,18 @@ function SignIn({ auth }: { auth: TgAuth }) {
             break;
     }
 
-    const qr = auth.state === 'qr' && (
-        <Image source={{ uri: auth.qr }} style={styles.qr} accessibilityLabel="Telegram sign-in QR code" />
-    );
-    // TV: the code beside its instructions, so all of it fits a 720p screen.
-    const side = IS_TV && !!qr;
-    const heading = <>
+    // TV: left-aligned beside the dots (and the code), laid out to the design.
+    const side = IS_TV && (auth.state === 'qr' || auth.state === 'phone' || auth.state === 'password');
+    const intro = <>
         <Text style={[type.title, !side && styles.center, { color: colors.text }]} accessibilityRole="header">{title}</Text>
         {!!lead && <Text style={[type.body, !side && styles.center, { color: colors.textSecondary }]}>{lead}</Text>}
-        {/* Telegram API Terms 2.2: an unofficial app must say so in its intro (docs/after-addons.md 2). */}
+    </>;
+    // Telegram API Terms 2.2: an unofficial app must say so in its intro (docs/after-addons.md 2).
+    const unofficial = (
         <Text style={[type.caption, !side && styles.center, { color: colors.textTertiary }]}>
             Glide isn't an official Telegram app. It only shows the videos in your chats. You can't send messages or share media from it.
         </Text>
-    </>;
+    );
     // Where the login goes and how to undo it, said plainly. TV has no browser for the policy.
     const footer = (
         <Text style={[type.caption, !side && styles.center, { color: colors.textTertiary }]}>
@@ -250,23 +261,45 @@ function SignIn({ auth }: { auth: TgAuth }) {
         </Text>
     );
 
+    if (side && auth.state === 'qr') {
+        return (
+            <View style={styles.tvQrPage}>
+                <QrCode uri={auth.qr} size={264} label="Telegram sign-in QR code" style={styles.tvQr} />
+                <View style={styles.tvQrText}>
+                    {intro}
+                    {prompt}
+                    <View style={styles.tvQrAction}>{actions}</View>
+                </View>
+                <View style={styles.tvQrNotes}>{unofficial}{footer}</View>
+            </View>
+        );
+    }
     if (side) {
         return (
-            <View style={styles.qrTv}>
-                {qr}
-                <View style={styles.qrTvText}>{heading}<View style={styles.signInBody}>{prompt}{actions}</View>{footer}</View>
+            <View style={styles.tvColumn}>
+                {intro}
+                {unofficial}
+                {prompt}
+                <View style={styles.signInBody}>{actions}</View>
+                <View style={styles.signInBody}>{footer}</View>
             </View>
         );
     }
     // Phones: one column near the top, as Telegram lays it out: badge, heading, field, buttons, note.
+    const phoneQr = auth.state === 'qr';
     return (
-        <View style={styles.signIn}>
-            {qr || (!typing &&
+        <View style={[styles.signIn, phoneQr && styles.signInQr]}>
+            {auth.state === 'qr' ? <>
+                <View style={styles.dotsRoom} pointerEvents="none">
+                    <QrDots subject="chat" arrived={false} waitingInset={0} style={StyleSheet.absoluteFill} />
+                </View>
+                <QrCode uri={auth.qr} size={288} label="Telegram sign-in QR code" style={styles.qr} />
+            </> : (!typing &&
                 <View style={[styles.badge, { backgroundColor: colors.primaryContainer }]}>
                     <Feather name="send" size={30} color={colors.text} style={styles.badgeNudge} />
                 </View>
             )}
-            <View style={styles.signInHeading}>{heading}</View>
+            <View style={styles.signInHeading}>{intro}{unofficial}</View>
             {prompt}
             <View style={styles.signInActions}>{actions}</View>
             <View style={styles.signInNote}>{footer}</View>
@@ -784,10 +817,24 @@ const styles = StyleSheet.create({
     badge: { width: 72, height: 72, borderRadius: 36, alignSelf: 'center', alignItems: 'center', justifyContent: 'center', marginBottom: metrics.space.xl },
     // Feather's paper plane sits right of centre.
     badgeNudge: { marginLeft: -3, marginTop: 2 },
-    // White around the code is the quiet zone a camera needs to find it.
-    qr: { width: 240, height: 240, alignSelf: 'center', borderRadius: metrics.radius.md },
-    qrTv: { flexDirection: 'row', alignItems: 'center', gap: 48, maxWidth: 900, alignSelf: 'center' },
-    qrTvText: { flex: 1, gap: metrics.space.md },
+    qr: { alignSelf: 'center', marginBottom: metrics.space.lg },
+    // What the code leaves of a phone's screen; never less than the back arrow needs.
+    dotsRoom: { flexGrow: 1, minHeight: 56, marginHorizontal: 40, marginBottom: metrics.space.lg },
+    signInQr: { flexGrow: 1, paddingTop: 0 },
+    qrScroll: { paddingTop: 0 },
+    floatingHeader: { position: 'absolute', left: 0, right: 0, zIndex: 1 },
+    // TV, in the page's own dp: the rail takes 80 of the screen's 960.
+    tvScroll: { flexGrow: 1 },
+    tvDots: { position: 'absolute', left: 484, top: 27, width: 380 },
+    tvDotsWaiting: { height: 351 },
+    tvDotsArrived: { height: 486 },
+    tvQrPage: { height: 540 },
+    tvQr: { position: 'absolute', left: 48, top: 84 },
+    tvQrText: { position: 'absolute', left: 340, top: 68, width: 232, height: 296, justifyContent: 'center', gap: metrics.space.md },
+    tvQrAction: { alignItems: 'flex-start', paddingTop: metrics.space.sm },
+    tvQrNotes: { position: 'absolute', left: 48, top: 392, width: 588, gap: metrics.space.sm },
+    tvColumn: { flexGrow: 1, width: 420, marginLeft: 48, justifyContent: 'center', paddingVertical: metrics.overscanY, gap: 10 },
+    tvFieldGap: { marginTop: metrics.space.sm },
     tabs: { paddingBottom: metrics.space.sm },
     chat: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.md, paddingVertical: metrics.space.sm, paddingHorizontal: metrics.space.sm, borderRadius: metrics.radius.md },
     avatar: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

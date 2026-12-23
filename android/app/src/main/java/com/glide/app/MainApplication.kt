@@ -32,6 +32,7 @@ class MainApplication : Application(), ReactApplication {
               // The Media3/ExoPlayer playback core.
               add(com.glide.app.player.GlidePlayerPackage())
               add(com.glide.app.audio.AudioPackage())
+              add(com.glide.app.qrdots.QrDotsPackage())
             }.map(::lazyViews),
         // Stallion hands back the downloaded OTA bundle, or null to fall through to the
         // bundle packaged in the APK. This replaces the old getJSBundleFile() override.

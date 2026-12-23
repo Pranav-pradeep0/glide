@@ -2,8 +2,9 @@
 // added. A code ends after 5 minutes, once used, or when this leaves the screen; while it is open,
 // the next one takes its place.
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Image, StyleSheet, Text, View } from 'react-native';
-import { Button, ListGroup, ListRow, Sheet, useUiTheme } from '@/components/ui';
+import { ActivityIndicator, AppState, StyleSheet, Text, View } from 'react-native';
+import { Button, ListGroup, ListRow, QrCode, TvPage, useUiTheme } from '@/components/ui';
+import { QrDots } from '@/components/QrDots';
 import { Steps } from '@/components/addons/AddAddonSheet';
 import { CODE_MS, showCode, type SyncResult } from '@/services/sync/SyncService';
 import { metrics, type } from '@/theme/theme';
@@ -69,38 +70,44 @@ export function SyncFromDeviceSheet({ visible, onClose, onOpenShares }: {
     }, [waiting, round]);
 
     return (
-        <Sheet visible={visible} onClose={onClose} title={result ? 'Copied from your phone' : 'Sync from device'}>
-            <View style={styles.body}>
+        <TvPage visible={visible} onClose={onClose}>
+            <QrDots subject="tv" arrived={!!result} waitingInset={122} style={styles.dots} />
+            {!result && (qr ? <QrCode uri={qr} size={270} style={styles.qr} /> : (
+                <View style={[styles.qr, styles.blank, { backgroundColor: colors.fill }]}>
+                    {offline
+                        ? <Text style={[type.body, styles.offline, { color: colors.textSecondary }]}>Not connected to a network</Text>
+                        : <ActivityIndicator size="large" color={colors.primary} />}
+                </View>
+            ))}
+            <View style={[styles.column, result ? styles.done : styles.words]}>
+                <Text style={[type.title, { color: colors.text }]} accessibilityRole="header">
+                    {result ? 'Copied from your phone' : 'Sync from device'}
+                </Text>
                 {result ? <Added result={result} onOpenShares={onOpenShares} /> : (
-                    <View style={styles.code}>
-                        <View style={[styles.qr, { backgroundColor: colors.fill }]}>
-                            {qr ? <Image source={{ uri: qr }} style={styles.qrImage} accessibilityLabel="QR code" />
-                                : offline ? <Text style={[type.body, styles.offline, { color: colors.textSecondary }]}>Not connected to a network</Text>
-                                : <ActivityIndicator color={colors.primary} />}
-                        </View>
-                        <View style={styles.steps}>
-                            <Steps steps={[
-                                'Connect your phone to the same Wi-Fi as this TV.',
-                                "Scan the code with your phone's camera.",
-                                'Choose what to copy, then press Send.',
-                            ]} />
-                            <Text style={[type.caption, { color: problem ? colors.warning : colors.textSecondary }]} accessibilityLiveRegion="polite">
-                                {problem ? PROBLEMS[problem] : 'Waiting for your phone…'}
-                            </Text>
-                        </View>
-                    </View>
+                    <>
+                        <Steps steps={[
+                            'Connect your phone to the same Wi-Fi as this TV.',
+                            "Scan the code with your phone's camera.",
+                            'Choose what to copy, then press Send.',
+                        ]} />
+                        <Text style={[type.caption, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">
+                            {problem ? PROBLEMS[problem] : 'Waiting for your phone…'}
+                        </Text>
+                    </>
                 )}
                 {/* One button throughout, so the remote stays on it when the result comes in. */}
-                <Button label={result ? 'Done' : 'Cancel'} variant="primary" size="lg" block preferFocus onPress={onClose} />
+                <View style={styles.action}>
+                    <Button label={result ? 'Done' : 'Cancel'} variant="primary" size="lg" preferFocus onPress={onClose} style={styles.button} />
+                </View>
             </View>
-        </Sheet>
+        </TvPage>
     );
 }
 
 function Added({ result, onOpenShares }: { result: SyncResult; onOpenShares: () => void }) {
     const { addons, watched, saved, shares, settings } = result;
     return (
-        <ListGroup inset style={styles.added}>
+        <ListGroup>
             {addons !== undefined && <ListRow icon="package" title="Addons" value={`${addons} added`} />}
             {watched !== undefined && <ListRow icon="clock" title="Continue watching" value={`${watched} updated`} />}
             {saved !== undefined && <ListRow icon="bookmark" title="Saved" value={`${saved} added`} />}
@@ -120,12 +127,13 @@ function Added({ result, onOpenShares }: { result: SyncResult; onOpenShares: () 
 }
 
 const styles = StyleSheet.create({
-    body: { paddingHorizontal: metrics.space.lg, paddingBottom: metrics.space.sm, gap: metrics.space.xl },
-    code: { flexDirection: 'row', alignItems: 'center', gap: 28 },
-    // The code's own white margin is in the picture.
-    qr: { width: 224, height: 224, borderRadius: metrics.radius.md, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-    qrImage: { width: 224, height: 224 },
-    offline: { textAlign: 'center', padding: metrics.space.lg },
-    steps: { flex: 1, gap: metrics.space.lg },
-    added: { marginHorizontal: 0 },
+    dots: { position: 'absolute', left: 504, top: 27, width: 440, height: 486 },
+    qr: { position: 'absolute', left: 48, top: 135 },
+    blank: { width: 270, height: 270, borderRadius: metrics.radius.lg, alignItems: 'center', justifyContent: 'center' },
+    offline: { textAlign: 'center', padding: metrics.space.xxl },
+    column: { position: 'absolute', justifyContent: 'center', gap: metrics.space.lg },
+    words: { left: 346, top: 112, width: 264, height: 316 },
+    done: { left: 48, top: 27, width: 440, height: 486 },
+    action: { flexDirection: 'row', paddingTop: metrics.space.xs },
+    button: { minWidth: 150 },
 });

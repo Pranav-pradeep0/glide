@@ -1,0 +1,76 @@
+package com.glide.app.qrdots
+
+/**
+ * The shader of site/public/motion.js, with the turns, story and fades of the approved QR screen
+ * mock-up. Positions are worked out in view pixels, y up until the last line.
+ */
+internal object Shaders {
+    const val VERTEX = """
+attribute vec4 phone, plane, subject, rnd;
+uniform float t, clock, opened, dotSize, clear;  // clear: the left edge the dots fade out before
+uniform vec2 size, centre, soft;             // soft: the fade at an edge, and at the left of the plane's wake
+uniform vec3 unit, pose;                     // pose: the subject's yaw, sway and pitch
+varying float light, radius;
+
+float ease(float x) { x = clamp(x, 0., 1.); return x * x * x * (x * (x * 6. - 15.) + 10.); }
+float move(float from, float side) { return ease((t - from - (side * .9 + rnd.x * .12)) / 1.5); }
+vec3 turn(vec3 p, float yaw, float pitch) {
+    float x = p.x * cos(yaw) + p.z * sin(yaw), z = p.z * cos(yaw) - p.x * sin(yaw);
+    return vec3(x, p.y * cos(pitch) - z * sin(pitch), p.y * sin(pitch) + z * cos(pitch));
+}
+
+void main() {
+    vec4 p0 = phone / 16384., q = plane / 16384., s = subject / 16384.;
+    float k1 = move(2.2, .5 - p0.x), k2 = move(7., .5 - q.x * .5), k3 = move(11.4, .5 - s.x * .38);
+    float wp = (1. - k1) * (1. - k2) * (1. - k3) + k3, wf = k1 * (1. - k2) * (1. - k3), ws = k2 * (1. - k3);
+    float sway = sin(clock * .7), fly = clamp((t - 2.6) / 6.4, 0., 1.);
+
+    vec3 a = turn(p0.xyz, -.42 + sway * .16, .1);
+    vec3 b = q.xyz * .92;
+    float glow = q.w;
+    if (rnd.y > .84) {                       // the wake behind the plane
+        float back = fract(rnd.z + clock * .42), lane = floor(rnd.w * 9.) / 8. - .5;
+        b = vec3(-.72 - back * 2.4, lane * (.42 + back * .5) + sin(back * 5. - clock * 2.) * .05, lane * .3);
+        glow = .7 * (1. - back) * min(1., back * 10.);
+    }
+    b = turn(b, -.28 + fly * .56, .5 * sin(fly * 6.28));
+    float up = .12 + .1 * sin(clock * 1.1);
+    b.xy = mat2(cos(up), sin(up), -sin(up), cos(up)) * b.xy + vec2(-.3 + .6 * fly, .06 * sin(clock * 1.6));
+    vec3 c = turn(s.xyz, pose.x + sway * pose.y, pose.z);
+
+    vec3 p = vec3(a.xy * unit.x * wp + b.xy * unit.y * wf + c.xy * unit.z * ws, a.z * wp + b.z * wf + c.z * ws);
+    float l = p0.w * wp + glow * wf + s.w * ws;
+
+    float loose = 4. * (k1 * (1. - k1) + k2 * (1. - k2) + k3 * (1. - k3));
+    float open = 1. - ease((opened - rnd.x * .6) / 1.5);
+    vec2 n = p.xy / unit.y;
+    float d = loose * .035 + open * open * 1.5;
+    p.x += unit.y * (sin(n.y * 2.6 + clock * 1.4) * .12 * loose + sin(rnd.z * 6.28) * d);
+    p.y += unit.y * (sin(n.x * 2.8 - clock * 1.8) * .3 * loose + cos(rnd.w * 6.28) * d);
+    p.z += cos(n.x * 2.2 + n.y * 1.7 + clock) * .7 * loose + sin(rnd.y * 6.28) * d;
+    l *= 1. - open;
+
+    float lens = 4.2 / (4.2 - p.z);
+    vec2 at = centre + p.xy * lens * vec2(1., -1.);
+    l *= clamp((at.x - clear) / mix(soft.x, soft.y, wf), 0., 1.) * clamp((size.x - at.x) / soft.x, 0., 1.)
+        * clamp(at.y / soft.x, 0., 1.) * clamp((size.y - at.y) / soft.x, 0., 1.);
+
+    light = min(1., l * (.86 + .3 * rnd.w));
+    radius = dotSize * lens * (.86 + .28 * rnd.w);
+    gl_PointSize = 2. * radius + 1.;
+    gl_Position = light < .012 ? vec4(2., 2., 0., 1.) : vec4(at / size * vec2(2., -2.) + vec2(-1., 1.), 0., 1.);
+}
+"""
+
+    /** A round dot with a soft rim, premultiplied for a see-through TextureView. */
+    const val FRAGMENT = """
+precision mediump float;
+uniform vec3 ink;
+varying float light, radius;
+void main() {
+    float d = length(gl_PointCoord - .5) * (2. * radius + 1.);
+    float a = light * clamp(radius + .5 - d, 0., 1.);
+    gl_FragColor = vec4(ink * a, a);
+}
+"""
+}

@@ -16,6 +16,7 @@ import {
     ActivityIndicator,
     DeviceEventEmitter,
     GestureResponderEvent,
+    Image,
     Modal,
     NativeModules,
     Pressable,
@@ -1187,6 +1188,50 @@ export function Sheet({ visible, onClose, title, onBack, children, onPlayer, max
 }
 
 // ---------------------------------------------------------------------------
+// TV full page (the QR code screens)
+
+/** The page's layout in dp, the size every Android TV reports; centred on any other. */
+const TV_PAGE = { width: 960, height: 540 };
+/** How low a form on a TvPage reaches, its error line included: the page lifts until that clears the keyboard. */
+const TV_PAGE_FORM_BOTTOM = 508;
+
+/**
+ * TV: what a Sheet gives (a window of its own, so Back and the focus trap, and fields clear of the
+ * keyboard), as a whole page. Children are placed on a 960 x 540 stage.
+ */
+export function TvPage({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: React.ReactNode }) {
+    const { colors } = useUiTheme();
+    const { height } = useWindowDimensions();
+    const [keyboard, setKeyboard] = useState(0);
+    if (!visible) { return null; }
+    const lift = keyboard ? Math.max(0, TV_PAGE_FORM_BOTTOM + metrics.space.sm - (height - keyboard)) : 0;
+    return (
+        <TvWindowContext.Provider value>
+        <Modal transparent visible onRequestClose={onClose} statusBarTranslucent navigationBarTranslucent animationType="fade">
+            <GestureHandlerRootView style={[styles.tvPage, { backgroundColor: colors.background }]}>
+                <View {...TV_WINDOW} collapsable={false} accessibilityViewIsModal style={[TV_PAGE, { top: -lift }]}>
+                    {children}
+                </View>
+                <SnackbarHost />
+                <KeyboardInset style={styles.keyboardInset} onKeyboard={e => setKeyboard(e.nativeEvent.height)} />
+            </GestureHandlerRootView>
+        </Modal>
+        </TvWindowContext.Provider>
+    );
+}
+
+/** A QR code to scan: the picture carries its white quiet zone, and nothing goes over it. */
+export function QrCode({ uri, size, label = 'QR code', style }: { uri: string; size: number; label?: string; style?: StyleProp<ViewStyle> }) {
+    const { colors, dark } = useUiTheme();
+    const box = { width: size, height: size };
+    return (
+        <View style={[box, styles.qrCode, !dark && [styles.qrCodeLight, { outlineColor: colors.border }], style]}>
+            <Image source={{ uri }} style={box} accessibilityLabel={label} />
+        </View>
+    );
+}
+
+// ---------------------------------------------------------------------------
 // SortButton
 
 interface SortButtonProps<K extends string> {
@@ -1479,6 +1524,9 @@ export function DialogHost() {
 
 const styles = StyleSheet.create({
     flex: { flex: 1 },
+    tvPage: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    qrCode: { borderRadius: metrics.radius.lg, overflow: 'hidden' },
+    qrCodeLight: { outlineWidth: 1 },
     dialogScrim: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: metrics.gutter },
     dialog: {
         width: '100%',
