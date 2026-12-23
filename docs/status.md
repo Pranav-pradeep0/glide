@@ -83,7 +83,7 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
    pages; the wheel's posters on row changes (no grey); recent searches, a typo and "Nothing found". Found and fixed there:
    "Use phone number instead" came back to the QR code; a page slower than a few seconds left the remote on the rail's
    Search; a recent search left the cursor at its start; a guest sign-in Windows refuses showed a raw code.
-   Left on the TV, with the owner: scanning each code with a real phone, signing in to Telegram again, a slow film, and
+   Left on the TV, with the owner: scanning the Sync, Add addon and Network codes with a real phone (Telegram's scanned and signed in), a slow film, and
    closing the Resumed card or Skip intro with its X. Music's A–Z column needs no TV check: Music isn't on the TV.
 5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it.
 6. "What's new" text, then the release.
