@@ -25,8 +25,8 @@ building it, what must happen before release, and the check list for a phone and
 
 - The address, the owner's choice (2026-12-22), is in `SyncCode.kt` (`PREFIX`), `AndroidManifest.xml` and `site/`.
 - The Play signing fingerprint is in `site/public/.well-known/assetlinks.json` (2026-12-23), read from the Play
-  copy of 3.3.0 on the owner's phone; compare it with Play Console > App integrity before deploying. Never add
-  the test build: its signing key is public.
+  copy of 3.3.0 on the owner's phone, matched with Play Console by the owner, and online. Never add the test build:
+  its signing key is public. Left: a scan opening Glide itself, which needs 4.0.0 installed from Play.
 - Ask the owner, then deploy the page: `npx wrangler deploy` from `site/`.
 
 ## Device check

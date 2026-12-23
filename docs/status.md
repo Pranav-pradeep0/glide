@@ -102,7 +102,7 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
 5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it. First real
    copy worked on 2026-12-23 and lost nothing on the TV; what is left to check is in `docs/sync-from-device.md`.
 6. "What's new" text (new draft with the owner, 2026-12-23), then the release. The temporary diagnostics are out (API level 51).
-   "Contact" is in Settings › About (owner, 2026-12-23). Left: put the web page's app link file online; measure how fast the TV's
+   "Contact" is in Settings › About (owner, 2026-12-23). The web page's app link file is online. Left: measure how fast the TV's
    subtitle panel opens on this clean build (1.26 s on 2026-12-23, with the diagnostics in). Tips are not in 4.0.0.
 
 The release checklist is at the end of `docs/addons.md` §13. Still missing: the copyright contact in
