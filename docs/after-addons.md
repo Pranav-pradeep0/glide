@@ -5,9 +5,8 @@ Written for: the agent session that starts **after `docs/addons.md` is finished*
 **unverified** marks what wasn't checked on an official page. Plan each session before coding;
 re-check versions and policy text before relying on them.
 
-> **Status 2026-12-22.** The Telegram wording (section 2) is done. Tips (section 3): the payment
-> code and its tests are built, the screen waits for the owner's approval of the design; see 3.3. Everything else
-> is an unbuilt plan: re-check versions before use.
+> **Status 2026-12-22.** The Telegram wording (section 2) is done. Tips (section 3) are built on their
+> own branch and wait for a real test purchase (3.4). Everything else is an unbuilt plan: re-check versions before use.
 
 ---
 
@@ -106,6 +105,11 @@ tips ship.
 - `android/…/tips/Tips.kt`: every decision, without Android or Play types. `PlayTips.kt`: Google Play,
   what is saved on the device, and the app-start hook. `TipsModule.kt`: the bridge.
   `src/native/TipsNative.ts`: the bridge's other side and what the page shows for each state (no words).
+- `src/components/SupportSheet.tsx`: the page (a bottom sheet; on TV the side panel) and its words. The row is the
+  first in Settings › About. Design and words approved by the owner 2026-12-23, icons coffee, pizza, cake:
+  https://claude.ai/artifact/DLieY96ZqKNht8VqS9e8R5
+- The test build can't show the row (Play knows no products for its app id), so how the page looks on a real phone and
+  TV is first seen in 3.4 step 9.
 - **Flavors**: none added. When section 4.1 adds `play` and `github`, move `PlayTips.kt`, its test and
   the `billing` dependency (`playImplementation`) to `play`. `TipsModule.kt` and two lines in
   `MainApplication.kt` name it, so they move too or `github` gets an empty `PlayTips`. Without the
