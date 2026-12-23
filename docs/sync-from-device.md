@@ -27,6 +27,10 @@ building it, what must happen before release, and the check list for a phone and
 - The Play signing fingerprint is in `site/public/.well-known/assetlinks.json` (2026-12-23), read from the Play
   copy of 3.3.0 on the owner's phone, matched with Play Console by the owner, and online. Never add the test build:
   its signing key is public. Left: a scan opening Glide itself, which needs 4.0.0 installed from Play.
+- Open, 2026-12-23: Google's checker still answers 404 for that file, half an hour after it went online, though it answers
+  200 and JSON to every request from here (any user agent, HTTP or HTTPS, a host ending in a dot). Cause not known; an
+  answer remembered from before it was online is the likeliest. Android needs this check to pass, so ask again before release:
+  `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://glide.glidemediaplayer.workers.dev&relation=delegate_permission/common.handle_all_urls`
 - Ask the owner, then deploy the page: `npx wrangler deploy` from `site/`.
 
 ## Device check
