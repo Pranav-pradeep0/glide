@@ -8,7 +8,9 @@ svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; s
 
 .hero { position: relative; min-height: min(78svh, 680px); display: flex; flex-direction: column; justify-content: space-between; padding: 12px 16px 0 }
 #motion { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100% }
-.mark { display: none; position: absolute; left: 50%; top: 37%; width: min(56vw, 300px); height: auto; translate: -50% -50%; stroke: none }
+/* The animation's own room: the shapes fit the largest square in it (motion.js), so they never meet the words. */
+#stage { position: relative; flex: 1; min-height: clamp(180px, 32svh, 260px); margin: 12px 0; pointer-events: none }
+.mark { display: none; position: absolute; inset: 0; margin: auto; width: min(100%, 300px); height: 100%; stroke: none }
 .still .mark { display: block }
 .still #motion { display: none }
 .top { display: flex; align-items: center; justify-content: space-between; min-height: 44px }
@@ -47,7 +49,7 @@ footer { padding: 0 20px 32px; text-wrap: balance; font-size: 12px; line-height:
   .brand { font-size: 20px }
   h1 { font-size: clamp(56px, 6vw, 108px); line-height: 1.05; letter-spacing: -.025em }
   .lead { margin-top: 14px; max-width: 24em; font-size: 22px; line-height: 30px }
-  .mark { left: 72%; top: 50% }
+  #stage { position: absolute; inset: 56px 64px 56px calc(96px + 40vw); min-height: 0; margin: 0 }
   main { max-width: none; margin: 0; padding: 0 64px 56px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px }
   #words { width: fit-content; max-width: 40vw; margin-block: auto; padding-bottom: 44px }
   .button { width: fit-content; margin-top: 32px; min-width: 240px; min-height: 60px; font-size: 18px }

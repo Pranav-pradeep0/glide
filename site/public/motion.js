@@ -2,7 +2,7 @@
 // The opening: dots form a phone, fold into the Glide plane, fly, and settle as a TV. One loop is LOOP seconds.
 (() => {
     const canvas = document.getElementById('motion');
-    const words = document.getElementById('words');
+    const stage = document.getElementById('stage');
     const button = document.getElementById('pause');
     const gl = canvas.getContext('webgl', { alpha: false, antialias: false });
     if (!gl) { document.body.classList.add('still'); return; }
@@ -198,7 +198,7 @@
 
     const VERT = `
         attribute vec4 phone, plane, tv, rnd;
-        uniform float clock, unit, dpr, clear;   // clear: the right edge of the text, which the dots fade out before
+        uniform float clock, unit, dpr, clear;   // clear: the text's side of the gap beside it, which the dots fade out before
         uniform vec2 size, centre, touch;
         varying float light;
         float move(float t, float from, float side) { float x = clamp((t - from - (side * .9 + rnd.x * .12)) / 1.5, 0., 1.); return x * x * x * (x * (x * 6. - 15.) + 10.); }
@@ -226,6 +226,12 @@
             b.xy = mat2(cos(up), sin(up), -sin(up), cos(up)) * b.xy + vec2(mix(-.3, .3, fly), .06 * sin(clock * 1.6));
             vec3 c = turn(tv.xyz, .3 + sway * .14, .13);
 
+            // Each shape about its own middle and sized to fill the same square: half its longer side is 1.14,
+            // as the plane's. Measured as for the app's dots (qrdots/DotsMath.kt).
+            a.xy = (a.xy - vec2(.03, -.065)) * 1.032;
+            b.xy -= vec2(-.26, -.05);
+            c.xy = (c.xy - vec2(.08, -.055)) * .864;
+
             vec3 p = mix(mix(mix(a, b, toPlane), c, toTv), a, toPhone);
             light = mix(mix(mix(phone.w, glow, toPlane), tv.w, toTv), phone.w, toPhone);
 
@@ -241,7 +247,7 @@
             vec2 away = at - touch;
             float near = length(away) / (unit * .42);
             at += normalize(away + .001) * unit * .22 * exp(-near * near * 2.);
-            light *= smoothstep(clear, clear + unit * .8, at.x);
+            light *= smoothstep(clear, clear + 32. * dpr * (1. + toPlane * (1. - toTv)), at.x);
             gl_Position = vec4(at / size * vec2(2., -2.) + vec2(-1., 1.), 0., 1.);
             gl_PointSize = dpr * (1.15 + rnd.w * .35) * lens * clamp(unit / dpr / 190., .82, 1.5);
         }`;
@@ -288,20 +294,21 @@
         button.setAttribute('aria-label', paused ? 'Play animation' : 'Pause animation');
         button.classList.toggle('paused', paused);
     };
-    new ResizeObserver(() => {
-        const w = canvas.clientWidth, h = canvas.clientHeight, wide = w >= 860;
-        // Wide: the text has the left side, the dots the rest.
-        const text = wide ? words.offsetLeft + words.offsetWidth : 0;
+    const fit = new ResizeObserver(() => {
+        const w = canvas.clientWidth, h = canvas.clientHeight, side = Math.min(stage.offsetWidth, stage.offsetHeight);
+        const left = stage.offsetLeft, beside = getComputedStyle(stage).position === 'absolute'; // the words are at its left
         dpr = Math.min(devicePixelRatio || 1, 2);
         canvas.width = w * dpr; canvas.height = h * dpr;
         gl.viewport(0, 0, canvas.width, canvas.height);
         gl.uniform1f(at.dpr, dpr);
-        gl.uniform1f(at.clear, wide ? text * dpr : -99999);
+        gl.uniform1f(at.clear, beside ? (left - 32) * dpr : -99999);
         gl.uniform2f(at.size, canvas.width, canvas.height);
-        gl.uniform2f(at.centre, (wide ? (text + w) / 2 : w / 2) * dpr, h * (wide ? .5 : .37) * dpr);
-        gl.uniform1f(at.unit, (wide ? Math.min((w - text) * .34, h * .4) : Math.min(w * .335, h * .27)) * dpr);
+        gl.uniform2f(at.centre, (left + stage.offsetWidth / 2) * dpr, (stage.offsetTop + stage.offsetHeight / 2) * dpr);
+        gl.uniform1f(at.unit, side / 2 / 1.14 * dpr);
         draw();
-    }).observe(canvas);
+    });
+    // The room too: "Open Glide" shows up late and takes some of it.
+    fit.observe(canvas); fit.observe(stage);
     new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; run(); }).observe(canvas);
     const hero = canvas.parentElement;
     hero.addEventListener('pointermove', (e) => { const r = canvas.getBoundingClientRect(); touch = [e.clientX - r.left, e.clientY - r.top]; });
