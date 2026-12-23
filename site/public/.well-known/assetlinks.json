@@ -4,7 +4,7 @@
     "target": {
       "namespace": "android_app",
       "package_name": "com.glide.player",
-      "sha256_cert_fingerprints": ["REPLACE BEFORE DEPLOYING: Play Console > App integrity > App signing key certificate > SHA-256"]
+      "sha256_cert_fingerprints": ["90:0C:85:CD:2E:1F:B1:CC:21:C5:96:90:FA:46:A8:BC:00:D2:A6:9F:E1:FD:0A:DC:2F:D0:31:BB:AC:BD:73:A3"]
     }
   }
 ]

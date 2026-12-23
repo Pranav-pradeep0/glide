@@ -23,8 +23,7 @@ doc. Check `git log` before answering "what's next": work may be newer than this
    idle and that a slow film offers a lighter 1080p or 720p, not 480p. Then the rest of "Still open" in
    `reports/focus-session-2026-12-18.md`, "2026-12-22 night".
 2. **Phone check:** nothing from 2026-12-22 has been tried on a phone. The list is in the same report, "Try on the phone".
-3. **The owner's own edit**, a softer corner shade for the Discover wheel (`DiscoverHero.tsx`, `wheelCorner`), stays
-   uncommitted until the owner says.
+3. **The Discover wheel's softer corner shade**, the owner's own edit: committed for 4.0.0 (2026-12-23).
 4. **Focus rebuild,** steps 3–12 of `reports/focus-map-2026-12-18.md` §4 (step 1 done; step 2 built, waiting for the
    owner). The owner tries each step on the TV; a second Opus review comes before step 12.
 5. **Telegram playback** (`reports/plan-2026-12-17.md` §E): built; the chat list works on the TV, a film is not tried.
@@ -103,7 +102,7 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
 5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it. First real
    copy worked on 2026-12-23 and lost nothing on the TV; what is left to check is in `docs/sync-from-device.md`.
 6. "What's new" text (new draft with the owner, 2026-12-23), then the release. The temporary diagnostics are out (API level 51).
-   Left: the "Contact" row in Settings › About (glidemediaplayer@gmail.com, wording with the owner); measure how fast the TV's
+   "Contact" is in Settings › About (owner, 2026-12-23). Left: put the web page's app link file online; measure how fast the TV's
    subtitle panel opens on this clean build (1.26 s on 2026-12-23, with the diagnostics in). Tips are not in 4.0.0.
 
 The release checklist is at the end of `docs/addons.md` §13. Still missing: the copyright contact in
