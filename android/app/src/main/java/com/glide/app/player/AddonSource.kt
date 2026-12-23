@@ -20,6 +20,9 @@ object AddonSource {
     /** Debrid services can take up to about 2 minutes to resolve; media3's default is 8 s. */
     const val TIMEOUT_MS = 60_000
 
+    /** A connection unread for this long is not trusted again ([RangeGuard.read]). */
+    const val IDLE_MS = 30_000L
+
     private fun <K, V> lru(max: Int): MutableMap<K, V> = java.util.Collections.synchronizedMap(
         object : LinkedHashMap<K, V>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > max
@@ -66,7 +69,10 @@ object AddonSource {
     class RangeGuard(
         private val inner: DataSource,
         private val exempt: (String) -> Boolean = PlayerErrorPolicy::isHomeNetwork,
+        private val now: () -> Long = android.os.SystemClock::elapsedRealtime,
     ) : DataSource by inner {
+        private var usedAt = 0L
+
         init {
             inner.addTransferListener(object : androidx.media3.datasource.TransferListener {
                 override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {}
@@ -85,10 +91,25 @@ object AddonSource {
 
         /** Unwrapped, so media3's own retries skip it (it never retries a FileNotFoundException). */
         override fun open(dataSpec: DataSpec): Long = try {
-            inner.open(dataSpec)
+            inner.open(dataSpec).also { usedAt = now() }
         } catch (e: IOException) {
             throw (e.cause as? NoRanges) ?: e
         }
+
+        /**
+         * A paused film stops reading once its buffer is full, and servers drop a connection nobody reads.
+         * Often without a word: the next read then waited out the whole [TIMEOUT_MS], longer than the
+         * buffer lasts, and the film stalled a minute after every long pause (TV log, 2026-12-23). So a
+         * connection left alone for [IDLE_MS] is given up at once, and media3 asks again from the same
+         * place while the buffer still plays. Only where the server can start from the middle.
+         */
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (now() - usedAt > IDLE_MS && startsAnywhere()) throw IOException("left idle, asking again")
+            return inner.read(buffer, offset, length).also { usedAt = now() }
+        }
+
+        private fun startsAnywhere() = (inner as? HttpDataSource)?.responseCode == 206 ||
+            inner.responseHeaders.any { (k, v) -> k.equals("Accept-Ranges", ignoreCase = true) && "bytes" in v }
 
         override fun getResponseHeaders(): Map<String, List<String>> = inner.responseHeaders
     }

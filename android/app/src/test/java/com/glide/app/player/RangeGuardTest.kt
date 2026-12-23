@@ -59,6 +59,27 @@ class RangeGuardTest {
     }
 
     @Test
+    fun aConnectionLeftIdleIsGivenUpAtOnce() {
+        var clock = 0L
+        fun guard(ranges: Boolean, at: Long) =
+            AddonSource.RangeGuard(DefaultHttpDataSource.Factory().createDataSource(), exempt = { false }, now = { clock }).apply {
+                open(DataSpec(Uri.parse("http://127.0.0.1:${serve(ranges, LongArray(1))}/film.mkv"), at, androidx.media3.common.C.LENGTH_UNSET.toLong()))
+            }
+        val buf = ByteArray(1024)
+        val film = guard(ranges = true, at = 48L shl 20)
+        clock += AddonSource.IDLE_MS // a short pause: read on
+        assertTrue(film.read(buf, 0, buf.size) > 0)
+        clock += AddonSource.IDLE_MS + 1
+        assertTrue(runCatching { film.read(buf, 0, buf.size) }.exceptionOrNull() is java.io.IOException)
+        film.close()
+        // A server that only sends from the start could not go on from here: keep its connection.
+        val whole = guard(ranges = false, at = 0)
+        clock += AddonSource.IDLE_MS * 10
+        assertTrue(whole.read(buf, 0, buf.size) > 0)
+        whole.close()
+    }
+
+    @Test
     fun homeNetworkServers() {
         for (u in listOf("http://192.168.1.5:8000/a.mkv", "http://10.0.0.2/a", "http://172.20.1.1/a", "http://nas/a", "http://nas.local/a", "http://127.0.0.1:11470/a", "http://[fd00::1]/a"))
             assertTrue(u, PlayerErrorPolicy.isHomeNetwork(u))
