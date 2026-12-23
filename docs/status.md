@@ -89,7 +89,12 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
    Sync's opens "Send to TV" with the TV found. Nothing was sent.
    Left on the TV, with the owner: scanning those three codes with the phone's camera, a slow film, and
    closing the Resumed card or Skip intro with its X. Music's A–Z column needs no TV check: Music isn't on the TV.
-5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it.
+   Reported by the owner 2026-12-23: pictures in a focused TV row were shown in negative, as the row's colours are flipped
+   natively. Fixed at that flip (API level 46: `KEEP_COLOURS` and `KEEP_HUE` in `src/utils/tv.ts`). Seen on the TV: Recents,
+   Home's folders, a folder's list, Telegram's chats, Addons, a video's menu with its red Delete, Settings, and the light
+   theme. Left: the player's playlist and chapters, which need a video playing.
+5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it. First real
+   copy worked on 2026-12-23 and lost nothing on the TV; what is left to check is in `docs/sync-from-device.md`.
 6. "What's new" text, then the release.
 
 The release checklist is at the end of `docs/addons.md` §13. Still missing: the copyright contact in
@@ -110,7 +115,12 @@ Settings › About. Production access, which this release waited for, is granted
 ## Bigger, not started
 
 - Subtitles and audio: remembered choices per show, a second audio language, forced-only subtitles.
-- Profiles, PIN, kids, and private play (the owner calls it "Incognito mode").
+- Profiles: 4.1 (owner, 2026-12-23). First a name, a picture, and history and Saved per person; then PIN and kids.
+- Incognito mode (private play): designed, then set aside by the owner (2026-12-23). Not in 4.0.0.
+- Remembered devices for Sync (owner's idea, 2026-12-23; suggested for 4.1, not agreed). Today the TV listens only while its
+  code is on screen and each code works once. Needed: a lasting key per pair made at the first scan, the TV announcing
+  itself on the home network while Glide is open (`smb/Discovery.kt` already finds shares that way), a list with Send and
+  Remove. Then auto sync of Continue watching while both have Glide open; removals and two-way changes need rules first.
 - Moving titles and the frame-stats script (Session 6b), source presets (Session 3), one-screen
   onboarding (Session 10), and Phase 3 in `docs/ux-overhaul.md`.
 - Android TV home-screen Watch Next row, random episode, next-episode sources during the credits.

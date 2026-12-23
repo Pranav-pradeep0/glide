@@ -814,9 +814,36 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
             colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(
                 -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f))
         }
+        /** Turns a colour half way round the colour wheel; greys stay. [invert] turns it back, so red stays red. */
+        private val turnHue = android.graphics.Paint().apply {
+            colorFilter = android.graphics.ColorMatrixColorFilter(floatArrayOf(
+                -0.574f, 1.43f, 0.144f, 0f, 0f, 0.426f, 0.43f, 0.144f, 0f, 0f, 0.426f, 1.43f, -0.856f, 0f, 0f, 0f, 0f, 0f, 1f, 0f))
+        }
+        private val turnHueFilter = com.facebook.react.bridge.JavaOnlyArray.of(com.facebook.react.bridge.JavaOnlyMap.of("hueRotate", 180.0))
         /** A focused row's backing, drawn under its content (DST_OVER) inside the inverted layer. */
         private val invertFilter = com.facebook.react.bridge.JavaOnlyArray.of(com.facebook.react.bridge.JavaOnlyMap.of("invert", 1.0))
         private val backings = java.util.WeakHashMap<View, android.graphics.drawable.ShapeDrawable>()
+
+        /**
+         * Colours [v] through [paint], or not. [filter] is the same in React Native's filter slot: it re-applies the
+         * layer after every prop update, so a layer set here alone was reset by the next re-render (white for a split second).
+         */
+        private fun tint(v: View, on: Boolean, paint: android.graphics.Paint, filter: com.facebook.react.bridge.ReadableArray) {
+            v.setTag(com.facebook.react.R.id.filter, if (on) filter else null)
+            if (on) v.setLayerType(View.LAYER_TYPE_HARDWARE, paint) else v.setLayerType(View.LAYER_TYPE_NONE, null)
+        }
+
+        /** What an inverted row must not flip (KEEP_COLOURS and KEEP_HUE in tv.ts): a picture, flipped twice, is itself. */
+        private fun keepColours(row: ViewGroup, on: Boolean) {
+            for (i in 0 until row.childCount) {
+                val v = row.getChildAt(i)
+                when (v.getTag(com.facebook.react.R.id.view_tag_native_id)) {
+                    "tv-keep-colours" -> tint(v, on, invert, invertFilter)
+                    "tv-keep-hue" -> tint(v, on, turnHue, turnHueFilter)
+                    else -> if (v is ViewGroup) keepColours(v, on)
+                }
+            }
+        }
 
         /**
          * Native focus look, drawn in the frame focus moves (JS can be busy for 100s of ms). A view opts in by
@@ -844,10 +871,8 @@ class TvRemoteModule(context: ReactApplicationContext) : ReactContextBaseJavaMod
                         d.setBounds(0, 0, v.width, v.height)
                         v.overlay.add(d)
                     } else backings[v]?.let { v.overlay.remove(it) }
-                    // In React Native's filter slot: it re-applies the layer after every prop update, so a
-                    // layer set here alone was reset by the row's next re-render (white for a split second).
-                    v.setTag(com.facebook.react.R.id.filter, if (on) invertFilter else null)
-                    if (on) v.setLayerType(View.LAYER_TYPE_HARDWARE, invert) else v.setLayerType(View.LAYER_TYPE_NONE, null)
+                    tint(v, on, invert, invertFilter)
+                    (v as? ViewGroup)?.let { keepColours(it, on) }
                 }
             }
         }

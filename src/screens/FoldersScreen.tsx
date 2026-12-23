@@ -19,7 +19,7 @@ import { SMB_AVAILABLE, SmbService } from '@/services/SmbService';
 import { TELEGRAM_AVAILABLE, TelegramService } from '@/services/TelegramService';
 import { PartialAccessBanner, PermissionGate } from '@/components/PermissionGate';
 import { metrics, type } from '@/theme/theme';
-import { IS_TV } from '@/utils/tv';
+import { IS_TV, KEEP_COLOURS } from '@/utils/tv';
 import { SourceKind } from '@/utils/videoSource';
 import { useHiddenFolders, usePref } from '@/storage/prefs';
 
@@ -42,7 +42,7 @@ function Cover({ path, style }: { path?: string; style: object }) {
     const { colors } = useTheme();
     const { thumbnail } = useThumbnail(path);
     return (
-        <View style={[styles.cover, { backgroundColor: colors.surfaceVariant }, style]}>
+        <View nativeID={KEEP_COLOURS} style={[styles.cover, { backgroundColor: colors.surfaceVariant }, style]}>
             {thumbnail
                 ? <Image source={{ uri: thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" />
                 : <Feather name="folder" size={24} color={colors.textTertiary} />}

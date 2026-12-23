@@ -14,7 +14,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useThumbnail } from '@/hooks/useThumbnails';
 import { playerColors } from '@/theme/colors';
 import { metrics, type } from '@/theme/theme';
-import { IS_TV } from '@/utils/tv';
+import { IS_TV, KEEP_COLOURS } from '@/utils/tv';
 import { formatDuration } from '@/utils/formatUtils';
 import { minutesLabel } from '@/utils/playbackResume';
 import { FilenameParser } from '@/utils/FilenameParser';
@@ -144,7 +144,7 @@ function Thumbnail({ path, timeMs, progress, duration, source, style }: {
     const { colors } = useTheme();
     const { thumbnail } = useThumbnail(path, timeMs);
     return (
-        <View style={[styles.thumb, { backgroundColor: colors.surfaceVariant }, style]}>
+        <View nativeID={KEEP_COLOURS} style={[styles.thumb, { backgroundColor: colors.surfaceVariant }, style]}>
             {thumbnail
                 ? <Image source={{ uri: thumbnail }} style={StyleSheet.absoluteFill} resizeMode="cover" />
                 : <Feather name="film" size={20} color={colors.textTertiary} />}
@@ -243,7 +243,7 @@ function VideoRowBase<T>({ item, path, name, meta, meta2, download, onDownloadTo
                     {download && onDownloadToggle ? (
                         // On the picture's corner (owner 2026-12-12), so the title and progress keep the width.
                         // The length badge gives way to it. TV: Pause/Resume is also in the ⋯ menu.
-                        <View>
+                        <View nativeID={KEEP_COLOURS}>
                             <Thumbnail path={path} timeMs={thumbnailTime} progress={progress} style={styles.rowThumb} />
                             <IconButton
                                 icon={download === 'paused' ? 'play' : 'pause'}

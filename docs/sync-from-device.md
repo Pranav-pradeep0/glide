@@ -66,5 +66,12 @@ When it can't:
 - [ ] Leave the sheet while the phone is choosing, then send: nothing on the TV changes.
 - [ ] Open Glide from Recents after a copy: the old link does not open again.
 
+First real copy, 2026-12-23 (API level 45 on both, link opened over adb, Settings not ticked): the phone offered 10
+addons and 23 films and episodes; the TV said 4 addons added, 20 updated, and the phone "Sent to TV". The used code then gave
+"Couldn't reach the TV". Before it the TV had 7 addons and 18 rows in Recents. After it and a
+restart: all 7 addons plus the 4 new ones, and all 18 rows among 37. A film can show twice in Recents when it was played
+from two files or addons; the copy matches the exact source. Not checked yet: resuming a copied film, a second copy, and
+the rest of the lists above.
+
 After the page is online, with the Play build: a phone with an older Glide, and one without Glide, both
 get the page; its button and its Google Play link work.

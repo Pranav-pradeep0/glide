@@ -17,7 +17,7 @@ import { offersLine } from '@/services/addons/route';
 import { shownAddons, useAddonStore, type InstalledAddon } from '@/store/addonStore';
 import { metrics, type } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
-import { IS_TV } from '@/utils/tv';
+import { IS_TV, KEEP_HUE } from '@/utils/tv';
 import { LANGUAGES } from '@/utils/languages';
 
 /** Every addon row is this tall, which turns a drag distance into a place in the list. */
@@ -320,7 +320,7 @@ function AddonRow({ addon, index, count, broken, drag, onOpen, onMove }: {
                         <AddonLogo manifest={manifest} size={40} />
                         <View style={[styles.text, !on && styles.off]}>
                             <Text style={[type.row, { color: focusColors(colors, tvFocused).text }]} numberOfLines={1}>{manifest.name}</Text>
-                            <Text style={[type.caption, { color: broken ? colors.error : focusColors(colors, tvFocused).textSecondary }]} numberOfLines={1}>{line}</Text>
+                            <Text nativeID={broken ? KEEP_HUE : undefined} style={[type.caption, { color: broken ? colors.error : focusColors(colors, tvFocused).textSecondary }]} numberOfLines={1}>{line}</Text>
                         </View>
                     </>)}
                 </Touchable>

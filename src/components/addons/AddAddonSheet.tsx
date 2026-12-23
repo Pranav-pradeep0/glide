@@ -13,7 +13,7 @@ import type { Manifest } from '@/services/addons/types';
 import { baseOf, hostOf, sharedAddonLink } from '@/services/addons/url';
 import { useAddonStore } from '@/store/addonStore';
 import { metrics, type } from '@/theme/theme';
-import { IS_TV } from '@/utils/tv';
+import { IS_TV, KEEP_COLOURS } from '@/utils/tv';
 import { imageSource } from '@/services/addons/http';
 
 interface Props {
@@ -390,7 +390,7 @@ export function AddonLogo({ manifest, size }: { manifest: Manifest; size: number
     const [failed, setFailed] = useState(false);
     const box = { width: size, height: size, borderRadius: size * 0.27, backgroundColor: colors.fillStrong };
     if (manifest.logo && !failed) {
-        return <Image source={imageSource(manifest.logo)} resizeMethod="resize" onError={() => setFailed(true)} style={box} accessibilityIgnoresInvertColors />;
+        return <Image nativeID={KEEP_COLOURS} source={imageSource(manifest.logo)} resizeMethod="resize" onError={() => setFailed(true)} style={box} accessibilityIgnoresInvertColors />;
     }
     return (
         <View style={[box, styles.letter]}>

@@ -34,7 +34,7 @@ import { getResumablePosition } from '@/utils/playbackResume';
 import { NavigationService } from '@/services/NavigationService';
 import { formatFileSize } from '@/utils/formatUtils';
 import { metrics, type } from '@/theme/theme';
-import { IS_TV } from '@/utils/tv';
+import { IS_TV, KEEP_COLOURS } from '@/utils/tv';
 import { PRIVACY_POLICY_URL } from '@/utils/constants';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -657,7 +657,7 @@ const ChatRow = React.memo(({ chat, video, onPress, preferFocus }: {
                 const c = focusColors(colors, tvFocused);
                 return (<>
                     {/* Keyed: the list recycles rows, and a reused row would keep the last chat's photo. */}
-                    <Avatar key={chat.id} chat={chat} />
+                    <View nativeID={KEEP_COLOURS}><Avatar key={chat.id} chat={chat} /></View>
                     <View style={styles.chatText}>
                         <View style={styles.chatLine}>
                             <Text style={[type.row, styles.grow, { color: c.text }]} numberOfLines={1}>{chatTitle(chat)}</Text>

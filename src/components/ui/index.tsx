@@ -54,7 +54,7 @@ import Svg, { Circle, Polygon } from 'react-native-svg';
 import { useTheme } from '@/hooks/useTheme';
 import { haptic } from '@/native/HapticModule';
 import { metrics, motion, playerTheme, type, Theme } from '@/theme/theme';
-import { IS_TV } from '@/utils/tv';
+import { IS_TV, KEEP_HUE } from '@/utils/tv';
 import { tvPrefer } from '@/hooks/video-player/useTvRemote';
 import { focusColors, tvGrow, type TvFocusStyle } from './focus';
 
@@ -907,13 +907,13 @@ export function ListRow({
         return (
         <>
             {icon && (
-                <View>
+                <View nativeID={destructive ? KEEP_HUE : undefined}>
                     <Feather name={icon} size={20} color={destructive ? colors.error : c.textSecondary} />
                 </View>
             )}
             <View style={styles.rowText}>
                 <View style={styles.rowTitleLine}>
-                    <Text style={[type.row, styles.rowTitle, { color: destructive ? colors.error : c.text }, selected && styles.bold]} numberOfLines={2}>{title}</Text>
+                    <Text nativeID={destructive ? KEEP_HUE : undefined} style={[type.row, styles.rowTitle, { color: destructive ? colors.error : c.text }, selected && styles.bold]} numberOfLines={2}>{title}</Text>
                     {!!badge && <Badge label={badge} onPlayer={onPlayer} />}
                 </View>
                 {!!caption && <Text style={[type.caption, { color: c.textSecondary }]}>{caption}</Text>}

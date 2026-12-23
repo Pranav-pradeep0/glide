@@ -5,6 +5,7 @@ import { Feather } from '@react-native-vector-icons/feather';
 import { VideoFile, VideoSort } from '@/types';
 import { useAlbumVideos } from '@/hooks/useMediaService';
 import { useThumbnail } from '@/hooks/useThumbnails';
+import { KEEP_COLOURS } from '@/utils/tv';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { ProgressLine, progressOf } from '@/components/VideoRow';
 import { formatDuration } from '@/utils/formatUtils';
@@ -57,7 +58,7 @@ const PlaylistItem = memo<{
             accessibilityState={{ selected: isCurrent }}
         >
             {tvFocused => (<>
-            <View style={styles.thumbnail}>
+            <View nativeID={KEEP_COLOURS} style={styles.thumbnail}>
                 {thumbnail ? (
                     <Image source={{ uri: thumbnail }} style={styles.thumbnailImage} resizeMode="cover" />
                 ) : (

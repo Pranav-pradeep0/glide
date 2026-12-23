@@ -6,6 +6,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import Feather from '@react-native-vector-icons/feather';
 import { focusColors, Touchable } from '@/components/ui';
 import { metrics, playerTheme, TV_SCALE } from '@/theme/theme';
+import { KEEP_COLOURS } from '@/utils/tv';
 
 const { colors } = playerTheme;
 
@@ -54,7 +55,7 @@ export function PanelRow({
                 return (
                     <>
                         {divider && !selected && !tvFocused && <View style={styles.divider} />}
-                        {picture}
+                        {picture && <View nativeID={KEEP_COLOURS}>{picture}</View>}
                         {!!lead && (
                             <Text style={[styles.lead, leadKind === 'time' && styles.time, { color: c.text }, selected && styles.bold]} numberOfLines={1}>{lead}</Text>
                         )}
