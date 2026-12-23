@@ -1,753 +1,376 @@
-import React, {
-    useState,
-    useRef,
-    useCallback,
-    useEffect,
-    useMemo,
-} from 'react';
-import {
-    View,
-    Text,
-    StyleSheet,
-    FlatList,
-    useWindowDimensions,
-    type NativeScrollEvent,
-    type NativeSyntheticEvent,
-    type LayoutChangeEvent,
-} from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, BackHandler, NativeModules, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
-    useSharedValue,
-    useAnimatedStyle,
-    withSpring,
-    cancelAnimation,
+    cancelAnimation, dispatchCommand, Easing, SharedValue, useAnimatedReaction, useAnimatedRef,
+    useAnimatedStyle, useSharedValue, withDelay, withTiming,
 } from 'react-native-reanimated';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Svg, { Polygon } from 'react-native-svg';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
-import { useAppStore } from '../store/appStore';
-import { useTheme } from '../hooks/useTheme';
-import PlaybackIcon from '../components/onboarding/PlaybackIcon';
-import FeatureShowcaseIcon from '../components/onboarding/FeatureShowcaseIcon';
-import PrivacyIcon from '../components/onboarding/PrivacyIcon';
-import { IS_TV } from '../utils/tv';
-import { motion, type } from '../theme/theme';
-import { Button, Touchable } from '../components/ui';
+import { FilmDots, FilmDotsView } from '@/components/FilmDots';
+import { Button } from '@/components/ui';
+import { useAskedLessMotion } from '@/hooks/useLessMotion';
+import { useTheme } from '@/hooks/useTheme';
+import { useAppStore } from '@/store/appStore';
+import { usePermissionStore } from '@/store/permissionStore';
+import { type } from '@/theme/theme';
+import { clamp, dotShare, moveOf, smooth, staying, swipeTarget, wordsOpacity } from '@/utils/onboardingStory';
+import { IS_TV } from '@/utils/tv';
 
-// ─── Constants ────────────────────────────────────────────────────────────────
-const BTN_H = 48;
-const BTN_RADIUS = 24;
-const GAP = 10;
-const FOOTER_PAD = 28;
-const FOOTER_HEIGHT = 8 + 16 + BTN_H + 48;
+interface Page { title: string; body?: string; acts?: string[] }
 
-const TOTAL = 3;
-const LAST = TOTAL - 1;
-const ICON_FRAME_W = 340;
-const ICON_FRAME_H = 200;
-/** TV overscan: keep the buttons off the bottom edge (Android TV's 5%, 27 dp). */
-const TV_FOOTER_PAD = 27;
-
-// ─── Worklet helpers ──────────────────────────────────────────────────────────
-function clamp01(t: number): number {
-    'worklet';
-    return t < 0 ? 0 : t > 1 ? 1 : t;
-}
-
-function phaseT(p: number, start: number, end: number): number {
-    'worklet';
-    return clamp01((p - start) / (end - start));
-}
-
-function easeInOut(t: number): number {
-    'worklet';
-    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-}
-
-function easeOutQuart(t: number): number {
-    'worklet';
-    return 1 - Math.pow(1 - t, 4);
-}
-
-function easeOutCubic(t: number): number {
-    'worklet';
-    return 1 - Math.pow(1 - t, 3);
-}
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-interface SlideData {
-    id: string;
-    title: string;
-    tagline: string;
-    bullets: string[];
-}
-
-const SLIDES: SlideData[] = [
+// Privacy lines must stay true. They don't claim "no analytics": anonymous crash reporting (opt-out in
+// Settings) and the online features (subtitle search, Recap) both talk to a server.
+const PAGES: Page[] = [
+    { title: 'Welcome to Glide', body: 'One player for everything you watch.' },
+    { title: 'Play from anywhere', body: `This ${IS_TV ? 'TV' : 'phone'}, your network, Telegram and addons.` },
     {
-        id: '1',
-        title: 'Simple & Fast',
-        tagline: 'Easy controls and quick settings.',
-        bullets: [
-            // A TV has a remote, not gestures.
-            ...(IS_TV ? [] : ['Smooth gesture controls']),
-            'Customizable subtitles',
-            'Fast and responsive',
-        ],
+        title: 'Watch better',
+        // Colour enhancement and haptics are hidden on TV, so never claimed there.
+        acts: IS_TV ? ['Automatic subtitle sync', 'Volume leveler'] : ['Colour enhancement', 'Haptic movie playback', 'Automatic subtitle sync'],
     },
     {
-        id: '2',
-        title: 'Watch Better.',
-        tagline: 'Experimental features for a better viewing experience.',
-        bullets: [
-            // Not on TV: it costs picture quality there (docs/android-tv.md).
-            ...(IS_TV ? [] : ['Colour enhancement']),
-            // TV has no haptics either.
-            ...(IS_TV ? [] : ['Haptic movie playback']),
-            'Automatic subtitle sync',
-        ],
-    },
-    {
-        id: '3',
-        title: 'Safe and Private',
-        // TV is videos only for now.
-        tagline: IS_TV ? 'Your videos stay yours.' : 'Your videos and music stay yours.',
-        bullets: [
-            // Not "no analytics": Stallion sends crash reports, and subtitle and lyrics
-            // lookups send titles. The privacy policy (Settings > About) lists them.
-            'No accounts, no ads, free forever',
-            IS_TV ? 'Your videos never leave your TV' : 'Your videos and music never leave your phone',
-        ],
+        title: 'Safe and private',
+        body: IS_TV ? 'No accounts, no ads, free forever. Your videos never leave your TV.'
+            : 'No accounts, no ads, free forever. Your videos and music never leave your phone.',
     },
 ];
+const PERMISSION_LINE = 'Glide needs permission to find and play the videos on this device.';
 
-// ─── SlideItem ────────────────────────────────────────────────────────────────
-interface SlideItemProps {
-    item: SlideData;
-    isActive: boolean;
-    shouldAnimate: boolean;
-    keepMounted: boolean;
-    slideWidth: number;
-    contentTopPadding: number;
-    activeFeatureIndex: number;
-    onFeatureActivate?: (index: number) => void;
-    themeColors: {
-        text: string;
-        textSecondary: string;
-        background: string;
-        border: string;
-        primary: string;
-    };
-}
+/** The film fading into the app, after the exit. */
+const FADE_MS = 500;
+/** Words and buttons show by then even if the picture never says it has opened. */
+const OPEN_LIMIT_MS = 6000;
 
-const SlideItem = React.memo<SlideItemProps>(
-    ({
-        item,
-        isActive,
-        shouldAnimate,
-        keepMounted,
-        slideWidth,
-        contentTopPadding,
-        activeFeatureIndex,
-        onFeatureActivate,
-        themeColors,
-    }) => {
-        const [animateReady, setAnimateReady] = useState(false);
-
-        useEffect(() => {
-            if (!isActive || !shouldAnimate) {
-                setAnimateReady(false);
-                return;
-            }
-            const handle = requestIdleCallback(() => setAnimateReady(true));
-            return () => {
-                cancelIdleCallback(handle);
-                setAnimateReady(false);
-            };
-        }, [isActive, shouldAnimate]);
-
-        const animate = isActive && shouldAnimate && animateReady;
-        const stormAnimate = isActive && shouldAnimate;
-
-        const iconElement = useMemo(() => {
-            const p = {
-                color: themeColors.text,
-            };
-            switch (item.id) {
-                case '1': return <PlaybackIcon {...p} animate={animate} />;
-                case '2': return <FeatureShowcaseIcon {...p} animate={stormAnimate} onFeatureActivate={onFeatureActivate} />;
-                case '3': return <PrivacyIcon {...p} />;
-                default: return null;
-            }
-        }, [item.id, animate, stormAnimate, themeColors.text, onFeatureActivate]);
-
-        return (
-            <View style={[slideStyles.slide, { width: slideWidth }]}>
-                <View style={[slideStyles.content, { paddingTop: contentTopPadding }]}>
-                    <View style={slideStyles.iconContainer}>
-                        {keepMounted
-                            ? iconElement
-                            : <View style={slideStyles.iconPlaceholder} />
-                        }
-                    </View>
-                    <View style={slideStyles.titleWrap}>
-                        <Text style={[slideStyles.title, { color: themeColors.text }]}>
-                            {item.title}
-                        </Text>
-                    </View>
-                    <View style={slideStyles.taglineWrap}>
-                        <Text style={[slideStyles.tagline, { color: themeColors.textSecondary }]}>
-                            {item.tagline}
-                        </Text>
-                    </View>
-                    <View style={[slideStyles.bulletsContainer, IS_TV && slideStyles.bulletsTv]}>
-                        {item.bullets.map((bullet, i) => {
-                            const isSlide2 = item.id === '2';
-                            const highlighted = isSlide2 && i <= activeFeatureIndex;
-                            return (
-                                <View key={i} style={slideStyles.bulletRow}>
-                                    <View
-                                        style={[
-                                            slideStyles.bulletDot,
-                                            {
-                                                backgroundColor: highlighted
-                                                    ? themeColors.primary
-                                                    : themeColors.textSecondary,
-                                            },
-                                        ]}
-                                    />
-                                    <Text
-                                        style={[
-                                            slideStyles.bulletText,
-                                            {
-                                                color: themeColors.text,
-                                                opacity: isSlide2 ? (highlighted ? 1 : 0.4) : 1,
-                                            },
-                                        ]}
-                                    >
-                                        {bullet}
-                                    </Text>
-                                </View>
-                            );
-                        })}
-                    </View>
-                </View>
-            </View>
-        );
-    },
-    (prev, next) =>
-        prev.isActive === next.isActive &&
-        prev.shouldAnimate === next.shouldAnimate &&
-        prev.keepMounted === next.keepMounted &&
-        prev.slideWidth === next.slideWidth &&
-        prev.contentTopPadding === next.contentTopPadding &&
-        prev.item.id === next.item.id &&
-        prev.activeFeatureIndex === next.activeFeatureIndex &&
-        prev.themeColors === next.themeColors,
-);
-SlideItem.displayName = 'SlideItem';
-
-// ─── Pagination ───────────────────────────────────────────────────────────────
-interface PaginationProps {
-    total: number;
-    currentIndex: number;
-    activeColor: string;
-    inactiveColor: string;
-}
-
-const Pagination = React.memo<PaginationProps>(({
-    total,
-    currentIndex,
-    activeColor,
-    inactiveColor,
-}) => (
-    <View style={paginationStyles.row}>
-        {Array.from({ length: total }).map((_, i) => (
-            <View
-                key={i}
-                style={[
-                    paginationStyles.dot,
-                    {
-                        width: i === currentIndex ? 24 : 8,
-                        backgroundColor: i === currentIndex ? activeColor : inactiveColor,
-                    },
-                ]}
-            />
-        ))}
-    </View>
-));
-Pagination.displayName = 'Pagination';
-
-// ─── MergingCTA ───────────────────────────────────────────────────────────────
-interface MergingCTAProps {
-    isLastSlide: boolean;
-    onNext: () => void;
-    onSkip: () => void;
-    primaryColor: string;
-    onPrimaryColor: string;
-    textColor: string;
-    borderColor: string;
-}
-
-const MergingCTA = React.memo<MergingCTAProps>(({
-    isLastSlide,
-    onNext,
-    onSkip,
-    primaryColor,
-    onPrimaryColor,
-    textColor,
-    borderColor,
-}) => {
-    const [containerW, setContainerW] = useState(0);
-    const containerWsv = useSharedValue(0);
-
-    const btnTextColor = onPrimaryColor;
-
-    const progress = useSharedValue(0);
-
-    useEffect(() => {
-        if (!isLastSlide) {
-            cancelAnimation(progress);
-            progress.value = 0;
-            return;
-        }
-        progress.value = withSpring(1, motion.spatial);
-    }, [isLastSlide]);
-
-    const skipStyle = useAnimatedStyle(() => {
-        const cw = containerWsv.value;
-        if (!cw) { return { opacity: 0 }; }
-
-        const bw = (cw - GAP) / 2;
-        const t = easeInOut(phaseT(progress.value, 0, 0.55));
-        const half = bw / 2 + GAP / 2;
-
-        return {
-            transform: [{ translateX: t * half }],
-            opacity: 1 - t,
-        };
-    });
-
-    const nextStyle = useAnimatedStyle(() => {
-        const cw = containerWsv.value;
-        if (!cw) { return { opacity: 0 }; }
-
-        const bw = (cw - GAP) / 2;
-        const t = easeInOut(phaseT(progress.value, 0, 0.55));
-        const half = bw / 2 + GAP / 2;
-
-        return {
-            transform: [{ translateX: -(t * half) }],
-            opacity: 1 - t,
-        };
-    });
-
-    const pillStyle = useAnimatedStyle(() => {
-        const cw = containerWsv.value;
-        if (!cw) { return { opacity: 0 }; }
-
-        const bw = (cw - GAP) / 2;
-        const expand = easeOutQuart(phaseT(progress.value, 0.32, 0.82));
-        const fadeIn = phaseT(progress.value, 0.30, 0.50);
-
-        return {
-            width: bw + expand * (cw - bw),
-            borderRadius: BTN_RADIUS + expand * (BTN_H / 2 - BTN_RADIUS),
-            opacity: fadeIn,
-        };
-    });
-
-    const labelStyle = useAnimatedStyle(() => {
-        const t = easeOutCubic(phaseT(progress.value, 0.74, 1.0));
-        return {
-            opacity: t,
-            transform: [{ translateY: (1 - t) * 6 }],
-        };
-    });
-
-    const onLayout = useCallback((e: LayoutChangeEvent) => {
-        const w = e.nativeEvent.layout.width;
-        setContainerW(w);
-        containerWsv.value = w;
-    }, []);
-
-    const btnW = containerW > 0 ? (containerW - GAP) / 2 : 0;
-
+function Words({ index, page, leave, shown, children }: {
+    index: number; page: SharedValue<number>; leave: SharedValue<number>; shown: boolean; children: React.ReactNode;
+}) {
+    const { width, height } = useWindowDimensions();
+    const slides = !IS_TV && width <= height;
+    const style = useAnimatedStyle(() => ({
+        opacity: wordsOpacity(index, page.value, leave.value),
+        transform: [{ translateX: slides ? (index - page.value) * 70 : 0 }],
+    }));
     return (
-        <View style={ctaStyles.row} onLayout={onLayout}>
-            {containerW > 0 && (
-                <>
-                    <Animated.View
-                        pointerEvents={isLastSlide ? 'none' : 'auto'}
-                        importantForAccessibility={isLastSlide ? 'no-hide-descendants' : 'auto'}
-                        style={[
-                            ctaStyles.btnWrapper,
-                            { width: btnW, borderRadius: BTN_RADIUS },
-                            skipStyle,
-                        ]}
-                    >
-                        <Touchable
-                            onPress={onSkip}
-                            accessibilityRole="button"
-                            stateLayer
-                            style={[
-                                ctaStyles.btn,
-                                {
-                                    borderColor,
-                                    borderWidth: 1.5,
-                                    backgroundColor: 'transparent',
-                                },
-                            ]}
-                        >
-                            <Text style={[ctaStyles.label, { color: textColor, opacity: 0.7 }]}>
-                                Skip
-                            </Text>
-                        </Touchable>
-                    </Animated.View>
-
-                    <Animated.View
-                        pointerEvents={isLastSlide ? 'none' : 'auto'}
-                        importantForAccessibility={isLastSlide ? 'no-hide-descendants' : 'auto'}
-                        style={[
-                            ctaStyles.btnWrapper,
-                            { width: btnW, borderRadius: BTN_RADIUS },
-                            nextStyle,
-                        ]}
-                    >
-                        <Touchable
-                            onPress={onNext}
-                            accessibilityRole="button"
-                            stateLayer
-                            style={[ctaStyles.btn, { backgroundColor: primaryColor }]}
-                        >
-                            <Text style={[ctaStyles.label, { color: btnTextColor }]}>Next</Text>
-                        </Touchable>
-                    </Animated.View>
-
-                    <Animated.View
-                        pointerEvents={isLastSlide ? 'auto' : 'none'}
-                        importantForAccessibility={isLastSlide ? 'auto' : 'no-hide-descendants'}
-                        style={[
-                            ctaStyles.pill,
-                            { backgroundColor: primaryColor, height: BTN_H },
-                            pillStyle,
-                        ]}
-                    >
-                        <Touchable
-                            onPress={onNext}
-                            accessibilityRole="button"
-                            stateLayer
-                            style={ctaStyles.pillInner}
-                        >
-                            <Animated.Text
-                                style={[ctaStyles.label, { color: btnTextColor }, labelStyle]}
-                                numberOfLines={1}
-                            >
-                                Get Started
-                            </Animated.Text>
-                        </Touchable>
-                    </Animated.View>
-                </>
-            )}
-        </View>
+        <Animated.View
+            style={[styles.page, style]}
+            accessibilityElementsHidden={!shown}
+            importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+        >
+            {children}
+        </Animated.View>
     );
-},
-    (prev, next) =>
-        prev.isLastSlide === next.isLastSlide &&
-        prev.primaryColor === next.primaryColor &&
-        prev.onPrimaryColor === next.onPrimaryColor &&
-        prev.textColor === next.textColor &&
-        prev.borderColor === next.borderColor,
-);
-MergingCTA.displayName = 'MergingCTA';
-
-// ─── TvCTA ────────────────────────────────────────────────────────────────────
-interface TvCTAProps {
-    isLastSlide: boolean;
-    onNext: () => void;
-    onSkip: () => void;
 }
 
 /**
- * TV: plain buttons for the remote. MergingCTA keeps faded-out buttons mounted, which D-pad
- * focus would still land on. Next stays the same view through to Get Started, so focus stays put.
- * Next comes first in the tree (drawn on the right by row-reverse), so Android's default focus
- * also picks it if hasTVPreferredFocus fires before the view is attached.
+ * The splash's logo where the picture's dots will make it, so no black shows between the two. Only from
+ * Android 12 on: before that the splash itself waits for the picture (App.tsx).
  */
-function TvCTA({ isLastSlide, onNext, onSkip }: TvCTAProps) {
+function SolidLogo({ gone, color, unit }: { gone: boolean; color: string; unit: number }) {
+    const opacity = useSharedValue(1);
+    useEffect(() => {
+        if (gone) { opacity.set(withTiming(0, { duration: 350 })); }
+    }, [gone, opacity]);
+    const style = useAnimatedStyle(() => ({ opacity: opacity.value }));
+    // As FilmPoints makes it: its middle is (95, 100), and 65 of it are 0.52 of the picture's unit.
+    const size = 200 * unit * 0.52 / 65;
     return (
-        <View style={ctaStyles.tvRow}>
-            <Button label={isLastSlide ? 'Get Started' : 'Next'} onPress={onNext} variant="primary" size="lg" preferFocus style={ctaStyles.tvBtn} />
-            {!isLastSlide && <Button label="Skip" onPress={onSkip} size="lg" style={ctaStyles.tvBtn} />}
-        </View>
+        <Animated.View style={[StyleSheet.absoluteFill, styles.logo, style]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <Svg width={size} height={size} viewBox="-5 0 200 200">
+                <Polygon points="30,40 160,100 50,100" fill={color} />
+                <Polygon points="60,108 160,104 50,160" fill={color} opacity={0.55} />
+            </Svg>
+        </Animated.View>
     );
 }
 
-// ─── OnboardingScreen ─────────────────────────────────────────────────────────
+function Dot({ index, page, color }: { index: number; page: SharedValue<number>; color: string }) {
+    const style = useAnimatedStyle(() => {
+        const k = dotShare(index, page.value);
+        return { width: 8 + 16 * k, opacity: 0.28 + 0.72 * k };
+    });
+    return <Animated.View style={[styles.dot, { backgroundColor: color }, style]} />;
+}
+
 export default function OnboardingScreen() {
-    const theme = useTheme();
-    const completeOnboarding = useAppStore((state) => state.completeOnboarding);
-    const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+    const { colors, dark } = useTheme();
+    const { width, height } = useWindowDimensions();
+    const insets = useSafeAreaInsets();
+    const calm = useAskedLessMotion();
+    const completeOnboarding = useAppStore(s => s.completeOnboarding);
+    const access = usePermissionStore(s => s.video.access);
+    const side = IS_TV || width > height;
 
-    const [currentIndex, setCurrentIndex] = useState(0);
-    const [isSwiping, setIsSwiping] = useState(false);
-    const [activeFeatureIndex, setActiveFeatureIndex] = useState(-1);
+    const art = useAnimatedRef<FilmDotsView>();
+    const page = useSharedValue(0);
+    const leave = useSharedValue(0);
+    const intro = useSharedValue(0);
+    const artOpacity = useSharedValue(1);
+    const locked = useSharedValue(false);
+    const dragStart = useSharedValue(0);
 
-    const flatListRef = useRef<FlatList<SlideData>>(null);
+    const [artHeight, setArtHeight] = useState(0);
+    /** The picture has drawn, or said it can't. */
+    const [ready, setReady] = useState(false);
+    const [introDone, setIntroDone] = useState(false);
+    const opened = calm || introDone;
+    /** The page being shown or headed to: what a screen reader hears. */
+    const [shown, setShown] = useState(0);
+    const [late, setLate] = useState(false);
+    const [act, setAct] = useState(0);
+    // Held from the press on, so the answer to the dialog doesn't change the words on the way out.
+    const [grantedAtPress, setGrantedAtPress] = useState<boolean | null>(null);
+    const granted = grantedAtPress ?? access === 'granted';
 
-    // ── FIX 1: Track the intended next index with a ref so handleNext always
-    //    reads the latest committed position, avoiding stale closure bugs.
-    //    This ref is the single source of truth for "where we are navigating to".
-    const pendingIndexRef = useRef(0);
+    const goal = useRef(0);
+    // Set once the way out begins (the permission dialog included). A ref, not `locked`: a shared value
+    // just written from JS can still read as its old value there.
+    const busy = useRef(false);
+    const exit = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    // ── FIX 2: Guard against double-taps / rapid taps while a programmatic
-    //    scroll is already in flight. Without this, two quick taps on "Next"
-    //    from slide 0 would enqueue scrollToIndex(1) then scrollToIndex(2)
-    //    before onMomentumScrollEnd has had a chance to update currentIndex,
-    //    causing the visible jump from slide 0 → 2.
-    const isScrollingRef = useRef(false);
-
-    const responsiveContentTopPadding = useMemo(
-        // A 16:9 TV is ~540 dp tall: the slide needs all of it.
-        () => (IS_TV ? 0 : Math.max(56, Math.min(90, Math.round(screenHeight * 0.11)))),
-        [screenHeight],
+    useAnimatedReaction(
+        () => ({ p: page.value, l: leave.value }),
+        ({ p, l }) => dispatchCommand(art, 'story', [p, l]),
     );
+    useAnimatedReaction(() => page.value > 2.5, (now, before) => {
+        if (now !== before) { scheduleOnRN(setLate, now); }
+    });
 
-    const getItemLayout = useCallback(
-        (_: unknown, index: number) => ({
-            length: screenWidth,
-            offset: screenWidth * index,
-            index,
-        }),
-        [screenWidth],
-    );
+    const skipOpening = useCallback(() => {
+        setIntroDone(true);
+        scheduleOnUI(() => {
+            'worklet';
+            dispatchCommand(art, 'skipOpening', []);
+        });
+    }, [art, setIntroDone]);
 
-    const handleNext = useCallback(() => {
-        // Block if a programmatic scroll is already in progress.
-        if (isScrollingRef.current) { return; }
-
-        // Read the latest index directly from the ref — never from a potentially
-        // stale closure over `currentIndex` state.
-        const idx = pendingIndexRef.current;
-
-        // TV shows one slide at a time, no list to scroll.
-        if (IS_TV && idx < LAST) {
-            pendingIndexRef.current = idx + 1;
-            setCurrentIndex(idx + 1);
+    useEffect(() => {
+        if (opened) {
+            intro.set(calm ? 1 : withTiming(1, { duration: 450, easing: Easing.linear }));
             return;
         }
+        const limit = setTimeout(skipOpening, OPEN_LIMIT_MS);
+        return () => clearTimeout(limit);
+        // Counted again from the first picture, which takes a slow TV seconds.
+    }, [opened, ready, calm, intro, skipOpening]);
 
-        if (idx < LAST) {
-            const nextIdx = idx + 1;
-            isScrollingRef.current = true;
-            // Update the ref immediately so any re-entrant call sees the new value.
-            pendingIndexRef.current = nextIdx;
-            setIsSwiping(true);
-            flatListRef.current?.scrollToIndex({ index: nextIdx, animated: true });
-        } else {
-            completeOnboarding();
+    useEffect(() => {
+        const ifOn = (on: boolean) => { if (on) { skipOpening(); } };
+        AccessibilityInfo.isScreenReaderEnabled().then(ifOn);
+        const sub = AccessibilityInfo.addEventListener('screenReaderChanged', ifOn);
+        return () => sub.remove();
+    }, [skipOpening]);
+
+    const announced = useRef(0);
+    useEffect(() => {
+        if (announced.current === shown) { return; }
+        announced.current = shown;
+        AccessibilityInfo.announceForAccessibility(PAGES[shown].title);
+    }, [shown]);
+
+    useEffect(() => () => { if (exit.current) { clearTimeout(exit.current); } }, []);
+
+    /** Moves the story to `to` and returns how long that takes. */
+    const move = useCallback((to: number) => {
+        goal.current = to;
+        const from = page.value;
+        if (calm || from === to) {
+            cancelAnimation(page);
+            page.set(to);
+            return 0;
         }
-    }, [completeOnboarding]);
+        const { ms, easeOut } = moveOf(from, to);
+        page.set(withTiming(to, { duration: ms, easing: easeOut ? Easing.out(Easing.cubic) : Easing.linear }));
+        return ms;
+    }, [calm, page]);
 
-    const handleSkip = useCallback(() => completeOnboarding(), [completeOnboarding]);
+    const goTo = useCallback((to: number) => {
+        move(to);
+        setShown(to);
+    }, [move]);
 
-    // ── FIX 3: onScrollBeginDrag must also lock isScrollingRef so that a swipe
-    //    gesture followed by tapping Next before momentum ends can't double-fire.
-    const handleDrag = useCallback(() => {
-        isScrollingRef.current = true;
-        setIsSwiping(true);
-    }, []);
+    // A timer, not an animation callback: callbacks can report "not finished" or never come while the
+    // app is in the background, and the app must still open. Every way out comes through here once.
+    const leaveAfter = (ms: number) => {
+        if (calm) { completeOnboarding(); return; }
+        artOpacity.set(withDelay(ms, withTiming(0, { duration: FADE_MS })));
+        exit.current = setTimeout(completeOnboarding, ms + FADE_MS);
+    };
+    const lock = () => {
+        busy.current = true;
+        locked.set(true);
+    };
 
-    const handleFeatureActivate = useCallback((i: number) => setActiveFeatureIndex(i), []);
+    const finish = () => {
+        lock();
+        leaveAfter(move(4));
+    };
 
-    const handleMomentumEnd = useCallback(
-        (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-            const next = Math.round(e.nativeEvent.contentOffset.x / screenWidth);
-            const clamped = Math.max(0, Math.min(LAST, next));
+    const onNext = async () => {
+        if (!opened) { skipOpening(); return; }
+        if (busy.current) { return; }
+        if (goal.current < 3) { goTo(goal.current + 1); return; }
+        const { video, request } = usePermissionStore.getState();
+        if (!granted && !video.blocked) {
+            lock();
+            setGrantedAtPress(false);
+            // Refused or failed, we still go on: Home has its own gate for missing access.
+            try { await request('video'); } catch {}
+        }
+        finish();
+    };
 
-            // Always sync the ref to the actual scroll position so subsequent
-            // handleNext calls start from the correct slide.
-            pendingIndexRef.current = clamped;
+    const onSkip = () => {
+        if (!opened) { skipOpening(); return; }
+        if (busy.current) { return; }
+        // On the last page (or as good as) the ordinary exit; before it the film opens from where it is.
+        if (calm || page.value > 2.5) { finish(); return; }
+        lock();
+        const back = move(0);
+        leave.set(withTiming(1, { duration: 1200, easing: Easing.linear }));
+        leaveAfter(Math.max(1200, back));
+    };
 
-            setCurrentIndex(clamped);
-            setIsSwiping(false);
+    useEffect(() => {
+        const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+            if (busy.current) { return true; }
+            if (goal.current === 0) { return false; }
+            goTo(goal.current - 1);
+            return true;
+        });
+        return () => sub.remove();
+    }, [goTo]);
 
-            // Release the scroll lock only after state is queued.
-            isScrollingRef.current = false;
-        },
-        [screenWidth],
+    const swipe = Gesture.Pan()
+        .enabled(!IS_TV && !calm && opened)
+        .activeOffsetX([-10, 10])
+        .failOffsetY([-10, 10])
+        .onStart(() => {
+            if (locked.value) { return; }
+            cancelAnimation(page);
+            dragStart.set(page.value);
+        })
+        .onUpdate(e => {
+            if (locked.value) { return; }
+            const at = Math.round(dragStart.value);
+            page.set(clamp(dragStart.value - e.translationX / (width * 0.8), Math.max(0, at - 1), Math.min(3, at + 1)));
+        })
+        .onEnd(e => {
+            if (!locked.value) { scheduleOnRN(goTo, swipeTarget(dragStart.value, -e.translationX)); }
+        });
+
+    const artStyle = useAnimatedStyle(() => ({ opacity: artOpacity.value }));
+    const barStyle = useAnimatedStyle(() => ({ opacity: smooth(intro.value) * staying(page.value, leave.value) }));
+    const introStyle = useAnimatedStyle(() => ({ opacity: smooth(intro.value) }));
+
+    // Side by side: the mock-up's 960 x 540 TV layout, stretched to the window.
+    const sx = width / 960;
+    const sy = height / 540;
+    const left = Math.max(48 * sx, insets.left + 16);
+    // The picture's unit, as filmLayout has it (FilmStory.kt).
+    const unit = side ? 206 * Math.min(sx, sy) : 150 * clamp(Math.min((width - 90) / 300, (artHeight - 40) / 330), 0.1, 1.6);
+
+    const next = (
+        <Button
+            label={late ? (granted ? 'Get Started' : 'Allow access') : 'Next'}
+            onPress={onNext} variant="primary" size="lg" preferFocus
+            style={IS_TV ? styles.tvNext : styles.half}
+        />
     );
-
-    // ── FIX 4: onScrollEndDrag handles the edge case where the user drags but
-    //    doesn't generate momentum (very slow drag that snaps back). Without
-    //    this, isScrollingRef could stay `true` forever, permanently blocking
-    //    the Next button.
-    const handleScrollEndDrag = useCallback(
-        (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-            // If velocity is ~0 the list snaps without firing onMomentumScrollEnd,
-            // so we must resolve state here too.
-            const velocity = e.nativeEvent.velocity;
-            const isEffectivelyStill =
-                velocity == null ||
-                (Math.abs(velocity.x ?? 0) < 0.1 && Math.abs(velocity.y ?? 0) < 0.1);
-
-            if (isEffectivelyStill) {
-                const next = Math.round(e.nativeEvent.contentOffset.x / screenWidth);
-                const clamped = Math.max(0, Math.min(LAST, next));
-                pendingIndexRef.current = clamped;
-                setCurrentIndex(clamped);
-                setIsSwiping(false);
-                isScrollingRef.current = false;
-            }
-        },
-        [screenWidth],
-    );
-
-    const renderItem = useCallback(
-        ({ item, index }: { item: SlideData; index: number }) => (
-            <SlideItem
-                item={item}
-                isActive={index === currentIndex}
-                shouldAnimate={!isSwiping}
-                keepMounted={Math.abs(index - currentIndex) <= 1}
-                slideWidth={screenWidth}
-                contentTopPadding={responsiveContentTopPadding}
-                activeFeatureIndex={activeFeatureIndex}
-                onFeatureActivate={index === 1 ? handleFeatureActivate : undefined}
-                themeColors={theme.colors}
-            />
-        ),
-        [currentIndex, isSwiping, screenWidth, responsiveContentTopPadding, activeFeatureIndex, handleFeatureActivate, theme.colors],
+    const skip = <Button label="Skip" onPress={onSkip} size="lg" style={IS_TV ? styles.tvSkip : styles.half} />;
+    const indicator = (
+        <View style={styles.indicator} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {PAGES.map((p, i) => <Dot key={p.title} index={i} page={page} color={colors.text} />)}
+        </View>
     );
 
     return (
-        <View style={[screenStyles.container, { backgroundColor: theme.colors.background }]}>
-            {/* TV: no swiping with a remote, so the buttons step through the slides. */}
-            {IS_TV ? (
-                <View key={currentIndex} style={screenStyles.container}>
-                    {renderItem({ item: SLIDES[currentIndex], index: currentIndex })}
-                </View>
-            ) : <FlatList
-                ref={flatListRef}
-                data={SLIDES}
-                renderItem={renderItem}
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                keyExtractor={item => item.id}
-                onScrollBeginDrag={handleDrag}
-                onMomentumScrollEnd={handleMomentumEnd}
-                onScrollEndDrag={handleScrollEndDrag}
-                getItemLayout={getItemLayout}
-                windowSize={3}
-                initialNumToRender={2}
-                maxToRenderPerBatch={2}
-                removeClippedSubviews
-            />}
-
-            <View style={[screenStyles.footer, { paddingHorizontal: FOOTER_PAD }, IS_TV && screenStyles.footerTv]}>
-                <Pagination
-                    total={TOTAL}
-                    currentIndex={currentIndex}
-                    activeColor={theme.colors.text}
-                    inactiveColor={theme.colors.border}
+        <GestureDetector gesture={swipe}>
+            <View style={[styles.root, { backgroundColor: colors.background }]}>
+                {!calm && Number(Platform.Version) >= 31 && <SolidLogo gone={ready} color={colors.text} unit={unit} />}
+                <FilmDots
+                    ref={art} fade={artStyle}
+                    light={!dark} calm={calm} tv={IS_TV} side={side} artHeight={artHeight} topInset={insets.top}
+                    onReady={e => {
+                        setReady(true);
+                        NativeModules.SplashModule?.hide();
+                        if (!e.nativeEvent.drawn) { skipOpening(); }
+                    }}
+                    onOpened={() => setIntroDone(true)}
+                    onAct={e => setAct(e.nativeEvent.act)}
                 />
-                {IS_TV ? (
-                    <TvCTA isLastSlide={currentIndex === LAST} onNext={handleNext} onSkip={handleSkip} />
-                ) : <MergingCTA
-                    isLastSlide={currentIndex === LAST}
-                    onNext={handleNext}
-                    onSkip={handleSkip}
-                    primaryColor={theme.colors.primary}
-                    onPrimaryColor={theme.colors.onPrimary}
-                    textColor={theme.colors.text}
-                    borderColor={theme.colors.border}
-                />}
+                <View style={side
+                    ? [styles.column, { left, width: 380 * sx - left }]
+                    : [styles.stack, { paddingBottom: Math.max(36, insets.bottom + 16) }]}>
+                    {/* Upright: what's left above the words is the picture's. It gives way before the words scroll. */}
+                    {!side && (
+                        <View
+                            style={[styles.artSpace, { minHeight: Math.min(160, height * 0.2) }]}
+                            onLayout={e => setArtHeight(e.nativeEvent.layout.height)}
+                        />
+                    )}
+                    <View style={side ? [styles.sideWords, { height: 330 * sy, paddingTop: insets.top, marginBottom: 32 * sy }] : styles.words}>
+                        {/* For very large fonts on a small phone. Never a stop for the remote. */}
+                        <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false} focusable={false}>
+                            <Animated.View style={[styles.pages, !side && styles.pagesTall, introStyle]}>
+                                {PAGES.map((p, i) => (
+                                    <Words key={p.title} index={i} page={page} leave={leave} shown={shown === i}>
+                                        <Text accessibilityRole="header" style={[type.title, { color: colors.text }]}>{p.title}</Text>
+                                        {!!p.body && <Text style={[type.body, { color: colors.textSecondary }]}>{p.body}</Text>}
+                                        {p.acts?.map((line, j) => (
+                                            <Text
+                                                key={line}
+                                                style={[type.row, { color: colors.text }, !calm && j !== act && styles.dim]}
+                                            >
+                                                {line}
+                                            </Text>
+                                        ))}
+                                        {i === 3 && !granted && <Text style={[type.caption, styles.permission, { color: colors.textSecondary }]}>{PERMISSION_LINE}</Text>}
+                                    </Words>
+                                ))}
+                            </Animated.View>
+                        </ScrollView>
+                    </View>
+                    <Animated.View style={[side ? { gap: 32 * Math.min(sx, sy) } : styles.bar, barStyle]}>
+                        {!IS_TV && indicator}
+                        <View style={[styles.buttons, IS_TV && styles.tvButtons]}>
+                            {IS_TV ? <>{next}{skip}</> : <>{skip}{next}</>}
+                        </View>
+                        {IS_TV && indicator}
+                    </Animated.View>
+                </View>
+                {/* A tap during the opening only reveals. On TV the focused button does that itself. */}
+                {!IS_TV && !opened && <Pressable style={StyleSheet.absoluteFill} onPress={skipOpening} accessible={false} />}
             </View>
-        </View>
+        </GestureDetector>
     );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-const slideStyles = StyleSheet.create({
-    slide: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-    content: { paddingHorizontal: 24, alignItems: 'center', width: '100%', maxWidth: 420 },
-    iconContainer: {
-        marginBottom: 18,
-        width: ICON_FRAME_W,
-        height: ICON_FRAME_H,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    iconPlaceholder: { width: ICON_FRAME_W, height: ICON_FRAME_H },
-    titleWrap: { minHeight: 62, width: '100%', justifyContent: 'center', marginBottom: 2 },
-    title: { ...type.title, textAlign: 'center' },
-    taglineWrap: { minHeight: 40, width: '100%', justifyContent: 'center', marginBottom: 14 },
-    tagline: { ...type.body, textAlign: 'center' },
-    bulletsContainer: { width: '100%', minHeight: 118, paddingLeft: 8, marginBottom: 12 },
-    bulletsTv: { minHeight: 0 },
-    bulletRow: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 8 },
-    bulletDot: { width: 5, height: 5, borderRadius: 2.5, marginRight: 12, marginTop: 8 },
-    bulletText: type.body,
-});
-
-const paginationStyles = StyleSheet.create({
-    row: {
-        flexDirection: 'row',
-        justifyContent: 'center',
-        alignItems: 'center',
-        height: 8,
-        marginBottom: 16,
-        gap: 6,
-    },
+const styles = StyleSheet.create({
+    root: { flex: 1, overflow: 'hidden' },
+    logo: { alignItems: 'center', justifyContent: 'center' },
+    stack: { flex: 1 },
+    column: { position: 'absolute', top: 0, bottom: 0 },
+    artSpace: { flex: 1 },
+    words: { flexShrink: 1, paddingTop: 10, marginBottom: 20 },
+    sideWords: { justifyContent: 'flex-end' },
+    scroll: { flexGrow: 0 },
+    // Every page sits in the same place (each takes the full width, then gives it back), so the block is
+    // as tall as the tallest page at any font size, and the words end just above the buttons on each.
+    pages: { flexDirection: 'row' },
+    // The side margin is inside the scroll view, which would cut the sliding words at its edge.
+    pagesTall: { minHeight: 130, marginHorizontal: 24 },
+    page: { width: '100%', marginRight: '-100%', gap: 8, justifyContent: 'flex-end' },
+    dim: { opacity: 0.5 },
+    permission: { marginTop: 4 },
+    bar: { gap: 20, paddingHorizontal: 24 },
+    indicator: { flexDirection: 'row', gap: 6, height: 8 },
     dot: { height: 8, borderRadius: 4 },
-});
-
-const ctaStyles = StyleSheet.create({
-    row: {
-        flexDirection: 'row',
-        gap: GAP,
-        height: BTN_H,
-        position: 'relative',
-    },
-    btnWrapper: {
-        overflow: 'hidden',
-    },
-    btn: {
-        height: BTN_H,
-        borderRadius: BTN_RADIUS,
-        justifyContent: 'center',
-        alignItems: 'center',
-        width: '100%',
-    },
-    label: {
-        fontSize: 15,
-        fontWeight: '600',
-        letterSpacing: 0.3,
-    },
-    pill: {
-        position: 'absolute',
-        right: 0,
-        top: 0,
-        justifyContent: 'center',
-        alignItems: 'center',
-        overflow: 'hidden',
-    },
-    pillInner: {
-        flex: 1,
-        width: '100%',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    tvRow: { flexDirection: 'row-reverse', justifyContent: 'center', gap: GAP * 2 },
-    tvBtn: { width: 220 },
-    // Outline outside the edge with a gap, so it shows on the filled Next too (a border in `ring` vanished there).
-});
-
-const screenStyles = StyleSheet.create({
-    container: {
-        flex: 1,
-    },
-    footer: {
-        height: FOOTER_HEIGHT,
-        justifyContent: 'flex-end',
-        paddingBottom: 48,
-    },
-    footerTv: { height: FOOTER_HEIGHT - 48 + TV_FOOTER_PAD, paddingBottom: TV_FOOTER_PAD },
+    buttons: { flexDirection: 'row', gap: 10 },
+    tvButtons: { gap: 16 },
+    half: { flex: 1 },
+    tvNext: { width: 176 },
+    tvSkip: { width: 120 },
 });

@@ -36,6 +36,9 @@ class MainActivity : GlideBaseActivity() {
         (!isReactReady || now - iconStartedAt < SPLASH_ICON_MS)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       splashScreen.setKeepOnScreenCondition { hold(SystemClock.uptimeMillis(), Process.getStartUptimeMillis()) }
+      // On a first run the onboarding goes on from this same logo, and Android's own exit fades it to black in
+      // between. There is no tab bar to jump there. Nothing is saved yet: storage/ keeps it all in this folder.
+      if (!java.io.File(filesDir, "mmkv").exists()) splashScreen.setOnExitAnimationListener { it.remove() }
     } else {
       // Before Android 12 the splash is a still picture of the icon (a white screen on a TV).
       // Let it hand over at once to its view in our window, play the morph there, and hold

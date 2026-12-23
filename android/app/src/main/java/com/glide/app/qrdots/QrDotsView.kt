@@ -2,15 +2,14 @@ package com.glide.app.qrdots
 
 import android.content.res.AssetManager
 import android.graphics.SurfaceTexture
-import android.os.Handler
-import android.os.HandlerThread
-import android.util.Log
-import android.view.Choreographer
-import android.view.TextureView
+import android.opengl.GLES20
 import android.view.View
 import com.facebook.react.uimanager.SimpleViewManager
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.annotations.ReactProp
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.Random
 import kotlin.math.max
 import kotlin.math.min
 
@@ -19,7 +18,7 @@ import kotlin.math.min
  * set up (src/components/QrDots.tsx). See-through, so the screen's background shows. Its own GL
  * thread draws at most 30 frames a second, and none while nobody can see it.
  */
-class QrDotsView(context: ThemedReactContext) : TextureView(context), TextureView.SurfaceTextureListener {
+class QrDotsView(context: ThemedReactContext) : DotsView(context) {
     /** What to draw: the props and where the view is. Replaced whole, read by the render thread. */
     data class Scene(
         val subject: String = "tv",
@@ -49,20 +48,14 @@ class QrDotsView(context: ThemedReactContext) : TextureView(context), TextureVie
     @Volatile var scene = Scene()
         private set
     private val story = Story()
-    private var renderer: Renderer? = null
-
-    init {
-        isOpaque = false
-        surfaceTextureListener = this
-    }
 
     fun update(next: Scene) {
         if (next == scene) return
         scene = next
-        renderer?.refresh()
+        refresh()
     }
 
-    private fun measured(width: Int, height: Int) {
+    override fun measured(width: Int, height: Int) {
         // Where layout puts the view, not where it is drawn: a sheet still sliding in must not count.
         var x = 0
         var y = 0
@@ -76,91 +69,64 @@ class QrDotsView(context: ThemedReactContext) : TextureView(context), TextureVie
         update(scene.copy(width = width, height = height, x = x, y = y))
     }
 
-    override fun onSurfaceTextureAvailable(texture: SurfaceTexture, width: Int, height: Int) {
-        measured(width, height)
-        renderer = Renderer(context.assets, texture, resources.displayMetrics.density, story) { scene }.also { it.refresh() }
-    }
+    override fun shown(visible: Boolean) = update(scene.copy(visible = visible))
 
-    override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture, width: Int, height: Int) = measured(width, height)
-
-    override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
-        val live = renderer ?: return true
-        renderer = null
-        live.release() // releases the texture once GL has let go of it
-        return false
-    }
-
-    override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {}
-
-    // False when detached, hidden by itself or an ancestor, or the app is in the background.
-    override fun onVisibilityAggregated(isVisible: Boolean) {
-        super.onVisibilityAggregated(isVisible)
-        update(scene.copy(visible = isVisible))
-    }
+    override fun renderer(texture: SurfaceTexture): DotsRenderer<Scene> =
+        Renderer(context.assets, texture, resources.displayMetrics.density, story) { scene }
 
     private class Renderer(
-        assets: AssetManager,
-        private val texture: SurfaceTexture,
+        private val assets: AssetManager,
+        texture: SurfaceTexture,
         private val density: Float,
         private val story: Story,
-        private val scene: () -> Scene,
-    ) : Choreographer.FrameCallback {
-        private val thread = HandlerThread("QrDots").apply { start() }
-        private val handler = Handler(thread.looper)
-        private val gl = DotsGl(assets)
-        private var opened = false
-        private var dead = false // released, or GL failed: show nothing
-        private var last = 0L
+        private val current: () -> Scene,
+    ) : DotsRenderer<Scene>(DotsGl(Shaders.VERTEX, Shaders.FRAGMENT, ATTRIBUTES), texture, "QrDots") {
+        private var loaded: String? = null
+        private var buffer = 0
         private var drawn: Scene? = null
 
-        fun refresh() {
-            handler.post {
-                Choreographer.getInstance().removeFrameCallback(this)
-                if (!dead && scene().visible) Choreographer.getInstance().postFrameCallback(this)
-            }
-        }
+        override fun scene() = current()
 
-        fun release() {
-            handler.post {
-                dead = true
-                Choreographer.getInstance().removeFrameCallback(this)
-                runCatching { gl.close() }
-                texture.release()
-                thread.quitSafely()
-            }
-        }
+        override fun shows(s: Scene) = s.visible && s.width != 0 && s.height != 0
 
-        override fun doFrame(now: Long) {
-            val s = scene()
-            if (dead || !s.visible || s.width == 0 || s.height == 0) return
-            // 30 a second; a change is drawn at once. A still picture is drawn only on a change.
-            if (s == drawn && now - last < FRAME_NS) {
-                Choreographer.getInstance().postFrameCallback(this)
-                return
-            }
-            // Capped, so a pause (or the loading of the points) does not jump the story.
-            val d = if (last == 0L) 0f else min((now - last) / 1e9f, 0.05f)
-            last = now
+        // 30 a second; a change is drawn at once. A still picture is drawn only on a change.
+        override fun early(s: Scene, since: Long) = s == drawn && since < FRAME_NS
+
+        override fun frame(s: Scene, d: Float): Boolean {
             // The first buffer after a resize can still be the old size: a still picture draws twice.
             val resized = drawn.let { it != null && (it.width != s.width || it.height != s.height) }
             drawn = s
-            try {
-                if (!opened) {
-                    gl.open(texture)
-                    opened = true
-                }
-                draw(s, d)
-            } catch (e: Exception) {
-                Log.w("GlideQrDots", "no dots", e)
-                dead = true
-                runCatching { gl.close() }
-                return
+            draw(s, d)
+            return !s.calm || resized
+        }
+
+        /** The points of the phone, the plane and [subject], in the dark theme's tones or the light one's. */
+        private fun load(subject: String, light: Boolean) {
+            val key = "$subject$light"
+            if (key == loaded) return
+            val file = assets.open(ASSET).use { it.readBytes() }
+            val shape = DotsMath.COUNT * POINT
+            check(file.size == 2 * DotsMath.SHAPES * shape) { "$ASSET is ${file.size} bytes" }
+            val theme = (if (light) DotsMath.SHAPES else 0) * shape
+            val starts = intArrayOf(theme, theme + shape, theme + (2 + DotsMath.SUBJECTS.indexOf(subject).coerceAtLeast(0)) * shape)
+
+            val points = ByteBuffer.allocateDirect(DotsMath.COUNT * STRIDE).order(ByteOrder.nativeOrder())
+            val source = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN)
+            val random = Random(7)
+            for (i in 0 until DotsMath.COUNT) {
+                for (start in starts) for (v in 0 until 4) points.putShort(source.getShort(start + i * POINT + v * 2))
+                repeat(4) { points.put(random.nextInt(256).toByte()) }
             }
-            if (!s.calm || resized) Choreographer.getInstance().postFrameCallback(this)
+            points.position(0)
+
+            buffer = gl.buffer(points, DotsMath.COUNT * STRIDE, buffer)
+            for (i in 0..2) gl.attribute(i, GLES20.GL_SHORT, false, STRIDE, i * POINT)
+            gl.attribute(3, GLES20.GL_UNSIGNED_BYTE, true, STRIDE, 3 * POINT)
+            loaded = key
         }
 
         private fun draw(s: Scene, d: Float) {
-            gl.load(s.subject, s.light)
+            load(s.subject, s.light)
             val w = s.width.toFloat()
             val h = s.height.toFloat()
             val target = DotsMath.layout(s.subject, w, h, if (s.arrived) 0f else s.inset * density, 16 * density)
@@ -210,11 +176,17 @@ class QrDotsView(context: ThemedReactContext) : TextureView(context), TextureVie
             gl.set("dotSize", 0.7f * density * (layout[3] / density / 220f).coerceIn(0.7f, 1.3f))
             if (solid) gl.set("pose", 0.62f, 0.16f, 0.5f) else gl.set("pose", -0.3f, 0.14f, 0.13f)
             if (s.light) gl.set("ink", 17 / 255f, 17 / 255f, 19 / 255f) else gl.set("ink", 1f, 1f, 1f)
-            if (!gl.draw(s.width, s.height)) throw IllegalStateException("eglSwapBuffers")
+            gl.clear(s.width, s.height)
+            gl.draw(GLES20.GL_POINTS, 0, DotsMath.COUNT)
+            if (!gl.swap()) throw IllegalStateException("eglSwapBuffers")
         }
 
         private companion object {
             const val FRAME_NS = 31_000_000L // under two 60 Hz frames, over one
+            const val ASSET = "qr_dots.bin"
+            const val POINT = 8 // x, y, z, light as int16
+            const val STRIDE = 3 * POINT + 4 // three shapes and four random bytes
+            val ATTRIBUTES = arrayOf("phone", "plane", "subject", "rnd")
         }
     }
 

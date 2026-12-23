@@ -13,7 +13,9 @@ doc. Check `git log` before answering "what's next": work may be newer than this
 - Production access on Google Play: **granted** (owner, 2026-12-22). Whether a version is live in
   production yet is not recorded.
 - Done since: the TV version of React Native (2026-12-18), native focus looks (2026-12-18), link checking
-  and Recommended rebuilt natively (2026-12-19).
+  and Recommended rebuilt natively (2026-12-19), the first-run screens as one film of moving dots
+  (2026-12-23: `qrdots/Film*.kt`, `OnboardingScreen.tsx`; not checked: TalkBack, large text, landscape,
+  tablets, reduced motion).
 
 ## Next, in order
 
@@ -128,8 +130,7 @@ Settings › About. Production access, which this release waited for, is granted
   code is on screen and each code works once. Needed: a lasting key per pair made at the first scan, the TV announcing
   itself on the home network while Glide is open (`smb/Discovery.kt` already finds shares that way), a list with Send and
   Remove. Then auto sync of Continue watching while both have Glide open; removals and two-way changes need rules first.
-- Moving titles and the frame-stats script (Session 6b), source presets (Session 3), one-screen
-  onboarding (Session 10), and Phase 3 in `docs/ux-overhaul.md`.
+- Moving titles and the frame-stats script (Session 6b), source presets (Session 3), and Phase 3 in `docs/ux-overhaul.md`.
 - Android TV home-screen Watch Next row, random episode, next-episode sources during the credits.
 - The GitHub build with tips and torrents: `docs/after-addons.md`. Desktop and web:
   `docs/desktop-and-web.md` (local file, not in git yet).

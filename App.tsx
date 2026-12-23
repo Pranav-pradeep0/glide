@@ -9,7 +9,7 @@ import React, { useEffect, useState, useRef } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { withStallion } from 'react-native-stallion';
-import { NativeModules } from 'react-native';
+import { NativeModules, Platform } from 'react-native';
 import { startJankWatch } from '@/utils/trace';
 
 function App() {
@@ -42,10 +42,13 @@ function App() {
   }, [appReady, navReady, hasCompletedOnboarding, initialize]);
 
   useEffect(() => {
-    if (appReady && navReady) {
+    // On a first run the splash's logo turns into the onboarding's, so that screen hides the splash once its
+    // picture is drawn. Not from Android 12 on: there nothing in the app draws until the splash has gone.
+    const onboardingHides = !hasCompletedOnboarding && Number(Platform.Version) < 31;
+    if (appReady && navReady && !onboardingHides) {
       NativeModules.SplashModule?.hide();
     }
-  }, [appReady, navReady]);
+  }, [appReady, navReady, hasCompletedOnboarding]);
 
   async function initializeApp() {
     try {
