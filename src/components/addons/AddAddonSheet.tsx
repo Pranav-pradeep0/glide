@@ -197,7 +197,7 @@ export function AddAddonSheet({ visible, onClose, link, onAdultSetting }: Props)
         const wide = !!found && !setup;
         return (
             <TvPage visible={visible} onClose={onClose}>
-                {!setup && <QrDots subject="parcel" arrived={wide} waitingInset={132} style={[styles.dots, wide ? styles.dotsArrived : styles.dotsWaiting]} />}
+                {!setup && <QrDots subject="parcel" arrived={wide} waitingInset={114} style={[styles.dots, wide ? styles.dotsArrived : styles.dotsWaiting]} />}
                 {!wide && phone && <QrCode uri={phone.qr} size={259} style={setup ? styles.tvQrSetup : styles.tvQr} />}
                 {!found && (
                     <View style={styles.tvWords}>
@@ -443,9 +443,10 @@ const styles = StyleSheet.create({
         height: 52, borderRadius: metrics.radius.pill, borderWidth: 2, paddingLeft: metrics.space.lg, paddingRight: 4,
     },
     inputText: { flex: 1, paddingVertical: 0 },
-    dots: { position: 'absolute', left: 504, top: 27, width: 440 },
-    dotsWaiting: { height: 345 },
-    dotsArrived: { height: 486 },
+    // The shapes keep 16 inside this (DotsMath.layout): the page's 48 at the right, level with the code.
+    dots: { position: 'absolute', left: 520, width: 408 },
+    dotsWaiting: { top: 43, height: 343 },
+    dotsArrived: { top: 66, height: 408 },
     tvQr: { position: 'absolute', left: 48, top: 85 },
     tvQrSetup: { position: 'absolute', left: 626, top: 27 },
     tvWords: { position: 'absolute', left: 335, top: 66, width: 288, height: 296, justifyContent: 'center', gap: metrics.space.md },

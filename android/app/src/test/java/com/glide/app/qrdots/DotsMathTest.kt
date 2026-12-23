@@ -6,13 +6,15 @@ import org.junit.Test
 
 class DotsMathTest {
     @Test
-    fun `each stage is as large as its free room allows`() {
-        val l = DotsMath.layout("tv", w = 480f, h = 500f, inset = 140f)
-        assertEquals(310f, l[0], 0.01f) // centred right of the inset
-        assertEquals(250f, l[1], 0.01f)
-        assertEquals(0.95f * 250 / 1.05f, l[3], 0.01f) // the phone is bound by height
-        assertEquals(0.95f * 170 / 1.40f, l[5], 0.01f) // the TV by width
-        assertTrue(DotsMath.layout("tv", 480f, 500f, 0f)[5] > l[5]) // the room widens on arrival
+    fun `every shape fits the same square in the free room`() {
+        // The TV's Sync page: the square is the QR code's size, 270.
+        val l = DotsMath.layout("tv", w = 408f, h = 408f, inset = 106f, pad = 16f)
+        assertEquals(257f, l[0], 0.01f) // centred right of the inset
+        assertEquals(204f, l[1], 0.01f)
+        assertEquals(270f, l[3] * 2 * 1.105f, 0.01f) // the phone is bound by height
+        assertEquals(270f, l[5] * 2 * 1.32f, 0.01f) // the TV by width
+        assertTrue(DotsMath.layout("tv", 408f, 408f, 0f, 16f)[5] > l[5]) // the room widens on arrival
+        assertTrue(DotsMath.layout("chat", 300f, 56f, 0f, 16f)[5] > 0f) // a small phone's low room
     }
 
     @Test

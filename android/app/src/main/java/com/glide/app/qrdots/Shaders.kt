@@ -10,6 +10,7 @@ attribute vec4 phone, plane, subject, rnd;
 uniform float t, clock, opened, dotSize, clear;  // clear: the left edge the dots fade out before
 uniform vec2 size, centre, soft;             // soft: the fade at an edge, and at the left of the plane's wake
 uniform vec3 unit, pose;                     // pose: the subject's yaw, sway and pitch
+uniform vec3 midX, midY;                     // the middle of the phone, the plane and the subject
 varying float light, radius;
 
 float ease(float x) { x = clamp(x, 0., 1.); return x * x * x * (x * (x * 6. - 15.) + 10.); }
@@ -37,6 +38,9 @@ void main() {
     float up = .12 + .1 * sin(clock * 1.1);
     b.xy = mat2(cos(up), sin(up), -sin(up), cos(up)) * b.xy + vec2(-.3 + .6 * fly, .06 * sin(clock * 1.6));
     vec3 c = turn(s.xyz, pose.x + sway * pose.y, pose.z);
+    a.xy -= vec2(midX.x, midY.x);
+    b.xy -= vec2(midX.y, midY.y);
+    c.xy -= vec2(midX.z, midY.z);
 
     vec3 p = vec3(a.xy * unit.x * wp + b.xy * unit.y * wf + c.xy * unit.z * ws, a.z * wp + b.z * wf + c.z * ws);
     float l = p0.w * wp + glow * wf + s.w * ws;

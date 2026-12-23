@@ -15,29 +15,36 @@ object DotsMath {
 
     val SUBJECTS = listOf("tv", "chat", "parcel", "server")
 
+    private val PHONE = floatArrayOf(0.48f, 1.105f, 0.03f, -0.065f)
+    private val PLANE = floatArrayOf(1.14f, 1.05f, -0.26f, -0.05f)
+
     /**
-     * How far the shapes reach from the centre, in shape units: [ex, ey] for phone, plane and the
-     * subject, measured on the approved mock-up. The plane's ex leaves out its trail, which may fade.
+     * The room a shape takes over its whole hold, in shape units: half its width, half its height, and
+     * where its middle is (x, y up). Measured by running the shader's sums over qr_dots.bin. The
+     * plane's leaves out its trail, which may fade.
      */
-    fun extents(subject: String): Array<FloatArray> {
-        val own = when (subject) {
-            "chat" -> floatArrayOf(1.13f, 1.20f)
-            "parcel" -> floatArrayOf(1.17f, 1.26f)
-            "server" -> floatArrayOf(1.10f, 1.30f)
-            else -> floatArrayOf(1.40f, 1.00f)
-        }
-        return arrayOf(floatArrayOf(0.51f, 1.05f), floatArrayOf(0.97f, 1.19f), own)
+    private fun reach(subject: String): FloatArray = when (subject) {
+        "chat" -> floatArrayOf(1.075f, 1.055f, 0f, -0.065f)
+        "parcel" -> floatArrayOf(1.125f, 1.075f, 0.015f, -0.145f)
+        "server" -> floatArrayOf(1.07f, 1.145f, 0.01f, -0.125f)
+        else -> floatArrayOf(1.32f, 0.945f, 0.08f, -0.055f)
     }
+
+    /** The middles of the phone, the plane and [subject]: x, y, x, y, x, y. */
+    fun middles(subject: String): FloatArray =
+        listOf(PHONE, PLANE, reach(subject)).flatMap { listOf(it[2], it[3]) }.toFloatArray()
 
     /**
      * The layout in a [w] x [h] view whose left [inset] stays clear: centre x, centre y, the clear
-     * edge, then the size of one shape unit for each stage. Same unit as [w] and [h].
+     * edge, then the size of one shape unit for each stage. Every shape fits the same square, [pad]
+     * inside the free room, where the edge's fade does not reach it. Same unit throughout.
      */
-    fun layout(subject: String, w: Float, h: Float, inset: Float): FloatArray {
+    fun layout(subject: String, w: Float, h: Float, inset: Float, pad: Float): FloatArray {
         val left = inset.coerceIn(0f, w)
-        val e = extents(subject)
+        val room = min(w - left, h)
+        val side = room - 2 * min(pad, 0.08f * room)
         val out = floatArrayOf((left + w) / 2, h / 2, left, 0f, 0f, 0f)
-        for (i in 0..2) out[3 + i] = 0.95f * min((w - left) / 2 / e[i][0], h / 2 / e[i][1])
+        listOf(PHONE, PLANE, reach(subject)).forEachIndexed { i, r -> out[3 + i] = side / 2 / max(r[0], r[1]) }
         return out
     }
 

@@ -85,7 +85,7 @@ export default function TelegramScreen() {
     return (
         <View style={[styles.container, { backgroundColor: colors.background, paddingTop: insets.top }]}>
             {tvPage && (
-                <QrDots subject="chat" arrived={auth.state === 'password'} waitingInset={104} style={[styles.tvDots, auth.state === 'password' ? styles.tvDotsArrived : styles.tvDotsWaiting]} />
+                <QrDots subject="chat" arrived={auth.state === 'password'} waitingInset={auth.state === 'qr' ? 84 : 0} style={[styles.tvDots, auth.state === 'qr' ? styles.tvDotsQr : styles.tvDotsForm]} />
             )}
             {/* Phones open this from Videos; on TV it is a rail page. Sign-in steps carry their own title. */}
             {!tvPage && (
@@ -829,9 +829,10 @@ const styles = StyleSheet.create({
     floatingHeader: { position: 'absolute', left: 0, right: 0, zIndex: 1 },
     // TV, in the page's own dp: the rail takes 80 of the screen's 960.
     tvScroll: { flexGrow: 1 },
-    tvDots: { position: 'absolute', left: 484, top: 27, width: 380 },
-    tvDotsWaiting: { height: 351 },
-    tvDotsArrived: { height: 486 },
+    // The shapes keep 16 inside this (DotsMath.layout): the page's 48 at the right, level with the code or the form.
+    tvDots: { position: 'absolute', left: 500, width: 348 },
+    tvDotsQr: { top: 44, height: 344 },
+    tvDotsForm: { top: 96, height: 348 },
     tvQrPage: { height: 540 },
     tvQr: { position: 'absolute', left: 48, top: 84 },
     tvQrText: { position: 'absolute', left: 340, top: 68, width: 232, height: 296, justifyContent: 'center', gap: metrics.space.md },

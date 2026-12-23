@@ -262,7 +262,7 @@ function SignInSheet({ target, visible, onClose, onAdded }: {
     if (IS_TV) {
         return (
             <TvPage visible={visible} onClose={back ?? onClose}>
-                <QrDots subject="server" arrived={!!shares} waitingInset={132} style={[styles.dots, shares ? styles.dotsArrived : styles.dotsWaiting]} />
+                <QrDots subject="server" arrived={!!shares} waitingInset={114} style={[styles.dots, shares ? styles.dotsArrived : styles.dotsWaiting]} />
                 {picker ? (
                     <View style={styles.tvShares}>
                         <View style={styles.tvTitle}>
@@ -476,9 +476,10 @@ const styles = StyleSheet.create({
     step: { flexDirection: 'row', gap: metrics.space.md },
     stepNumber: { width: 16 },
     stepText: { flex: 1 },
-    dots: { position: 'absolute', left: 504, top: 27, width: 440 },
-    dotsWaiting: { height: 329 },
-    dotsArrived: { height: 486 },
+    // The shapes keep 16 inside this (DotsMath.layout): the page's 48 at the right, level with the code.
+    dots: { position: 'absolute', left: 520, width: 408 },
+    dotsWaiting: { top: 35, height: 335 },
+    dotsArrived: { top: 66, height: 408 },
     tvQr: { position: 'absolute', left: 48, top: 73 },
     tvWords: { position: 'absolute', left: 335, top: 54, width: 288, height: 296, justifyContent: 'center', gap: 10 },
     tvForm: { position: 'absolute', left: 48, top: 374, width: 864, gap: 10 },

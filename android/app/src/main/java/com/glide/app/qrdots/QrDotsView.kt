@@ -163,7 +163,7 @@ class QrDotsView(context: ThemedReactContext) : TextureView(context), TextureVie
             gl.load(s.subject, s.light)
             val w = s.width.toFloat()
             val h = s.height.toFloat()
-            val target = DotsMath.layout(s.subject, w, h, if (s.arrived) 0f else s.inset * density)
+            val target = DotsMath.layout(s.subject, w, h, if (s.arrived) 0f else s.inset * density, 16 * density)
             var layout = story.layout
             if (layout == null || s.calm) {
                 layout = target
@@ -203,6 +203,9 @@ class QrDotsView(context: ThemedReactContext) : TextureView(context), TextureVie
             gl.set("clear", left)
             gl.set("soft", narrow, max(narrow, 46 * density))
             gl.set("unit", layout[3], layout[4], layout[5])
+            val m = DotsMath.middles(s.subject)
+            gl.set("midX", m[0], m[2], m[4])
+            gl.set("midY", m[1], m[3], m[5])
             // A dot's radius: 0.7 dp where the phone is 220 dp a unit, as on the TV's mock-up.
             gl.set("dotSize", 0.7f * density * (layout[3] / density / 220f).coerceIn(0.7f, 1.3f))
             if (solid) gl.set("pose", 0.62f, 0.16f, 0.5f) else gl.set("pose", -0.3f, 0.14f, 0.13f)

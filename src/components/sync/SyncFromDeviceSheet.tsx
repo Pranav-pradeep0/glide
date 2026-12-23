@@ -71,7 +71,7 @@ export function SyncFromDeviceSheet({ visible, onClose, onOpenShares }: {
 
     return (
         <TvPage visible={visible} onClose={onClose}>
-            <QrDots subject="tv" arrived={!!result} waitingInset={122} style={styles.dots} />
+            <QrDots subject="tv" arrived={!!result} waitingInset={106} style={styles.dots} />
             {!result && (qr ? <QrCode uri={qr} size={270} style={styles.qr} /> : (
                 <View style={[styles.qr, styles.blank, { backgroundColor: colors.fill }]}>
                     {offline
@@ -127,7 +127,8 @@ function Added({ result, onOpenShares }: { result: SyncResult; onOpenShares: () 
 }
 
 const styles = StyleSheet.create({
-    dots: { position: 'absolute', left: 504, top: 27, width: 440, height: 486 },
+    // The shapes keep 16 inside this (DotsMath.layout): the page's 48 at the right, level with the code.
+    dots: { position: 'absolute', left: 520, top: 66, width: 408, height: 408 },
     qr: { position: 'absolute', left: 48, top: 135 },
     blank: { width: 270, height: 270, borderRadius: metrics.radius.lg, alignItems: 'center', justifyContent: 'center' },
     offline: { textAlign: 'center', padding: metrics.space.xxl },

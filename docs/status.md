@@ -93,6 +93,10 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
    natively. Fixed at that flip (API level 46: `KEEP_COLOURS` and `KEEP_HUE` in `src/utils/tv.ts`). Seen on the TV: Recents,
    Home's folders, a folder's list, Telegram's chats, Addons, a video's menu with its red Delete, Settings, and the light
    theme. Left: the player's playlist and chapters, which need a video playing.
+   Moving dots, 2026-12-23 (API level 48): every shape fills the same square, level with the code, with the page's 48 dp
+   margin (`DotsMath.layout`). Seen on the TV's Sync, Add addon and Network pages; the plane's nose passes the margin by
+   under 10 dp as it flies. Not seen: Telegram's code page (signed in) and the pages after a send or sign-in. The web page
+   got the same sizes and its own room above the heading: seen on the phone from a local copy, not published.
 5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it. First real
    copy worked on 2026-12-23 and lost nothing on the TV; what is left to check is in `docs/sync-from-device.md`.
 6. "What's new" text, then the release.
