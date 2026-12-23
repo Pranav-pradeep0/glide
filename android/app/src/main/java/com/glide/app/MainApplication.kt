@@ -33,6 +33,7 @@ class MainApplication : Application(), ReactApplication {
               add(com.glide.app.player.GlidePlayerPackage())
               add(com.glide.app.audio.AudioPackage())
               add(com.glide.app.qrdots.QrDotsPackage())
+              add(com.glide.app.tips.TipsModule.Package())
             }.map(::lazyViews),
         // Stallion hands back the downloaded OTA bundle, or null to fall through to the
         // bundle packaged in the APK. This replaces the old getJSBundleFile() override.
@@ -71,6 +72,7 @@ class MainApplication : Application(), ReactApplication {
     com.glide.app.telegram.Td.init(this)
     // Saves the last run left going continue now, whichever screen opens.
     com.glide.app.telegram.TgSaves.revive()
+    com.glide.app.tips.PlayTips.init(this)
     // Thumbnails of smb:// films: the library can't see app classes, so it is handed the reader.
     // A small read-ahead: a thumbnail opens and seeks a few times and reads little after each,
     // and playback's 8 MB per open took an MKV stop frame past its 20 s timeout at ~3 MB/s.
