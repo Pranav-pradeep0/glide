@@ -872,6 +872,8 @@ interface ListRowProps {
     title: string;
     caption?: string;
     icon?: IconName;
+    /** In place of `icon`, for one Feather doesn't have: 20 dp, in `textSecondary`. */
+    leading?: React.ReactNode;
     /** Trailing value text, e.g. "English". */
     value?: string;
     /** Trailing chevron: the row opens another page. */
@@ -890,10 +892,12 @@ interface ListRowProps {
     badge?: string;
     /** TV: take the D-pad focus on mount (Touchable's `preferFocus`). A selected row does by itself. */
     preferFocus?: boolean;
+    /** The title by default: say what is on the right too when it matters, such as a price. */
+    accessibilityLabel?: string;
 }
 
 export function ListRow({
-    title, caption, icon, value, chevron, toggle, selected, destructive, onPress, onPlayer, trailing, disabled, badge, preferFocus,
+    title, caption, icon, leading, value, chevron, toggle, selected, destructive, onPress, onPlayer, trailing, disabled, badge, preferFocus, accessibilityLabel,
 }: ListRowProps) {
     const { colors } = useUiTheme(onPlayer);
     const press = toggle
@@ -906,6 +910,7 @@ export function ListRow({
         const c = focusColors(colors, tvFocused);
         return (
         <>
+            {leading}
             {icon && (
                 <View nativeID={destructive ? KEEP_HUE : undefined}>
                     <Feather name={icon} size={20} color={destructive ? colors.error : c.textSecondary} />
@@ -949,7 +954,7 @@ export function ListRow({
             preferFocus={preferFocus ?? selected}
             onPlayer={onPlayer}
             accessibilityRole={toggle ? 'switch' : 'button'}
-            accessibilityLabel={withBadge(title, badge)}
+            accessibilityLabel={accessibilityLabel ?? withBadge(title, badge)}
             accessibilityHint={caption}
             accessibilityState={toggle ? { checked: toggle.value } : { selected: !!selected }}
             // The lists rule: the chosen row is ticked, bold and faintly filled.

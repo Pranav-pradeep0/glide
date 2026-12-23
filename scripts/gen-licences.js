@@ -21,6 +21,7 @@ const texts = {
     'BSD-2-Clause-dav1d': read('licences/BSD-2-Clause-dav1d.txt'),
     // Starts with the font's copyright line; the OFL asks for both to ship with the font.
     'CC-BY-3.0': read('licences/CC-BY-3.0.txt'),
+    'ISC-lucide': read('licences/ISC-lucide.txt'),
     'OFL-1.1': read('android/app/src/main/res/raw/ofl_atkinson_hyperlegible_next.txt'),
 };
 
@@ -104,6 +105,13 @@ const entries = [
         text: 'Apache-2.0',
         notice: 'Copyright the ACRA contributors. Offers to email a crash report after a crash.',
         source: 'https://github.com/ACRA/acra',
+    },
+    {
+        name: 'Lucide',
+        license: 'ISC',
+        text: 'ISC-lucide',
+        notice: 'Copyright (c) Lucide Icons and Contributors. The pizza and cake icons in Support Glide.',
+        source: 'https://github.com/lucide-icons/lucide',
     },
     {
         name: 'AndroidX libraries',

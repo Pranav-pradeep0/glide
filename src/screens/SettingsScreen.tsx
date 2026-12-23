@@ -26,6 +26,8 @@ import Animated, { SharedValue, runOnJS, useAnimatedScrollHandler, useSharedValu
 import { useLessMotion } from '@/hooks/useLessMotion';
 import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
 import { LicencesSheet } from '@/components/LicencesSheet';
+import { SupportSheet } from '@/components/SupportSheet';
+import { watchTips } from '@/native/TipsNative';
 import { SyncSettings } from '@/components/sync/SyncSettings';
 import { SYNC_AVAILABLE } from '@/services/sync/SyncService';
 import { SliderRow, ChipRow, SubtitleControls, SubtitleSample, RESET_LABEL, useFontSizeSV } from '@/components/settings/SubtitleControls';
@@ -162,6 +164,12 @@ export default function SettingsScreen() {
         if (params?.openFolders) setFoldersVisible(true);
     }, [params]);
     const [licencesVisible, setLicencesVisible] = React.useState(false);
+    const [supportVisible, setSupportVisible] = React.useState(false);
+    // The Support row's caption; null while Google Play can't sell tips here, and then there is no row.
+    const [supportCaption, setSupportCaption] = React.useState<string | null>(null);
+    React.useEffect(() => watchTips(tips => {
+        setSupportCaption(!tips.offered ? null : tips.supported ? 'Thanks for your tip' : 'Leave an optional tip');
+    }), []);
     const [searchQuery, setSearchQuery] = React.useState('');
     const [searchFocused, setSearchFocused] = React.useState(false);
     const [shakeTestEnabled, setShakeTestEnabled] = React.useState(false);
@@ -570,6 +578,9 @@ export default function SettingsScreen() {
     { key: 'about', title: 'About', body: (
         <>
             <ListGroup>
+                {supportCaption !== null && (
+                    <ListRow icon="coffee" title="Support Glide" caption={supportCaption} chevron onPress={() => setSupportVisible(true)} />
+                )}
                 {/* In debug builds, seven taps open the Haptics Lab, a dev screen. */}
                 <ListRow
                     icon="info"
@@ -828,6 +839,7 @@ export default function SettingsScreen() {
             </Sheet>
 
             <LicencesSheet visible={licencesVisible} onClose={() => setLicencesVisible(false)} />
+            <SupportSheet visible={supportVisible} onClose={() => setSupportVisible(false)} />
         </View>
     );
 }
