@@ -1,6 +1,8 @@
-Glide 4.0: addons.
-- Add your own sources with an addon link, then browse, search and play what they offer
-- New Discover tab to browse what your addons offer (you can hide it in Settings)
-- Subtitles from your addons, also for videos on your phone, shares and Telegram
-- Live streams open at the live point and reconnect after a drop
-- On TV, send an addon link from your phone with a QR code
+- Addons: add your own sources with a link, then browse, search and play them in the new Discover tab
+- Subtitle addons also work with your other videos
+- Auto sync now matches subtitles on streams too
+- Copy your addons, progress and settings from your phone to your TV
+- Search still finds videos when you make a small typo
+- Pause and resume Telegram downloads
+- Videos start faster, and the TV app is smoother
+- Support Glide with an optional tip in Settings

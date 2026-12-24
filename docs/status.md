@@ -1,7 +1,7 @@
 # Current status
 
 Written for: the owner and agent sessions. This is the one list of what is open and what comes next.
-Last updated 2026-12-23, from the reports named below and a check against the code.
+Last updated 2026-12-24, from the reports named below and a check against the code.
 
 **Keeping it true:** when work is finished, remove its line here and write the result in the feature's own
 doc. Check `git log` before answering "what's next": work may be newer than this file.
@@ -101,7 +101,7 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
    49): a connection idle for 30 s is reopened. Left: pause a film 10 minutes on the TV, then watch 2 minutes.
 5. Phone to TV copy (`docs/after-addons.md` §9), with its own check. If it isn't solid, 4.0.0 ships without it. First real
    copy worked on 2026-12-23 and lost nothing on the TV; what is left to check is in `docs/sync-from-device.md`.
-6. "What's new" text (new draft with the owner, 2026-12-23), then the release. The temporary diagnostics are out (API level 51).
+6. The 4.0.0 release. The temporary diagnostics are out (API level 51).
    "Contact" is in Settings › About (owner, 2026-12-23). The web page's app link file is online. Left: measure how fast the TV's
    subtitle panel opens on this clean build (1.26 s on 2026-12-23, with the diagnostics in). Tips ("Support Glide")
    go into 4.0.0, and 4.0.0 is not released until they work (owner, 2026-12-23): the payments profile's name and
@@ -111,7 +111,11 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
    Also in 4.0.0, 2026-12-24 (API level 53): the moving dots on the phone's empty Discover, Telegram
    sign-in, first Network visit and Send to TV, darker in the light theme; changing a sort no longer scrolls the list
    (`STAY_PUT`); sources played before are marked in the sources list (`playedKey`, kept from this build on). Seen on the
-   phone; on the TV still to see: one dots page (the shader is shared) and the played mark with the remote.
+   phone; on the TV still to see: the played mark with the remote. The dots were blank on the owner's TV (shader over the
+   Mali-400's 512 instructions); fixed in API level 54 and seen there on Telegram, Add addon and Sync. Not rechecked on a phone.
+   Store page, 2026-12-24: approved by the owner, not uploaded. In `Desktop/glide-play-screenshots`: `posters-4.0` (8 phone
+   images, banner; `tv/` has 6 and a banner), `store-listing-4.0-new.txt`, `short-description-4.0.txt`.
+   "What's new" approved 2026-12-24: `release-notes/4.0.0.txt`.
 
 The release checklist is at the end of `docs/addons.md` §13. Still missing: the copyright contact in
 Settings › About. Production access, which this release waited for, is granted.
