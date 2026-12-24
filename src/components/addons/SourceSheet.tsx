@@ -21,7 +21,7 @@ import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { useIsFocused } from '@react-navigation/native';
 import { useAddonStore } from '@/store/addonStore';
 import {
-    autoPick, checkProgress, episodeLabel, externalLink, features, isChannel, isFilm, linksToCheck, qualityLabel, sourcesView, type Answer, type SourcesView,
+    autoPick, checkProgress, episodeLabel, externalLink, features, historyKey, isChannel, isFilm, linksToCheck, playedBefore, qualityLabel, sourcesView, type Answer, type SourcesView,
 } from '@/services/addons/play';
 import { allExpired, type RankContext } from '@/services/addons/rank';
 import { trace, traceDrawn } from '@/utils/trace';
@@ -238,6 +238,8 @@ export type Sources = ReturnType<typeof useSources>;
 
 interface ListProps {
     meta: Meta | MetaPreview;
+    /** The film's or episode's id: its history says which sources were played before. */
+    videoId: string;
     answers: Answer[] | null;
     /** Picks already shown, kept while good ([useSources]'s `held`). */
     held?: Map<string, string>;
@@ -263,12 +265,13 @@ interface ListProps {
 }
 
 /** The sources themselves, with every state; the caller scrolls. */
-export function SourceList({ meta, answers, held, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onRefresh, onStop, onManage, onFocusRow, focusFirst }: ListProps) {
+export function SourceList({ meta, videoId, answers, held, last, ranking, notice, title, subtitle, onPlay, onRetry, onTryAgain, onRefresh, onStop, onManage, onFocusRow, focusFirst }: ListProps) {
     const { colors } = useTheme();
     const [tab, setTab] = useState<string | null>(null);
     // The addon filter: All addons unless chosen; a new list (another title) starts at All.
     const [addon, setAddon] = useState<string | null>(null);
     const view = sourcesView(answers ?? [], tab, last, ranking, held, addon);
+    const entry = useVideoHistoryStore(s => s.history.get(historyKey(meta.type, videoId)));
     // A channel's feeds: a plain list, nothing to recommend between.
     const live = isChannel(meta);
     const waiting = !answers || view.loading;
@@ -397,6 +400,7 @@ export function SourceList({ meta, answers, held, last, ranking, notice, title, 
                         second={dim || joinMeta(s.addonName, s.stream.filename ?? s.lines[0])}
                         right={s.size}
                         dim={dim !== undefined}
+                        played={playedBefore(s, view.lastPlayed, entry)}
                         divider={i > 0}
                         preferFocus={`list ${s.stream.url}` === focusKey}
                         index={i}
@@ -532,6 +536,8 @@ interface RowProps {
     icon?: IconName;
     /** Never picked by itself (§4.1): dimmed, still playable. */
     dim?: boolean;
+    /** Played before for this video: marked, last time's in words too. */
+    played?: 'last' | 'before';
     /** The thin line above it, between rows. */
     divider?: boolean;
     preferFocus?: boolean;
@@ -541,11 +547,24 @@ interface RowProps {
     onPress: (source: Source) => void;
 }
 
+/** Played before: play, inside an arrow turning back (owner, 2026-12-24). */
+function PlayedIcon({ size, color }: { size: number; color: string }) {
+    const line = { stroke: color, strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
+    return (
+        <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+            <Path d="M3.6 8.2A9.3 9.3 0 1 1 2.7 12.6" {...line} />
+            <Path d="M2.6 3.6v5h5" {...line} />
+            <Path d="M10.4 8.9v6.2l5-3.1z" {...line} strokeWidth={1.4} fill={color} />
+        </Svg>
+    );
+}
+
 /** One source: quality in a fixed left column, features over `second`, the reason or size at the right. Flat, no box. */
-export const SourceRow = React.memo(function Row({ source, second, right, icon, dim, divider, preferFocus, index, onFocusIndex, onPress }: RowProps) {
+export const SourceRow = React.memo(function Row({ source, second, right, icon, dim, played, divider, preferFocus, index, onFocusIndex, onPress }: RowProps) {
     const { colors } = useTheme();
     const feats = features(source);
     const quality = qualityLabel(source.quality);
+    const last = played === 'last';
     return (
         <Touchable
             onPress={() => onPress(source)}
@@ -553,24 +572,28 @@ export const SourceRow = React.memo(function Row({ source, second, right, icon, 
             scaleTo={1}
             stateLayer
             preferFocus={preferFocus}
-            accessibilityLabel={joinMeta(quality, feats, second, right)}
+            accessibilityLabel={joinMeta(quality, feats, last ? 'Last played' : played && 'Played before', second, right)}
             style={styles.row}
         >
             {tvFocused => {
                 const c = focusColors(colors, tvFocused);
+                const name = played === 'before' && !tvFocused ? c.textSecondary : c.text;
                 return (
                     <>
                         {divider && !tvFocused && <View style={[styles.divider, { backgroundColor: colors.border }]} />}
                         <View style={[styles.rowInner, dim && !tvFocused && styles.dim]}>
-                            <Text style={[styles.quality, { color: c.text }]} numberOfLines={1}>{quality}</Text>
+                            <Text style={[styles.quality, { color: name }]} numberOfLines={1}>{quality}</Text>
                             <View style={styles.mid}>
-                                <Text style={[type.row, styles.feats, { color: c.text }]} numberOfLines={1}>{feats}</Text>
-                                <Text style={[styles.second, { color: c.textSecondary }]} numberOfLines={1}>{second}</Text>
+                                <Text style={[type.row, styles.feats, { color: name }]} numberOfLines={1}>{feats}</Text>
+                                <Text style={[styles.second, { color: c.textSecondary }]} numberOfLines={1}>
+                                    {last && <Text style={[styles.lastPlayed, { color: c.text }]}>Last played · </Text>}{second}
+                                </Text>
                             </View>
-                            {!!right && (
+                            {(!!right || !!played) && (
                                 <View style={styles.right}>
                                     {icon && <Feather name={icon} size={13 * TV_SCALE} color={c.textSecondary} />}
-                                    <Text style={[styles.second, { color: c.textSecondary }]}>{right}</Text>
+                                    {played && <PlayedIcon size={17 * TV_SCALE} color={last ? c.text : c.textSecondary} />}
+                                    {!!right && <Text style={[styles.second, { color: c.textSecondary }]}>{right}</Text>}
                                 </View>
                             )}
                         </View>
@@ -732,6 +755,7 @@ function SheetBody({ request, meta, metaAddonId, last, sources, onPlay, onManage
         <ScrollView style={styles.scroll} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
             <SourceList
                 meta={meta}
+                videoId={request.videoId}
                 answers={answers}
                 held={held}
                 last={last}
@@ -778,6 +802,7 @@ const styles = StyleSheet.create({
     // TV: the board's 16, not the 1.2× TV text size (which looked oversized in a half-width panel).
     feats: IS_TV ? { fontSize: 16, lineHeight: 21 } : {},
     second: { fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'] },
+    lastPlayed: { fontWeight: '500' },
     right: { flexDirection: 'row', alignItems: 'center', gap: 6 },
     refresh: { width: 32 * TV_SCALE, height: 32 * TV_SCALE, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
     headRight: { alignSelf: 'flex-end', gap: 2 },

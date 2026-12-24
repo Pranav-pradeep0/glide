@@ -103,7 +103,7 @@ import type { PlayerCarry, PlayerProgressData } from '@/hooks/video-player';
 import { useAddonSubtitles } from '@/hooks/video-player/useAddonSubtitles';
 import { useAddonNext } from '@/hooks/video-player/useAddonNext';
 import { AddonService, allAnswers, onAnswers } from '@/services/addons/AddonService';
-import { fallbackParams, refreshedParams, sameFile, withAllBackups, fasterParams, historyKey, insteadParams, sourceLine, sourceName, tryInsteadText, isChannel, keepsBuffering, nextSources, playerParams, storedContext, switchText } from '@/services/addons/play';
+import { fallbackParams, refreshedParams, sameFile, withAllBackups, fasterParams, historyKey, insteadParams, sourceLine, sourceName, tryInsteadText, isChannel, keepsBuffering, nextSources, playedKey, playerParams, storedContext, switchText } from '@/services/addons/play';
 import { LinkChecks, checkedLinks, hostOf, markFailed, markNoSeek } from '@/services/addons/linkCheck';
 import { useAddonStore } from '@/store/addonStore';
 import type { FailReason } from '@/services/addons/types';
@@ -1771,7 +1771,7 @@ export default function VideoPlayerScreen({ route }: Props) {
         if (keepsHistory && player.state.isPlaying && !hasIncrementedView.current && historyPath && videoName) {
             // An app link's headers and secure flag go with it, for Recents to open it again. An
             // addon play keeps its title and episode instead: the headers belong to the source.
-            const link = addon ? { addon: storedContext(addon) }
+            const link = addon ? { addon: storedContext(addon), played: [playedKey(addon)] }
                 : external?.headers || external?.secureUri ? { headers: external.headers, secureUri: external.secureUri } : undefined;
             incrementViewCount(historyPath, videoName, contentUri, undefined, link);
             hasIncrementedView.current = true;

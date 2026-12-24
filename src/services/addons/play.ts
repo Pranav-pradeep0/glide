@@ -3,6 +3,7 @@
 import { mbps, short, trace, traceChange } from '@/utils/trace';
 import type { VideoHistoryEntry } from '@/types';
 import { clockTime, formatFileSize } from '@/utils/formatUtils';
+import { hashPath } from '@/utils/hashPath';
 import { getResumablePosition, isFinished, minutesLeft, resumeProgress } from '@/utils/playbackResume';
 import { aboveScreen, ASSUMED_SPEED, dead, expiresAt, fitOf, LEVELS, NO_INDEX, PHONE_ROWS, rankSources, startsInTime, withFacts, type LinkCheck, type RankContext } from './rank';
 import { imdbIdOf } from './route';
@@ -120,6 +121,25 @@ function sourceFields(source: Source): SourceFields {
         tags: source.tags,
         kind: source.kind,
     };
+}
+
+/**
+ * A source as history remembers it was played: its addon, server and file, since an addon hands out
+ * new links each time. No file name: its group and size, else the link itself. A hash, so no link is kept.
+ */
+export function playedKey(a: Pick<SourceFields, 'addonId' | 'url' | 'filename' | 'quality' | 'releaseGroup' | 'bytes'>): string {
+    const file = a.filename ?? (a.releaseGroup && a.bytes ? `${a.quality}|${a.releaseGroup}|${a.bytes}` : undefined);
+    return hashPath(`${a.addonId}|${file ? `${a.url?.split('/')[2]}|${file}` : a.url}`);
+}
+
+/** How a source was played before for this video (its history entry): last time's, an earlier one, or not. */
+export function playedBefore(source: Source, lastPlayed: Source | undefined, entry: VideoHistoryEntry | undefined): 'last' | 'before' | undefined {
+    if (!entry?.viewCount) { return undefined; }
+    const key = playedKey(sourceFields(source));
+    const known = !!entry.played?.includes(key);
+    // Last played can be another episode's group: it's this video's only if this video played it.
+    if (source.stream.url === lastPlayed?.stream.url && (entry.played?.[0] === key || entry.addon?.url === source.stream.url)) { return 'last'; }
+    return known || entry.addon?.url === source.stream.url ? 'before' : undefined;
 }
 
 /** At most this many sources are tried, the picked one included, before the list opens (§6). */

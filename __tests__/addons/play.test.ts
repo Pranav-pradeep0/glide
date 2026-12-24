@@ -7,7 +7,7 @@ jest.mock('react-native-mmkv', () => ({
 import {
     sameFile, refreshedParams,
     autoPick, bestSource, checkProgress, continueWatching, linksToCheck, credits, episodeLabel, externalLink, historyKey, isFilm, lastUsedFor, mainAction, mainButton,
-    features, nextVideo, parseHistoryKey, playLine, playName, playerParams, savedKey, savedTitles, seasonEpisodes, seasons, sourcesView, storedContext,
+    features, nextVideo, parseHistoryKey, playedBefore, playedKey, playLine, playName, playerParams, savedKey, savedTitles, seasonEpisodes, seasons, sourcesView, storedContext,
     titleRoute, type Answer,
 } from '../../src/services/addons/play';
 import { deviceProblem, UHD_TV_ROWS } from '../../src/services/addons/rank';
@@ -704,5 +704,41 @@ describe('a refused link asks its addon again', () => {
         expect(next.videoPath).toBe('https://pd.x/new');
         expect(next.addon?.tries).toEqual({ n: 2, of: 3 });
         expect(next.addon?.url).toBe('https://pd.x/new');
+    });
+});
+
+describe('sources played before', () => {
+    const film: Meta = { id: 'tt9', type: 'movie', name: 'Film', posterShape: 'poster', genres: [], links: [], videos: [] };
+    const src = (url: string, filename?: string, addonId = 'a') => describeSource(addonId, addonId.toUpperCase(), { url, name: '1080p', filename, subtitles: [] } as unknown as Stream);
+    const key = historyKey('movie', 'tt9');
+    const play = (s: Source) => {
+        const { addon } = playerParams(film, undefined, s);
+        useVideoHistoryStore.getState().incrementViewCount(key, 'Film', undefined, undefined, { addon: storedContext(addon!), played: [playedKey(addon!)] });
+    };
+    const entry = () => useVideoHistoryStore.getState().history.get(key);
+    beforeEach(() => useVideoHistoryStore.getState().clearAllHistory());
+
+    it('are known again by their file when the links are new', () => {
+        play(src('https://h/1?t=old', 'one.mkv'));
+        play(src('https://h/2?t=old', 'two.mkv'));
+        const one = src('https://h/1?t=new', 'one.mkv');
+        const two = src('https://h/2?t=new', 'two.mkv');
+        expect(playedBefore(two, two, entry())).toBe('last');
+        expect(playedBefore(one, two, entry())).toBe('before');
+        expect(playedBefore(src('https://h/3', 'three.mkv'), two, entry())).toBeUndefined();
+        // Another server's or addon's copy of the same file is another source.
+        expect(playedBefore(src('https://other/1', 'one.mkv'), two, entry())).toBeUndefined();
+        expect(playedBefore(src('https://h/1', 'one.mkv', 'b'), two, entry())).toBeUndefined();
+        play(one);
+        expect(entry()?.played).toHaveLength(2);
+        expect(playedBefore(one, one, entry())).toBe('last');
+        expect(JSON.stringify(entry()?.played)).not.toContain('one');
+    });
+
+    it("another episode's source isn't one this episode played, nor is a saved title's", () => {
+        const s = src('https://h/1', 'one.mkv');
+        expect(playedBefore(s, s, undefined)).toBeUndefined();
+        useVideoHistoryStore.getState().setSaved(key, 'Film', playerParams(film, undefined, s).addon, true);
+        expect(playedBefore(s, s, entry())).toBeUndefined();
     });
 });

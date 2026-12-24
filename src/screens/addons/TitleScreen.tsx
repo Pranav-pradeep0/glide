@@ -381,6 +381,7 @@ export default function TitleScreen({ navigation, route }: Props) {
         <View style={styles.sources}>
             <SourceList
                 meta={meta}
+                videoId={mainVideoId}
                 answers={sourceAnswers}
                 held={filmSources.held}
                 last={last}

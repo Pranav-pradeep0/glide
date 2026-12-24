@@ -27,7 +27,7 @@ interface VideoHistoryState {
     getVideoHistory: (videoPath: string, videoName?: string) => VideoHistoryEntry | null;
     getAllHistory: () => VideoHistoryEntry[];
     /** `link`: an app link's headers and secure flag, sent again when Recents reopens it; an addon play's title and video. */
-    incrementViewCount: (videoPath: string, videoName: string, contentUri?: string, fileSize?: number, link?: Pick<VideoHistoryEntry, 'headers' | 'secureUri' | 'addon'>) => void;
+    incrementViewCount: (videoPath: string, videoName: string, contentUri?: string, fileSize?: number, link?: Pick<VideoHistoryEntry, 'headers' | 'secureUri' | 'addon' | 'played'>) => void;
     updatePlaybackPosition: (videoPath: string, videoName: string, position: number, duration: number, audioTrack?: { id: number; formatId?: string; language?: string }, subtitleTrackIndex?: number, audioDelay?: number, subtitleDelay?: number, subtitleRatio?: number, brightness?: number, fileSize?: number, volumeLeveler?: boolean, videoEnhancement?: number, view?: Pick<VideoHistoryEntry, 'resizeMode' | 'playbackRate'>) => void;
     /** Play from start / mark (un)watched: the position only, leaving when it was watched alone. */
     setWatchedPosition: (videoPath: string, videoName: string, position: number, duration: number) => void;
@@ -54,6 +54,8 @@ interface VideoHistoryState {
  * are the user's list, not history: always kept and not counted.
  */
 const MAX_HISTORY_ENTRIES = 500;
+/** Sources remembered as played per title or episode. */
+const MAX_PLAYED = 30;
 
 export function prune(history: Map<string, VideoHistoryEntry>): VideoHistoryEntry[] {
     const all = Array.from(history.values());
@@ -235,6 +237,7 @@ export const useVideoHistoryStore = create<VideoHistoryState>((set, get) => ({
                     lastWatchedTime: Date.now(),
                     contentUri: contentUri || existing.contentUri,
                     ...link,
+                    played: link?.played ? [...new Set([...link.played, ...(existing.played ?? [])])].slice(0, MAX_PLAYED) : existing.played,
                     // Keep the best path: prefer file:// over content:// or http(s)://
                     videoPath: videoPath.startsWith('file://') || videoPath.startsWith('/')
                         ? videoPath

@@ -316,6 +316,8 @@ export interface VideoHistoryEntry {
     secureUri?: boolean;
     /** An addon play (`addon://` key): what to fetch sources for again; never the source's link (docs/addons.md 8.4). */
     addon?: AddonPlayContext;
+    /** The sources played for this title or episode, latest first, as [playedKey]s: marked in the sources list. */
+    played?: string[];
     /** "Save for later" on an addon title page: kept in Discover's Continue watching. */
     saved?: boolean;
 }

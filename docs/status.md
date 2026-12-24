@@ -107,6 +107,11 @@ Parts 1, 2, 3 and 5 are built and their code is reviewed (part 5's web page is o
    go into 4.0.0, and 4.0.0 is not released until they work (owner, 2026-12-23): the payments profile's name and
    bank account verified, the products made, and a real test purchase passed. Reviewed and merged into `main` 2026-12-23 (API level 52); next: `docs/after-addons.md` 3.4. Their row still hides
    when Play returns no products.
+   Tested 2026-12-24: all 10 purchase cases pass on the phone (`docs/after-addons.md` 3.4), so tips no longer hold up 4.0.0.
+   Also in 4.0.0, 2026-12-24 (API level 53): the moving dots on the phone's empty Discover, Telegram
+   sign-in, first Network visit and Send to TV, darker in the light theme; changing a sort no longer scrolls the list
+   (`STAY_PUT`); sources played before are marked in the sources list (`playedKey`, kept from this build on). Seen on the
+   phone; on the TV still to see: one dots page (the shader is shared) and the played mark with the remote.
 
 The release checklist is at the end of `docs/addons.md` §13. Still missing: the copyright contact in
 Settings › About. Production access, which this release waited for, is granted.
