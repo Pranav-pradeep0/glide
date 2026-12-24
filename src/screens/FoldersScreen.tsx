@@ -8,7 +8,7 @@ import Feather from '@react-native-vector-icons/feather';
 import { FlashList } from '@shopify/flash-list';
 import { SkeletonList } from '@/components/Skeleton';
 import { focusColors, IconButton, IconName, SortButton, Touchable } from '@/components/ui';
-import { EmptyState, ListHeader, SectionTitle, getRelativeTime, joinMeta, listContentStyle } from '@/components/VideoRow';
+import { EmptyState, ListHeader, SectionTitle, getRelativeTime, joinMeta, listContentStyle, STAY_PUT } from '@/components/VideoRow';
 import { MainTabParamList, RootStackParamList, VideoFolder } from '@/types';
 import { useTheme } from '@/hooks/useTheme';
 import { useAlbums } from '@/hooks/useMediaService';
@@ -331,6 +331,7 @@ export default function FoldersScreen() {
                 <FlashList
                     ref={flashListRef}
                     data={sortedAlbums}
+                    maintainVisibleContentPosition={STAY_PUT}
                     renderItem={renderAlbum}
                     ListHeaderComponent={header}
                     keyExtractor={(item: VideoFolder) => item.id || item.title}

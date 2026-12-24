@@ -10,7 +10,7 @@ import { usePermissionStore } from '@/store/permissionStore';
 import { PermissionGate } from '@/components/PermissionGate';
 import { TrackRow } from '@/components/TrackRow';
 import { TrackOptionsSheet } from '@/components/TrackOptionsSheet';
-import { EmptyState, getRelativeTime } from '@/components/VideoRow';
+import { EmptyState, getRelativeTime, STAY_PUT } from '@/components/VideoRow';
 import { SkeletonList } from '@/components/Skeleton';
 import { metrics } from '@/theme/theme';
 import { AudioTrack, RootStackParamList } from '@/types';
@@ -84,6 +84,7 @@ export function RecentMusicList() {
             <FlashList
                 ref={list}
                 data={recent}
+                maintainVisibleContentPosition={STAY_PUT}
                 keyExtractor={(item) => item.track.id}
                 renderItem={({ item }) => (
                     <TrackRow

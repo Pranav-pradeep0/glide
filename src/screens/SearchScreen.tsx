@@ -29,7 +29,7 @@ import { focusColors, IconButton } from '@/components/ui';
 import { IS_TV } from '@/utils/tv';
 import {
     EmptyState, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
-    deleteVideo, joinMeta, listContentStyle, shareVideo,
+    deleteVideo, joinMeta, listContentStyle, STAY_PUT, shareVideo,
 } from '@/components/VideoRow';
 import { NothingFound, RecentSearches } from '@/components/search/SearchParts';
 import { discoverShown } from '@/services/addons/discover';
@@ -230,6 +230,7 @@ export default function SearchScreen() {
             ) : (
                 <FlashList
                     data={results}
+                    maintainVisibleContentPosition={STAY_PUT}
                     renderItem={renderItem}
                     keyExtractor={(item: VideoFile) => item.path}
                     numColumns={grid ? 2 : 1}

@@ -377,6 +377,12 @@ export function VideoItemCell({ grid, children }: { grid: boolean; children: Rea
     );
 }
 
+/**
+ * For a FlashList whose rows can change order (sorting, newest first). By default FlashList follows the
+ * top row wherever it goes, so choosing a sort threw the page down the list.
+ */
+export const STAY_PUT = { disabled: true };
+
 /** FlashList contentContainerStyle for either view mode. */
 export const listContentStyle = (grid: boolean, bottom = 0) => ({
     paddingHorizontal: grid ? metrics.gutter - GRID_HALF_GAP : metrics.gutter - metrics.space.sm,

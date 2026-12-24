@@ -17,7 +17,7 @@ import { RecentMusicList } from '@/components/RecentMusicList';
 import { Pager } from '@/components/Pager';
 import {
     AmbientBackdrop, EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
-    deleteVideo, getRelativeTime, joinMeta, listContentStyle, progressOf, shareVideo,
+    deleteVideo, getRelativeTime, joinMeta, listContentStyle, STAY_PUT, progressOf, shareVideo,
 } from '@/components/VideoRow';
 import { leftLine, RecentsHero, TvRecents } from '@/components/RecentsHero';
 import { isAddonKey } from '@/services/addons/play';
@@ -223,6 +223,7 @@ export default function RecentsScreen() {
         <FlashList
             ref={listRef}
             data={data}
+            maintainVisibleContentPosition={STAY_PUT}
             renderItem={renderItem}
             keyExtractor={(item: VideoHistoryEntry | string) => (typeof item === 'string' ? `day:${item}` : item.videoPath)}
             getItemType={(item: VideoHistoryEntry | string) => (typeof item === 'string' ? 'day' : 'video')}

@@ -23,7 +23,7 @@ import { PermissionGate } from '@/components/PermissionGate';
 import { useTheme } from '@/hooks/useTheme';
 import { useAlbumArt } from '@/hooks/useAlbumArt';
 import { Button, Chip, IconButton, IconName, SortButton, Touchable } from '@/components/ui';
-import { EmptyState, ListHeader } from '@/components/VideoRow';
+import { EmptyState, ListHeader, STAY_PUT } from '@/components/VideoRow';
 import { TrackOptionsSheet } from '@/components/TrackOptionsSheet';
 import { TrackRow } from '@/components/TrackRow';
 import { metrics, type } from '@/theme/theme';
@@ -504,6 +504,7 @@ export default function MusicScreen() {
                     <FlashList
                         ref={(list) => { lists.current[page === 'folder' ? 'folders' : page] = list; }}
                         data={list}
+                        maintainVisibleContentPosition={STAY_PUT}
                         renderItem={renderTrackItem}
                         keyExtractor={(item) => item.id}
                         contentContainerStyle={listContent}
@@ -539,6 +540,7 @@ export default function MusicScreen() {
             <FlashList
                 ref={(list) => { lists.current.albums = list; }}
                 data={displayedAlbums}
+                maintainVisibleContentPosition={STAY_PUT}
                 renderItem={renderAlbumItem}
                 keyExtractor={(item) => item.id}
                 numColumns={2}
@@ -555,6 +557,7 @@ export default function MusicScreen() {
             <FlashList
                 ref={(list) => { lists.current.artists = list; }}
                 data={displayedArtists}
+                maintainVisibleContentPosition={STAY_PUT}
                 renderItem={renderArtistItem}
                 keyExtractor={(item) => item.id}
                 contentContainerStyle={listContent}
@@ -572,6 +575,7 @@ export default function MusicScreen() {
             <FlashList
                 ref={(list) => { lists.current.folders = list; }}
                 data={displayedFolders}
+                maintainVisibleContentPosition={STAY_PUT}
                 renderItem={renderFolderItem}
                 keyExtractor={(item) => item.path}
                 contentContainerStyle={listContent}

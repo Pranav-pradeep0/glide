@@ -17,7 +17,7 @@ import { SkeletonList } from '@/components/Skeleton';
 import { Button, IconButton, SortButton } from '@/components/ui';
 import {
     EmptyState, ListHeader, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
-    deleteVideo, joinMeta, listContentStyle, progressOf, shareVideo, timeLabel,
+    deleteVideo, joinMeta, listContentStyle, STAY_PUT, progressOf, shareVideo, timeLabel,
 } from '@/components/VideoRow';
 import { useVideoHistoryStore } from '@/store/videoHistoryStore';
 import { metrics, type } from '@/theme/theme';
@@ -167,6 +167,7 @@ export default function AlbumVideosScreen() {
             ) : (
                 <FlashList
                     data={videos}
+                    maintainVisibleContentPosition={STAY_PUT}
                     renderItem={renderItem}
                     keyExtractor={(item: VideoFile) => item.path}
                     numColumns={grid ? metrics.grid.columns : 1}
