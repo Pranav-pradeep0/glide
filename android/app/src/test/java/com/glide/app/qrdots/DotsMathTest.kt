@@ -44,4 +44,10 @@ class DotsMathTest {
         repeat(130) { t = DotsMath.storyTime(t, arrived = false, d = 0.1f, subjectFirst = true) }
         assertTrue("back at the start in one loop, was $t", t < 2.2f)
     }
+
+    @Test
+    fun `the vertex shader leaves the shared turns to the CPU, or an old TV's GPU shows no dots`() {
+        val trig = Regex("\\b(sin|cos)\\(").findAll(Shaders.VERTEX).count()
+        assertTrue("$trig sines and cosines a dot: 20 took it past the Mali-400's 512 instructions", trig <= 8)
+    }
 }

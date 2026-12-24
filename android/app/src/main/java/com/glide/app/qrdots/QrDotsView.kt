@@ -10,8 +10,10 @@ import com.facebook.react.uimanager.annotations.ReactProp
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Random
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * The dots of the QR code screens: a phone folds into the Glide plane, which becomes the thing being
@@ -127,6 +129,8 @@ class QrDotsView(context: ThemedReactContext) : DotsView(context) {
             loaded = key
         }
 
+        private fun turn(name: String, yaw: Float, pitch: Float) = gl.set(name, cos(yaw), sin(yaw), cos(pitch), sin(pitch))
+
         private fun draw(s: Scene, d: Float) {
             load(s.subject, s.light, s.subjectFirst)
             val w = s.width.toFloat()
@@ -178,9 +182,14 @@ class QrDotsView(context: ThemedReactContext) : DotsView(context) {
             gl.set("depth", if (s.light) 0.55f else 1f)
             // A dot's radius: 0.7 dp where the phone is 220 dp a unit, as on the TV's mock-up.
             gl.set("dotSize", (if (s.light) 0.95f else 0.7f) * density * (layout[if (s.subjectFirst) 5 else 3] / density / 220f).coerceIn(0.7f, 1.3f))
-            val (pose, posePhone) = if (s.subjectFirst) "poseFirst" to "pose" else "pose" to "poseFirst"
-            if (solid) gl.set(pose, 0.62f, 0.16f, 0.5f) else gl.set(pose, -0.3f, 0.14f, 0.13f)
-            gl.set(posePhone, -0.42f, 0.16f, 0.1f)
+            val sway = sin(story.clock * 0.7f)
+            val (subject, phone) = if (s.subjectFirst) "turnFirst" to "turnLast" else "turnLast" to "turnFirst"
+            if (solid) turn(subject, 0.62f + sway * 0.16f, 0.5f) else turn(subject, -0.3f + sway * 0.14f, 0.13f)
+            turn(phone, -0.42f + sway * 0.16f, 0.1f)
+            val fly = ((story.t - 2.6f) / 6.4f).coerceIn(0f, 1f)
+            turn("turnPlane", -0.28f + fly * 0.56f, 0.5f * sin(fly * 6.28f))
+            val climb = 0.12f + 0.1f * sin(story.clock * 1.1f)
+            gl.set("bank", cos(climb), sin(climb), -0.3f + 0.6f * fly, 0.06f * sin(story.clock * 1.6f))
             // The phone is under half as wide as the subjects, so a fold crosses it sooner.
             if (s.subjectFirst) gl.set("sweep", 0.38f, 1f) else gl.set("sweep", 1f, 0.38f)
             if (s.light) gl.set("ink", 17 / 255f, 17 / 255f, 19 / 255f) else gl.set("ink", 1f, 1f, 1f)
