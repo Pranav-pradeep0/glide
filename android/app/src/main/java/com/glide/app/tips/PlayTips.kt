@@ -3,6 +3,7 @@ package com.glide.app.tips
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.edit
@@ -79,7 +80,7 @@ private class PlayProduct(
 }
 
 /** Google Play. Every answer is handed over on the main thread; only answer codes are logged. */
-internal class PlayShop(context: Context, private val main: Handler) : TipShop {
+internal class PlayShop(private val context: Context, private val main: Handler) : TipShop {
     override var onPurchases: (TipAnswer, List<TipPurchase>) -> Unit = { _, _ -> }
 
     /** Connected once: from then on the library reconnects by itself, as part of each call. */
@@ -151,6 +152,8 @@ internal class PlayShop(context: Context, private val main: Handler) : TipShop {
 
     /** Opens Play's buy screen. The payment itself is reported to [onPurchases]. */
     fun launch(activity: Activity, product: TipProduct): TipAnswer {
+        // Without a network Play's screen says "Loading..." for good and reports nothing (seen 2026-12-24).
+        if (context.getSystemService(ConnectivityManager::class.java)?.activeNetwork == null) return TipAnswer.NETWORK
         if (product !is PlayProduct) return TipAnswer.BROKEN
         var answer = TipAnswer.BROKEN
         guarded("buy", {}) {

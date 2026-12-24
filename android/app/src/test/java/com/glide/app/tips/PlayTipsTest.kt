@@ -1,6 +1,8 @@
 package com.glide.app.tips
 
+import android.app.Activity
 import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import androidx.lifecycle.Lifecycle
@@ -14,6 +16,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -55,6 +58,16 @@ class PlayTipsTest {
         assertEquals(TipPurchase.State.PENDING, read(4).state)
         assertEquals(listOf("tip_small"), read(0).products)
         assertEquals("T", read(0).token)
+    }
+
+    @Test fun `no network - Play's screen is not opened`() {
+        val shop = PlayShop(context, Handler(Looper.getMainLooper()))
+        val activity = Robolectric.buildActivity(Activity::class.java).get()
+        val tip = TipProduct("tip_small", "₹49.00")
+        // Online it gets as far as refusing this stand-in product.
+        assertEquals(TipAnswer.BROKEN, shop.launch(activity, tip))
+        shadowOf(context.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(null)
+        assertEquals(TipAnswer.NETWORK, shop.launch(activity, tip))
     }
 
     /** The real library on a device without a Play Store, with the page opened and a tip pressed. */

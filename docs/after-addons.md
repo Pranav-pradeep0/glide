@@ -132,10 +132,27 @@ Play says no there, the row stays hidden, and a TV can be tried in the same roun
 
 Do the money and identity parts yourself; no agent needs those details.
 
+**Where it stands (2026-12-24).** Steps 1 to 9 are done: all ten cases pass on the owner's phone with 3.9.0 from Play, test
+cards only. India's prices are ₹49, ₹149 and ₹399: set them with the pencil on India's own row, as the bulk edit rounds them
+to ₹50, ₹150 and ₹400 ("Price Charming"). Glide's page can show old prices for a while after a change; Play's screen is right at once.
+- Case 6: open Glide within 3 minutes of the approval. The first try was opened too late, so Google refunded that test order.
+- Case 9: the page is right, but a tip pressed without a network opened Play's screen, which says "Loading..." for good and
+  reports nothing. Fixed after 3.9.0 (API level 53): Glide checks for a network first and says so itself.
+- Also changed after 3.9.0: Done clears the navigation bar, the message's icon is level with its text, and "You pay through Google
+  Play." is gone. These and the network check are not seen on a device yet: the next Play build shows them. A TV is not tried.
+
+Open: BillDesk's video KYC (Mon to Sat 9:30 to 18:00). Google's help says that only sales outside India wait for it, so it doesn't
+hold 4.0.0; if it isn't done by then, offer the tips in India only. The profile's name is approved. The terms for the 15% fee: not confirmed.
+
+3.9.0 was built without a tag or a push: `package.json` set to 3.9.0 (not committed), `./gradlew bundleRelease
+-PallowDebugSigning=true` with the local `.env` (same values as the 3.3.0 bundle), the debug signature removed from the bundle, then the
+owner signed it with `jarsigner` and `glide-upload.p12`. Its certificate is the one 3.3.0 was signed with. Addons are on in it: never promote it.
+
 1. Play Console: finish the **payments profile** (name, bank account), and PAN under its India tax info. Google
    asks for the profile before anything can be sold.
-2. After the tips branch is merged into `main`: a version with tips goes to **Internal testing**. The usual tag does
-   this (`android-ci.yml` uploads to the internal track). Use a number **below 4.0.0** and above 3.3.0, such as
+2. After the tips branch is merged into `main`: a version with tips goes to **Internal testing**. The usual tag
+   builds the signed bundle, and the owner uploads it by hand, as for every release so far: there is no
+   `PLAY_SERVICE_ACCOUNT_JSON` secret, so the job skips Play (the bundle is the run's `Glide-vX.Y.Z-aab` artifact). Use a number **below 4.0.0** and above 3.3.0, such as
    `3.9.0`: Play never takes the same number twice, so 4.0.0 stays free if a test finds a fault. A tag also makes
    a public GitHub Release. Google shows the products pages only after a version with billing is on a track.
 3. **Monetize with Play › Products › One-time products › Create one-time product**, three times:

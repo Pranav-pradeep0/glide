@@ -32,7 +32,7 @@ const TIPS: Record<string, { name: string; icon: IconName | string[] }> = {
     },
 };
 
-/** The line under the tips; without one, who takes the payment. */
+/** The line under the tips, once there is something to say. */
 const STATUS: Record<TipOutcome | 'pending', [IconName, string]> = {
     pending: ['clock', 'Waiting for your payment to go through. You can close this.'],
     cancelled: ['x', 'Payment cancelled.'],
@@ -105,7 +105,7 @@ export function SupportSheet({ visible, onClose }: { visible: boolean; onClose: 
                 </ListGroup>
                 <View style={styles.status} accessibilityLiveRegion="polite">
                     {icon && <Feather name={icon} size={16} color={colors.text} />}
-                    <Text style={[type.caption, styles.statusText, { color: line ? colors.text : colors.textSecondary }]}>{line ?? 'You pay through Google Play.'}</Text>
+                    {line && <Text style={[type.caption, styles.statusText, { color: colors.text }]}>{line}</Text>}
                 </View>
             </View>
         );
@@ -146,11 +146,12 @@ function Message({ icon, title, text, button, onPress }: { icon: IconName; title
 const styles = StyleSheet.create({
     scroll: { flexGrow: 0 },
     // As tall for the tips as for a message, so the sheet doesn't jump between them.
-    phone: { flexGrow: 1, minHeight: 300 },
+    // The sheet itself ends at the navigation bar: the padding keeps Done off it.
+    phone: { flexGrow: 1, minHeight: 300 + metrics.space.xl, paddingBottom: metrics.space.xl },
     tips: { gap: metrics.space.lg },
     bone: { width: 44, height: 12, borderRadius: 6 },
     // Two lines high from the start: a longer line moves nothing.
-    status: { flexDirection: 'row', alignItems: 'flex-start', gap: metrics.space.sm, minHeight: IS_TV ? 40 : 32, paddingHorizontal: metrics.space.xs },
+    status: { flexDirection: 'row', alignItems: 'center', gap: metrics.space.sm, minHeight: IS_TV ? 40 : 32, paddingHorizontal: metrics.space.xs },
     statusText: { flexShrink: 1 },
     message: IS_TV
         ? { flex: 1, justifyContent: 'center', alignItems: 'flex-start', gap: metrics.space.md, paddingHorizontal: metrics.space.xl, paddingBottom: 40 }
