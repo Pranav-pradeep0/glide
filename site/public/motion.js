@@ -212,7 +212,7 @@
             float toPlane = move(t, 2.2, .5 - phone.x), toTv = move(t, 7., .5 - plane.x * .5), toPhone = move(t, 11.4, .5 - tv.x * .38);
             float sway = sin(clock * .7);
 
-            vec3 a = turn(phone.xyz, .42 + sway * .16, .1);
+            vec3 a = turn(phone.xyz, -.42 + sway * .16, .1);
             float fly = clamp((t - 2.6) / 6.4, 0., 1.);
             vec3 b = plane.xyz * .92;
             float glow = plane.w;
@@ -221,10 +221,10 @@
                 b = vec3(-.72 - back * 2.4, (floor(rnd.w * 9.) / 8. - .5) * (.42 + back * .5) + sin(back * 5. - clock * 2.) * .05, (floor(rnd.w * 9.) / 8. - .5) * .3);
                 glow = .7 * (1. - back) * smoothstep(0., .1, back);
             }
-            b = turn(b, .28 - fly * .56, .5 * sin(fly * 6.28));
+            b = turn(b, -.28 + fly * .56, .5 * sin(fly * 6.28));
             float up = .12 + .1 * sin(clock * 1.1);
             b.xy = mat2(cos(up), sin(up), -sin(up), cos(up)) * b.xy + vec2(mix(-.3, .3, fly), .06 * sin(clock * 1.6));
-            vec3 c = turn(tv.xyz, .3 + sway * .14, .13);
+            vec3 c = turn(tv.xyz, -.3 + sway * .14, .13);
 
             // Each shape about its own middle and sized to fill the same square: half its longer side is 1.14,
             // as the plane's. Measured as for the app's dots (qrdots/DotsMath.kt).
