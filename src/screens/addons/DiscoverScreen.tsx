@@ -1,7 +1,7 @@
 // Discover (docs/addons.md S4, S8): rows from the user's addons, type chips, search, See all. On TV
 // the focused poster's details sit above the rows.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -12,6 +12,7 @@ import { useHeldHistory } from '@/hooks/useHeldHistory';
 import { useTabScrollToTop } from '@/hooks/useTabScrollToTop';
 import { Button, IconButton } from '@/components/ui';
 import Feather from '@react-native-vector-icons/feather';
+import { QrDots } from '@/components/QrDots';
 import { EmptyState, ListHeader, joinMeta, progressOf, timeLabel } from '@/components/VideoRow';
 import { DiscoverHero, FEATURED, HERO_RATIO, TvDiscoverHero, STILL_TOP, TvSelectedTop, selectedOf, type TvSelected } from '@/components/addons/DiscoverHero';
 import { ContinueSections, TvRowBox, type ContinueItem } from '@/components/ContinueRow';
@@ -302,17 +303,35 @@ export default function DiscoverScreen() {
     );
 
     // No addons yet (board 3 tv/phone-firstrun): one screen, one main button.
+    if (active && active.length === 0 && !IS_TV) {
+        return (
+            <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
+                <ListHeader title="Discover" />
+                <ScrollView contentContainerStyle={styles.firstPage} showsVerticalScrollIndicator={false}>
+                    <View style={styles.firstArt}>
+                        <QrDots subject="parcel" subjectFirst style={styles.firstDots} />
+                    </View>
+                    <Text style={[styles.firstTitle, { color: colors.text }]} accessibilityRole="header">Discover films and shows</Text>
+                    <Text style={[type.body, { color: colors.textSecondary }]}>Add addons to browse and play films, shows and subtitles from services you choose.</Text>
+                    <Text style={[type.caption, { color: colors.textTertiary }]}>You can hide Discover in Settings › Addons.</Text>
+                    <View style={styles.firstButtons}>
+                        <Button label="Learn more" size="lg" style={styles.firstButton} onPress={() => navigation.navigate('Addons')} />
+                        <Button label="Add addon" variant="primary" size="lg" style={styles.firstButton} onPress={() => navigation.navigate('Addons', { add: true })} />
+                    </View>
+                </ScrollView>
+            </View>
+        );
+    }
     if (active && active.length === 0) {
         return (
             <View style={[styles.flex, { backgroundColor: colors.background, paddingTop: insets.top }]}>
-                {!IS_TV && <ListHeader title="Discover" />}
                 <View style={styles.firstRun}>
                     <Feather name="compass" size={40} color={colors.textSecondary} />
-                    <Text style={[styles.firstTitle, { color: colors.text }]} accessibilityRole="header">Discover films and shows</Text>
+                    <Text style={[styles.firstTitle, styles.firstTitleTv, { color: colors.text }]} accessibilityRole="header">Discover films and shows</Text>
                     <Text style={[type.body, styles.center, { color: colors.textSecondary }]}>Add addons to browse and play films, shows and subtitles from services you choose.</Text>
-                    <View style={IS_TV ? styles.firstButtonsTv : styles.firstButtons}>
-                        <Button label="Add addon" variant="primary" size="lg" block={!IS_TV} preferFocus onPress={() => navigation.navigate('Addons', { add: true })} />
-                        <Button label="Learn more" variant={IS_TV ? 'secondary' : 'ghost'} size="lg" block={!IS_TV} onPress={() => navigation.navigate('Addons')} />
+                    <View style={styles.firstButtonsTv}>
+                        <Button label="Add addon" variant="primary" size="lg" preferFocus onPress={() => navigation.navigate('Addons', { add: true })} />
+                        <Button label="Learn more" size="lg" onPress={() => navigation.navigate('Addons')} />
                     </View>
                     <Text style={[type.caption, styles.center, styles.firstNote, { color: colors.textTertiary }]}>You can hide Discover in Settings › Addons.</Text>
                 </View>
@@ -458,11 +477,17 @@ const styles = StyleSheet.create({
     divider: { width: 1, height: 22, alignSelf: 'center', marginHorizontal: 4 },
     flex: { flex: 1 },
     center: { textAlign: 'center' },
-    firstRun: { flex: IS_TV ? 1 : undefined, marginTop: IS_TV ? 0 : 120, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: IS_TV ? 120 : 32 },
-    firstTitle: { ...(IS_TV ? type.title : { fontSize: 22, lineHeight: 28 }), fontWeight: '700', marginTop: 8, textAlign: 'center' },
-    firstButtons: { alignSelf: 'stretch', gap: 8, marginTop: 16 },
+    firstRun: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10, paddingHorizontal: 120 },
+    firstTitle: { ...(IS_TV ? type.title : { fontSize: 22, lineHeight: 28 }), fontWeight: '700' },
+    firstTitleTv: { marginTop: 8, textAlign: 'center' },
+    // Phone: words and buttons near the bottom, clear of the tab bar; the dots take what is left.
+    firstPage: { flexGrow: 1, gap: 8, paddingHorizontal: 24, paddingBottom: 48 },
+    firstArt: { flexGrow: 1, minHeight: 180, justifyContent: 'center', marginHorizontal: -24, marginBottom: 16 },
+    firstDots: { flexGrow: 1, maxHeight: 320 },
+    firstButtons: { flexDirection: 'row', gap: 10, marginTop: 12 },
+    firstButton: { flex: 1 },
     firstButtonsTv: { flexDirection: 'row', gap: 8, marginTop: 16 },
-    firstNote: { marginTop: IS_TV ? 20 : 16 },
+    firstNote: { marginTop: 20 },
     top: { gap: IS_TV ? 20 : metrics.space.md, paddingBottom: IS_TV ? 12 : metrics.space.lg },
     // TV: the featured picture starts at the very top.
     list: { paddingBottom: metrics.space.xxl + metrics.overscanY },

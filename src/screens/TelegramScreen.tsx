@@ -19,7 +19,7 @@ import { Button, focusColors, IconButton, QrCode, showDialog, Touchable } from '
 import { QrDots } from '@/components/QrDots';
 import {
     EmptyState, ListHeader, SectionTitle, VideoCard, VideoItemCell, VideoItemComponent, VideoRow,
-    joinMeta, listContentStyle, prettyTitle, progressOf, timeLabel,
+    joinMeta, listContentStyle, STAY_PUT, prettyTitle, progressOf, timeLabel,
 } from '@/components/VideoRow';
 import { ContinueRow, type ContinueItem } from '@/components/ContinueRow';
 import { VideoOptionsBottomSheet } from '@/components/VideoOptionsBottomSheet';
@@ -141,7 +141,7 @@ function SignIn({ auth, wantPhone, setWantPhone }: {
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    // The badge makes way for the field and its button while the keyboard is up.
+    // The dots make way for the field and its button while the keyboard is up.
     const [typing, setTyping] = useState(false);
     useEffect(() => {
         const shown = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
@@ -197,8 +197,13 @@ function SignIn({ auth, wantPhone, setWantPhone }: {
         case 'phone':
             if (wantPhone) {
                 lead = 'Use the phone number of your Telegram account.';
-                prompt = field({ label: 'Phone number, with country code', keyboardType: 'phone-pad', placeholder: '+91 98765 43210', autoComplete: 'tel' });
-                actions = <>{next}{other('Use QR code instead', () => setWantPhone(false))}</>;
+                prompt = field({ label: 'Phone number, with country code', keyboardType: 'phone-pad', placeholder: '+91 98765 43210', autoComplete: 'tel', autoFocus: IS_TV });
+                actions = IS_TV ? <>{next}{other('Use QR code instead', () => setWantPhone(false))}</> : (
+                    <View style={styles.pair}>
+                        <Button label="Use QR code instead" size="lg" style={styles.pairButton} onPress={() => setWantPhone(false)} />
+                        <Button label="Next" variant="primary" size="lg" style={styles.pairButton} loading={busy} disabled={!text.trim()} onPress={submit} />
+                    </View>
+                );
             } else {
                 lead = 'Scan a QR code with Telegram on your phone. No typing needed.';
                 prompt = busy ? <Loader fullScreen={false} /> : errorLine;
@@ -242,19 +247,22 @@ function SignIn({ auth, wantPhone, setWantPhone }: {
 
     // TV: left-aligned beside the dots (and the code), laid out to the design.
     const side = IS_TV && (auth.state === 'qr' || auth.state === 'phone' || auth.state === 'password');
+    // Phones: only the page with the code is centred, under it.
+    const phoneQr = !IS_TV && auth.state === 'qr';
+    const centred = !side && (IS_TV || phoneQr);
     const intro = <>
-        <Text style={[type.title, !side && styles.center, { color: colors.text }]} accessibilityRole="header">{title}</Text>
-        {!!lead && <Text style={[type.body, !side && styles.center, { color: colors.textSecondary }]}>{lead}</Text>}
+        <Text style={[type.title, centred && styles.center, { color: colors.text }]} accessibilityRole="header">{title}</Text>
+        {!!lead && <Text style={[type.body, centred && styles.center, { color: colors.textSecondary }]}>{lead}</Text>}
     </>;
     // Telegram API Terms 2.2: an unofficial app must say so in its intro (docs/after-addons.md 2).
     const unofficial = (
-        <Text style={[type.caption, !side && styles.center, { color: colors.textTertiary }]}>
+        <Text style={[type.caption, centred && styles.center, { color: colors.textTertiary }]}>
             Glide isn't an official Telegram app. It only shows the videos in your chats. You can't send messages or share media from it.
         </Text>
     );
     // Where the login goes and how to undo it, said plainly. TV has no browser for the policy.
     const footer = (
-        <Text style={[type.caption, !side && styles.center, { color: colors.textTertiary }]}>
+        <Text style={[type.caption, centred && styles.center, { color: colors.textTertiary }]}>
             Glide connects straight to Telegram, so your login and messages never pass through us. Signing out removes your account and downloads from this {IS_TV ? 'TV' : 'phone'}.
             {!IS_TV && <>
                 {' '}
@@ -289,8 +297,19 @@ function SignIn({ auth, wantPhone, setWantPhone }: {
             </View>
         );
     }
-    // Phones: one column near the top, as Telegram lays it out: badge, heading, field, buttons, note.
-    const phoneQr = auth.state === 'qr';
+    // Phones: the dots take what the step leaves, then heading, field, buttons, notes, on one left edge.
+    if (!IS_TV && !phoneQr) {
+        return (
+            <View style={styles.phoneStep}>
+                {!typing && <QrDots subject="chat" subjectFirst style={styles.phoneDots} />}
+                {intro}
+                {prompt}
+                <View style={styles.signInActions}>{actions}</View>
+                <View style={styles.phoneNotes}>{unofficial}{footer}</View>
+            </View>
+        );
+    }
+    // The page with the code, and TV's steps without dots: one centred column.
     return (
         <View style={[styles.signIn, phoneQr && styles.signInQr]}>
             {auth.state === 'qr' ? <>
@@ -579,6 +598,7 @@ function ChatsPage({ tab, recent, version, onScreen, focusFirst }: {
         <>
         <FlashList
             data={shown}
+            maintainVisibleContentPosition={STAY_PUT}
             renderItem={renderChat}
             keyExtractor={(c: TgChat) => String(c.id)}
             ListHeaderComponent={header || null}
@@ -810,6 +830,13 @@ const styles = StyleSheet.create({
     chatsTop: { marginHorizontal: metrics.space.sm - metrics.gutter },
     signInScroll: { flexGrow: 1, paddingHorizontal: metrics.gutter, paddingTop: metrics.space.lg, paddingBottom: metrics.space.xl },
     signIn: { width: '100%', maxWidth: 400, alignSelf: 'center', paddingTop: metrics.space.xxl },
+    phoneStep: { flexGrow: 1, width: '100%', maxWidth: 440, alignSelf: 'center', gap: metrics.space.sm, paddingHorizontal: metrics.space.sm },
+    // Edge to edge, so the plane's wake runs off the side.
+    phoneDots: { flexGrow: 1, minHeight: 160, maxHeight: 340, marginHorizontal: -metrics.gutter - metrics.space.sm },
+    phoneNotes: { gap: metrics.space.sm, marginTop: metrics.space.lg },
+    // Wraps to two lines when large text needs the room.
+    pair: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+    pairButton: { flexGrow: 1 },
     signInHeading: { gap: metrics.space.sm, paddingHorizontal: metrics.space.sm },
     signInActions: { gap: metrics.space.xs, marginTop: metrics.space.lg },
     signInNote: { marginTop: metrics.space.xl, paddingHorizontal: metrics.space.lg },

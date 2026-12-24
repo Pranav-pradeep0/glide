@@ -13,6 +13,9 @@ object DotsMath {
     const val HOLD = 10.4f // the subject, whole
     const val STILL = 5.6f // the whole plane, for calm motion
 
+    private const val REST = 2.2f // the first shape is whole until here
+    private const val REST_PACE = 0.38f // a story that starts on the subject rests there for about 6 s
+
     val SUBJECTS = listOf("tv", "chat", "parcel", "server")
 
     private val PHONE = floatArrayOf(0.48f, 1.105f, 0.03f, -0.065f)
@@ -30,28 +33,33 @@ object DotsMath {
         else -> floatArrayOf(1.32f, 0.945f, 0.08f, -0.055f)
     }
 
-    /** The middles of the phone, the plane and [subject]: x, y, x, y, x, y. */
-    fun middles(subject: String): FloatArray =
-        listOf(PHONE, PLANE, reach(subject)).flatMap { listOf(it[2], it[3]) }.toFloatArray()
+    /** The shapes' reach in story order: phone, plane, [subject], or the other way round. */
+    private fun reaches(subject: String, subjectFirst: Boolean) =
+        listOf(PHONE, PLANE, reach(subject)).let { if (subjectFirst) it.reversed() else it }
+
+    /** The middles of the shapes in story order: x, y, x, y, x, y. */
+    fun middles(subject: String, subjectFirst: Boolean = false): FloatArray =
+        reaches(subject, subjectFirst).flatMap { listOf(it[2], it[3]) }.toFloatArray()
 
     /**
      * The layout in a [w] x [h] view whose left [inset] stays clear: centre x, centre y, the clear
      * edge, then the size of one shape unit for each stage. Every shape fits the same square, [pad]
      * inside the free room, where the edge's fade does not reach it. Same unit throughout.
      */
-    fun layout(subject: String, w: Float, h: Float, inset: Float, pad: Float): FloatArray {
+    fun layout(subject: String, w: Float, h: Float, inset: Float, pad: Float, subjectFirst: Boolean = false): FloatArray {
         val left = inset.coerceIn(0f, w)
         val room = min(w - left, h)
         val side = room - 2 * min(pad, 0.08f * room)
         val out = floatArrayOf((left + w) / 2, h / 2, left, 0f, 0f, 0f)
-        listOf(PHONE, PLANE, reach(subject)).forEachIndexed { i, r -> out[3 + i] = side / 2 / max(r[0], r[1]) }
+        reaches(subject, subjectFirst).forEachIndexed { i, r -> out[3 + i] = side / 2 / max(r[0], r[1]) }
         return out
     }
 
     /** The place in the story [d] seconds after [t]. Arrived, it runs to [HOLD] and stays. */
-    fun storyTime(t: Float, arrived: Boolean, d: Float): Float = when {
+    fun storyTime(t: Float, arrived: Boolean, d: Float, subjectFirst: Boolean = false): Float = when {
+        subjectFirst -> (t + d * if (t < REST) REST_PACE else 1f) % LOOP
         !arrived -> (t + d) % LOOP
-        t < HOLD -> min(HOLD, max(t, 2.2f) + d * 2.6f) // before 2.2 s it is all phone anyway
+        t < HOLD -> min(HOLD, max(t, REST) + d * 2.6f) // before 2.2 s it is all phone anyway
         else -> max(HOLD, t - d * 2.6f)
     }
 

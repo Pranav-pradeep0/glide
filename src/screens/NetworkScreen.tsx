@@ -3,7 +3,7 @@
 // Network shares (docs/network-shares.md): servers found on the network, sign in, pick a share,
 // browse its folders with the library's rows, cards and thumbnails, and play a file.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TextInputProps, type TextInputInstance, View } from 'react-native';
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, Text, TextInput, TextInputProps, type TextInputInstance, useWindowDimensions, View } from 'react-native';
 import { NativeStackNavigationProp, NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -31,7 +31,9 @@ export default function NetworkScreen() {
     const { colors } = useTheme();
     const insets = useSafeAreaInsets();
     const navigation = useNavigation<Nav>();
-    const [servers, setServers] = useState<SmbServer[]>([]);
+    // Smaller on a short screen, so the computers found stay in view.
+    const dotsHeight = Math.min(232, useWindowDimensions().height * 0.29);
+    const [servers, setServers] = useState<SmbServer[]>(() => SmbService.servers());
     const [found, setFound] = useState<SmbHost[] | null>(null);
     const [denied, setDenied] = useState(false);
     // The sheet's server, `host: ''` for "Add by IP". Kept while it closes so it doesn't blank mid-slide.
@@ -70,7 +72,10 @@ export default function NetworkScreen() {
             ) : (
                 <ScrollView contentContainerStyle={[styles.content, IS_TV && styles.contentTv]}>
                     {/* First visit: what this is, before any list. Later it's behind the info button, shown only then. */}
-                    {servers.length === 0 && <Card style={styles.intro}><HowItWorks /></Card>}
+                    {servers.length === 0 && (IS_TV ? <Card style={styles.intro}><HowItWorks /></Card> : <>
+                        <QrDots subject="server" subjectFirst style={[styles.phoneDots, { height: dotsHeight }]} />
+                        <View style={styles.phoneIntro}><WhatItIs big /></View>
+                    </>)}
                     {servers.length > 0 && <>
                         <SectionLabel title="Saved" />
                         <ListGroup>
@@ -113,6 +118,8 @@ export default function NetworkScreen() {
                             onPress={() => signIn({ host: '', name: null })}
                         />
                     </ListGroup>
+                    {/* The computers come first on a phone: picking one is the next tap. */}
+                    {servers.length === 0 && !IS_TV && <View style={styles.phoneSteps}><HowToShare /></View>}
                 </ScrollView>
             )}
             <Sheet visible={help} onClose={() => setHelp(false)} title="Network shares">
@@ -131,6 +138,23 @@ export default function NetworkScreen() {
 
 /** What network shares are for and how to set one up, in the user's words. */
 function HowItWorks() {
+    return <View style={styles.help}><WhatItIs /><HowToShare /></View>;
+}
+
+function WhatItIs({ big }: { big?: boolean }) {
+    const { colors } = useTheme();
+    return (
+        <>
+            <Text style={[big ? styles.bigTitle : type.row, { color: colors.text }]} accessibilityRole="header">Watch the videos on your computer</Text>
+            <Text style={[type.body, { color: colors.textSecondary }]}>
+                Play films kept on your PC or NAS straight from here, over your Wi-Fi. Nothing is copied, so they
+                take no space on this {IS_TV ? 'TV' : 'phone'}, and your whole collection stays in one place for every device.
+            </Text>
+        </>
+    );
+}
+
+function HowToShare() {
     const { colors } = useTheme();
     const steps = [
         'On your computer, share the folder with your videos (on Windows: right-click it → Properties → Sharing).',
@@ -138,12 +162,7 @@ function HowItWorks() {
         'Sign in with your Windows username and password, then choose the folder.',
     ];
     return (
-        <View style={styles.help}>
-            <Text style={[type.row, { color: colors.text }]}>Watch the videos on your computer</Text>
-            <Text style={[type.body, { color: colors.textSecondary }]}>
-                Play films kept on your PC or NAS straight from here, over your Wi-Fi. Nothing is copied, so they
-                take no space on this {IS_TV ? 'TV' : 'phone'}, and your whole collection stays in one place for every device.
-            </Text>
+        <>
             {steps.map((step, i) => (
                 <View key={i} style={styles.step}>
                     <Text style={[type.row, styles.stepNumber, { color: colors.primary }]}>{i + 1}</Text>
@@ -153,7 +172,7 @@ function HowItWorks() {
             <Text style={[type.caption, { color: colors.textSecondary }]}>
                 Your computer needs to be on and on the same Wi-Fi. Your password is kept encrypted on this device.
             </Text>
-        </View>
+        </>
     );
 }
 
@@ -473,6 +492,11 @@ const styles = StyleSheet.create({
     folders: { marginHorizontal: metrics.space.sm, marginBottom: metrics.space.md },
     foldersGrid: { marginHorizontal: metrics.grid.halfGap },
     help: { gap: metrics.space.md },
+    // Edge to edge, so the plane's wake runs off the side.
+    phoneDots: { marginHorizontal: -metrics.gutter },
+    phoneIntro: { gap: metrics.space.sm, marginTop: metrics.space.sm, paddingHorizontal: metrics.space.xs },
+    phoneSteps: { gap: metrics.space.md, marginTop: metrics.space.xl, paddingHorizontal: metrics.space.xs },
+    bigTitle: { fontSize: 20, lineHeight: 26, fontWeight: '700' },
     step: { flexDirection: 'row', gap: metrics.space.md },
     stepNumber: { width: 16 },
     stepText: { flex: 1 },

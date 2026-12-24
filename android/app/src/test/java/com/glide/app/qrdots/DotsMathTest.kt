@@ -30,4 +30,18 @@ class DotsMathTest {
         repeat(200) { t = DotsMath.storyTime(t, arrived = true, d = 0.033f) }
         assertEquals(DotsMath.HOLD, t, 0.001f)
     }
+
+    @Test
+    fun `a story that starts on the subject rests there, then runs the other way round`() {
+        val there = DotsMath.layout("parcel", 361f, 320f, 0f, 16f)
+        val back = DotsMath.layout("parcel", 361f, 320f, 0f, 16f, subjectFirst = true)
+        assertEquals(there[5], back[3], 0.001f)
+        assertEquals(there[3], back[5], 0.001f)
+        assertEquals(DotsMath.middles("parcel").toList().chunked(2).reversed(), DotsMath.middles("parcel", true).toList().chunked(2))
+        var t = 0f
+        repeat(50) { t = DotsMath.storyTime(t, arrived = false, d = 0.1f, subjectFirst = true) }
+        assertTrue("still whole after 5 s", t < 2.2f)
+        repeat(130) { t = DotsMath.storyTime(t, arrived = false, d = 0.1f, subjectFirst = true) }
+        assertTrue("back at the start in one loop, was $t", t < 2.2f)
+    }
 }

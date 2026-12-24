@@ -5,6 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Button, ListGroup, ListRow, Sheet } from '@/components/ui';
 import { Steps } from '@/components/addons/AddAddonSheet';
+import { QrDots } from '@/components/QrDots';
 import { metrics } from '@/theme/theme';
 import type { RootStackParamList } from '@/types';
 import { IS_TV } from '@/utils/tv';
@@ -30,6 +31,7 @@ export function SyncSettings() {
             ) : (
                 <Sheet visible={open} onClose={close} title="Send to TV">
                     <ScrollView contentContainerStyle={styles.how}>
+                        <QrDots subject="tv" style={styles.dots} />
                         <Steps steps={[
                             'In Glide on the TV, open Settings › Sync, then Sync from device.',
                             "Scan the code on the TV with this phone's camera.",
@@ -45,4 +47,6 @@ export function SyncSettings() {
 
 const styles = StyleSheet.create({
     how: { paddingHorizontal: metrics.space.lg, paddingBottom: metrics.space.sm, gap: metrics.space.xl },
+    // Edge to edge, so the plane's wake runs off the side.
+    dots: { height: 250, marginHorizontal: -metrics.space.lg, marginBottom: -metrics.space.md },
 });

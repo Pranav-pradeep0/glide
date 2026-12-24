@@ -2,14 +2,15 @@ package com.glide.app.qrdots
 
 /**
  * The shader of site/public/motion.js, with the turns, story and fades of the approved QR screen
- * mock-up. Positions are worked out in view pixels, y up until the last line.
+ * mock-up. "phone" is the first shape: the subject itself when the story starts there. Positions are worked out in view pixels, y up until the last line.
  */
 internal object Shaders {
     const val VERTEX = """
 attribute vec4 phone, plane, subject, rnd;
-uniform float t, clock, opened, dotSize, clear;  // clear: the left edge the dots fade out before
+uniform float t, clock, opened, dotSize, clear, depth;  // clear: the left edge the dots fade out before; depth: under 1 darkens the midtones
 uniform vec2 size, centre, soft;             // soft: the fade at an edge, and at the left of the plane's wake
-uniform vec3 unit, pose;                     // pose: the subject's yaw, sway and pitch
+uniform vec3 unit, pose, poseFirst;          // pose: the last shape's yaw, sway and pitch; poseFirst: the first's
+uniform vec2 sweep;                          // how far across the first and the last shape a fold runs
 uniform vec3 midX, midY;                     // the middle of the phone, the plane and the subject
 varying float light, radius;
 
@@ -22,11 +23,11 @@ vec3 turn(vec3 p, float yaw, float pitch) {
 
 void main() {
     vec4 p0 = phone / 16384., q = plane / 16384., s = subject / 16384.;
-    float k1 = move(2.2, .5 - p0.x), k2 = move(7., .5 - q.x * .5), k3 = move(11.4, .5 - s.x * .38);
+    float k1 = move(2.2, .5 - p0.x * sweep.x), k2 = move(7., .5 - q.x * .5), k3 = move(11.4, .5 - s.x * sweep.y);
     float wp = (1. - k1) * (1. - k2) * (1. - k3) + k3, wf = k1 * (1. - k2) * (1. - k3), ws = k2 * (1. - k3);
     float sway = sin(clock * .7), fly = clamp((t - 2.6) / 6.4, 0., 1.);
 
-    vec3 a = turn(p0.xyz, -.42 + sway * .16, .1);
+    vec3 a = turn(p0.xyz, poseFirst.x + sway * poseFirst.y, poseFirst.z);
     vec3 b = q.xyz * .92;
     float glow = q.w;
     if (rnd.y > .84) {                       // the wake behind the plane
@@ -59,7 +60,7 @@ void main() {
     l *= clamp((at.x - clear) / mix(soft.x, soft.y, wf), 0., 1.) * clamp((size.x - at.x) / soft.x, 0., 1.)
         * clamp(at.y / soft.x, 0., 1.) * clamp((size.y - at.y) / soft.x, 0., 1.);
 
-    light = min(1., l * (.86 + .3 * rnd.w));
+    light = min(1., pow(max(l, 0.), depth) * (.86 + .3 * rnd.w));
     radius = dotSize * lens * (.86 + .28 * rnd.w);
     gl_PointSize = 2. * radius + 1.;
     gl_Position = light < .012 ? vec4(2., 2., 0., 1.) : vec4(at / size * vec2(2., -2.) + vec2(-1., 1.), 0., 1.);

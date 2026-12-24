@@ -23,6 +23,7 @@ class QrDotsView(context: ThemedReactContext) : DotsView(context) {
     data class Scene(
         val subject: String = "tv",
         val arrived: Boolean = false,
+        val subjectFirst: Boolean = false, // starts and rests on the subject; never arrives
         val inset: Float = 0f, // dp
         val light: Boolean = false,
         val calm: Boolean = false,
@@ -100,15 +101,16 @@ class QrDotsView(context: ThemedReactContext) : DotsView(context) {
             return !s.calm || resized
         }
 
-        /** The points of the phone, the plane and [subject], in the dark theme's tones or the light one's. */
-        private fun load(subject: String, light: Boolean) {
-            val key = "$subject$light"
+        /** The points of the three shapes in story order, in the dark theme's tones or the light one's. */
+        private fun load(subject: String, light: Boolean, subjectFirst: Boolean) {
+            val key = "$subject$light$subjectFirst"
             if (key == loaded) return
             val file = assets.open(ASSET).use { it.readBytes() }
             val shape = DotsMath.COUNT * POINT
             check(file.size == 2 * DotsMath.SHAPES * shape) { "$ASSET is ${file.size} bytes" }
             val theme = (if (light) DotsMath.SHAPES else 0) * shape
             val starts = intArrayOf(theme, theme + shape, theme + (2 + DotsMath.SUBJECTS.indexOf(subject).coerceAtLeast(0)) * shape)
+            if (subjectFirst) starts.reverse()
 
             val points = ByteBuffer.allocateDirect(DotsMath.COUNT * STRIDE).order(ByteOrder.nativeOrder())
             val source = ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN)
@@ -126,10 +128,10 @@ class QrDotsView(context: ThemedReactContext) : DotsView(context) {
         }
 
         private fun draw(s: Scene, d: Float) {
-            load(s.subject, s.light)
+            load(s.subject, s.light, s.subjectFirst)
             val w = s.width.toFloat()
             val h = s.height.toFloat()
-            val target = DotsMath.layout(s.subject, w, h, if (s.arrived) 0f else s.inset * density, 16 * density)
+            val target = DotsMath.layout(s.subject, w, h, if (s.arrived) 0f else s.inset * density, 16 * density, s.subjectFirst)
             var layout = story.layout
             if (layout == null || s.calm) {
                 layout = target
@@ -149,11 +151,11 @@ class QrDotsView(context: ThemedReactContext) : DotsView(context) {
             story.height = s.height
 
             if (s.calm) {
-                story.t = DotsMath.STILL
+                story.t = if (s.subjectFirst) 0f else DotsMath.STILL
                 story.clock = 1.2f
                 story.opened = 9f
             } else {
-                story.t = DotsMath.storyTime(story.t, s.arrived, d)
+                story.t = DotsMath.storyTime(story.t, s.arrived, d, s.subjectFirst)
                 story.clock += d
                 story.opened += d
             }
@@ -169,12 +171,18 @@ class QrDotsView(context: ThemedReactContext) : DotsView(context) {
             gl.set("clear", left)
             gl.set("soft", narrow, max(narrow, 46 * density))
             gl.set("unit", layout[3], layout[4], layout[5])
-            val m = DotsMath.middles(s.subject)
+            val m = DotsMath.middles(s.subject, s.subjectFirst)
             gl.set("midX", m[0], m[2], m[4])
             gl.set("midY", m[1], m[3], m[5])
+            // Dark ink on a pale page reads fainter than light on black: larger, darker dots there.
+            gl.set("depth", if (s.light) 0.55f else 1f)
             // A dot's radius: 0.7 dp where the phone is 220 dp a unit, as on the TV's mock-up.
-            gl.set("dotSize", 0.7f * density * (layout[3] / density / 220f).coerceIn(0.7f, 1.3f))
-            if (solid) gl.set("pose", 0.62f, 0.16f, 0.5f) else gl.set("pose", -0.3f, 0.14f, 0.13f)
+            gl.set("dotSize", (if (s.light) 0.95f else 0.7f) * density * (layout[if (s.subjectFirst) 5 else 3] / density / 220f).coerceIn(0.7f, 1.3f))
+            val (pose, posePhone) = if (s.subjectFirst) "poseFirst" to "pose" else "pose" to "poseFirst"
+            if (solid) gl.set(pose, 0.62f, 0.16f, 0.5f) else gl.set(pose, -0.3f, 0.14f, 0.13f)
+            gl.set(posePhone, -0.42f, 0.16f, 0.1f)
+            // The phone is under half as wide as the subjects, so a fold crosses it sooner.
+            if (s.subjectFirst) gl.set("sweep", 0.38f, 1f) else gl.set("sweep", 1f, 0.38f)
             if (s.light) gl.set("ink", 17 / 255f, 17 / 255f, 19 / 255f) else gl.set("ink", 1f, 1f, 1f)
             gl.clear(s.width, s.height)
             gl.draw(GLES20.GL_POINTS, 0, DotsMath.COUNT)
@@ -199,6 +207,9 @@ class QrDotsView(context: ThemedReactContext) : DotsView(context) {
 
         @ReactProp(name = "arrived")
         fun setArrived(view: QrDotsView, value: Boolean) = view.update(view.scene.copy(arrived = value))
+
+        @ReactProp(name = "subjectFirst")
+        fun setSubjectFirst(view: QrDotsView, value: Boolean) = view.update(view.scene.copy(subjectFirst = value))
 
         @ReactProp(name = "waitingInset")
         fun setWaitingInset(view: QrDotsView, value: Float) = view.update(view.scene.copy(inset = value))
