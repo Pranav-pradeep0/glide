@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Glide: video player for Android phones and Android TV</title>
+<meta name="description" content="Glide plays the videos on your device, on your home network and in your Telegram chats, on Android phones and Android TV.">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='28 32 136 136'%3E%3Cpath fill='%23888' d='M30 40 160 100H50zM60 108 160 104 50 160z'/%3E%3C/svg%3E">
+<link rel="preload" href="a/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="a/sprite.webp" as="image">
+<script>if (window.WebGL2RenderingContext && !matchMedia('(prefers-reduced-motion: reduce)').matches && !/[?&]still/.test(location.search)) { document.documentElement.classList.add('live'); new Image().src = innerWidth / innerHeight < .8 ? 'a/opening-small.webp' : 'a/opening.webp'; } else new Image().src = matchMedia('(max-aspect-ratio: 4/5)').matches ? 'still/hero-tall.webp' : 'still/hero.webp'; // the first picture, straight away
+</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="film" aria-hidden="true"></canvas>
+
+<header>
+  <a class="brand" href="./"><svg viewBox="28 32 136 136" fill="currentColor" aria-hidden="true"><path d="M30 40 160 100H50z"/><path d="M60 108 160 104 50 160z"/></svg>Glide</a>
+  <nav aria-label="Pages"><a href="about">About</a><a href="privacy">Privacy</a></nav>
+</header>
+
+<main id="story">
+  <button id="hold" type="button" aria-label="Pause the animation"></button>
+  <section class="hero" data-from="-1" data-to=".62"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/hero-tall.webp"><img src="still/hero.webp" alt="" loading="lazy"></picture><div>
+    <h1>All your videos in one player.</h1>
+    <div class="aside">
+      <p>Glide plays the videos on your phone, on your home network and in your Telegram chats. For Android phones and Android TV.</p>
+      <a class="play" href="https://play.google.com/store/apps/details?id=com.glide.player"><img src="a/play-icon.webp" width="97" height="108" alt="">Get it on Google Play</a>
+    </div>
+  </div></section>
+
+  <section class="left" data-from="1.25" data-to="2.3"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/home-tall.webp"><img src="still/home.webp" alt="" loading="lazy"></picture><div>
+    <h2>Open it and start watching.</h2>
+    <p>Glide finds the videos on your phone and keeps them in the folders you know.</p>
+  </div></section>
+
+  <section class="left" data-from="3.35" data-to="5.4"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/telegram-tall.webp"><img src="still/telegram.webp" alt="" loading="lazy"></picture><div>
+    <h2>Play videos from your Telegram chats.</h2>
+    <p>Start watching right away, or download them for when you're offline.</p>
+  </div></section>
+
+  <section class="right" data-from="6.05" data-to="8.1"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/addons-tall.webp"><img src="still/addons.webp" alt="" loading="lazy"></picture><div>
+    <h2>Get more to watch with addons.</h2>
+    <p>Connect your home media server or an open film archive, then browse and search it in Discover.</p>
+    <p class="small">Glide doesn't come with any addons, and it doesn't host or provide any content.</p>
+  </div></section>
+
+  <section class="right" data-from="8.6" data-to="9.6"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/server-tall.webp"><img src="still/server.webp" alt="" loading="lazy"></picture><div>
+    <h2>Watch what's on your computer.</h2>
+    <p>Glide plays it over your home Wi-Fi, from a PC or NAS. You don't have to copy it to your phone.</p>
+  </div></section>
+
+  <section class="left" data-from="10" data-to="11.15"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/recents-tall.webp"><img src="still/recents.webp" alt="" loading="lazy"></picture><div>
+    <h2>Carry on from where you stopped.</h2>
+    <p>Videos from your phone, computer, Telegram and addons are all in Recents. Been a while? Recap can tell you what happened so far.</p>
+  </div></section>
+
+  <section class="top" data-from="11.6" data-to="12.8"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/player-tall.webp"><img src="still/player.webp" alt="" loading="lazy"></picture><div>
+    <h2>Feel it in your hands.</h2>
+    <p>Glide can make your phone vibrate with the crashes, bangs and deep sounds in a video. It's experimental, so you choose when to use it.</p>
+  </div><button id="feel" type="button" hidden>Tap to feel it</button></section>
+
+  <section class="sky" data-from="13.7" data-to="14.75"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/subtitles-tall.webp"><img src="still/subtitles.webp" alt="" loading="lazy"></picture><div>
+    <h2>Fix subtitles that come in late.</h2>
+    <p>Auto sync matches them to the audio. If a video has no subtitles, you can search for them in the player.</p>
+  </div></section>
+
+  <section class="top" data-from="15.45" data-to="17.05"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/tv-tall.webp"><img src="still/tv.webp" alt="" loading="lazy"></picture><div>
+    <h2>Watch on your TV too.</h2>
+    <p>Glide works on Android TV with your normal remote. You can copy your progress and addons from your phone.</p>
+  </div></section>
+
+  <section class="last" data-from="19.5" data-to="99"><picture><source media="(max-aspect-ratio: 4/5)" srcset="still/end-tall.webp"><img src="still/end.webp" alt="" loading="lazy"></picture><div>
+    <h2>Try Glide with your next video.</h2>
+    <p>There are no ads, and you don't need a Glide account.</p>
+    <a class="play" href="https://play.google.com/store/apps/details?id=com.glide.player"><img src="a/play-icon.webp" width="97" height="108" alt="">Get it on Google Play</a>
+  </div></section>
+  <p class="line" id="sub" data-from="13.75" data-to="14.8" aria-hidden="true"><small>2.4 s late</small><span>[Wind whistling]</span></p>
+</main>
+
+<script src="shapes.js" defer></script>
+<script src="film.js" defer></script>
+<script src="story.js" defer></script>
+</body>
+</html>
